@@ -15,6 +15,12 @@ enum Role {
   WORKER
 }
 
+enum Currency {
+  UAH
+  USD
+  EUR
+}
+
 model Company {
   id   String @id @default(dbgenerated("gen_random_uuid()"))
   name String @unique
@@ -23,14 +29,15 @@ model Company {
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
 
-  employees     Employee[]
-  userAccounts  UserAccount[]
-  hierarchy     Hierarchy[]
-  aboutUs       AboutUs[]
-  events        Event[]
-  projects      Project[]
-  estimates     Estimate[]
-  compensations EmployeeCompensation[]
+  employees        Employee[]
+  userAccounts     UserAccount[]
+  hierarchy        Hierarchy[]
+  aboutUs          AboutUs[]
+  events           Event[]
+  projects         Project[]
+  estimates        Estimate[]
+  compensations    EmployeeCompensation[]
+  EmployeeTimeType EmployeeTimeType[]
 
   @@map("companies")
 }
@@ -61,21 +68,22 @@ model Employee {
   managers            Hierarchy[]           @relation("HierarchySubordinate")
   eventParticipations EventParticipant[]
   compensation        EmployeeCompensation?
+  EmployeeHours       EmployeeTimeEntry[]
 
-  // Composite key target so child rows can only reference employees of their own company.
   @@unique([id, companyId])
   @@index([companyId])
   @@map("employees")
 }
 
 model EmployeeCompensation {
-  id         String   @id @default(dbgenerated("gen_random_uuid()"))
-  employeeId String   @unique @map("employee_id")
-  companyId  String   @map("company_id")
-  salary     Decimal? @db.Decimal(12, 2)
-  currency   String   @default("USD") @db.VarChar(3)
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id         String    @id @default(dbgenerated("gen_random_uuid()"))
+  employeeId String    @unique @map("employee_id")
+  companyId  String    @map("company_id")
+  salary     Decimal?  @db.Decimal(12, 2)
+  currency   Currency?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   employee Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Cascade)
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -85,11 +93,44 @@ model EmployeeCompensation {
   @@map("employee_compensations")
 }
 
+model EmployeeTimeType {
+  id         String  @id @default(dbgenerated("gen_random_uuid()"))
+  companyId  String  @map("company_id")
+  name       String
+  multiplier Decimal @db.Decimal(5, 2)
+  isActive   Boolean @default(true) @map("is_active")
+
+  company           Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  EmployeeTimeEntry EmployeeTimeEntry[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("employee_hours_type")
+}
+
+model EmployeeTimeEntry {
+  id         String @id @default(dbgenerated("gen_random_uuid()"))
+  employeeId String @map("employee_id")
+
+  typeId String @map("type_id")
+
+  startedAt DateTime @map("started_at") @db.Timestamptz(3)
+  endedAt   DateTime @map("ended_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  employee Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  type     EmployeeTimeType @relation(fields: [typeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, startedAt])
+  @@map("employee_hours")
+}
+
 model UserAccount {
   id           String    @id @default(dbgenerated("gen_random_uuid()"))
   employeeId   String    @unique @map("employee_id")
   companyId    String    @map("company_id")
-  // Globally unique: login identifies the account, and its company, by email alone.
   email        String    @unique
   passwordHash String    @map("password_hash")
   roleKey      Role      @map("role_key")
@@ -103,7 +144,6 @@ model UserAccount {
   estimates   Estimate[]
 
   @@unique([id, companyId])
-  // Required by Prisma for the one-to-one composite relation to Employee.
   @@unique([employeeId, companyId])
   @@index([companyId])
   @@map("user_accounts")
@@ -152,7 +192,6 @@ model Event {
   startsAt      DateTime  @map("starts_at") @db.Timestamptz(3)
   endsAt        DateTime  @map("ends_at") @db.Timestamptz(3)
   timeZone      String    @map("time_zone") @db.VarChar(100)
-  // Mirror of this event in the shared Google Calendar; null until it has been synchronized.
   googleEventId String?   @unique @map("google_event_id") @db.VarChar(1024)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -175,7 +214,6 @@ model Event {
 model EventParticipant {
   eventId    String @map("event_id")
   employeeId String @map("employee_id")
-  // Duplicated from the event so both foreign keys can require the same company.
   companyId  String @map("company_id")
 
   event    Event    @relation(fields: [eventId, companyId], references: [id, companyId], onDelete: Cascade)
@@ -209,11 +247,12 @@ model EmployeeProject {
 }
 
 model Project {
-  memberships EmployeeProject[]
-  id          String            @id @default(dbgenerated("gen_random_uuid()"))
+  id          String @id @default(dbgenerated("gen_random_uuid()"))
   title       String
   description String
-  companyId   String            @map("company_id")
+  companyId   String @map("company_id")
+
+  memberships EmployeeProject[]
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
