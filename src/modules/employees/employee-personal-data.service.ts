@@ -11,7 +11,7 @@ export type ProtectedFieldAction = "view" | "edit";
 type EmployeeWithCompensation = {
     id: string;
     companyId: string;
-    compensation?: { salary: { toString(): string } | null; currency: string } | null;
+    compensation?: { salary: { toString(): string } | null; currency: string | null } | null;
 };
 
 export class EmployeePersonalDataService {

@@ -27,11 +27,342 @@ tags:
       description: Employee manager and subordinate relationships
     - name: Projects
       description: CRM projects
+    - name: Time Types
+      description: Company hour types and their pay multipliers
     - name: Profile
       description: The authenticated user's own profile
     - name: Estimates
       description: Estimate management and calculations
 paths:
+    /time-types:
+        get:
+            operationId: listTimeTypes
+            summary: List active time types
+            tags:
+                - Time Types
+            description: Available to all authenticated roles in the company. Only active types are returned; inactive (deleted or replaced) types respond 404.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: List active time types
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - timeTypes
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    timeTypes:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/TimeType"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+        post:
+            operationId: createTimeType
+            summary: Create a time type
+            tags:
+                - Time Types
+            description: OWNER and HR in the authenticated company. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "201":
+                    description: Create a time type
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - timeType
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    timeType:
+                                        $ref: "#/components/schemas/TimeType"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: Another active time type already has this name, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - name
+                                - multiplier
+                            properties:
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 100
+                                multiplier:
+                                    type: number
+                                    minimum: 0
+                                    maximum: 999.99
+                                    multipleOf: 0.01
+                            additionalProperties: false
+    /time-types/{id}:
+        get:
+            operationId: getTimeType
+            summary: Get an active time type
+            tags:
+                - Time Types
+            description: Available to all authenticated roles in the company. Only active types are returned; inactive (deleted or replaced) types respond 404.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: Get an active time type
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - timeType
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    timeType:
+                                        $ref: "#/components/schemas/TimeType"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        delete:
+            operationId: deleteTimeType
+            summary: Soft-delete a time type
+            tags:
+                - Time Types
+            description: OWNER and HR in the authenticated company. A trusted Origin is required. Sets isActive to false; the record is kept for existing time entries.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Soft-delete a time type
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: Another active time type already has this name, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /time-types/{id}/name:
+        patch:
+            operationId: renameTimeType
+            summary: Rename an active time type in place
+            tags:
+                - Time Types
+            description: OWNER and HR in the authenticated company. A trusted Origin is required. Only the name changes; id and multiplier stay the same.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Rename an active time type in place
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - timeType
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    timeType:
+                                        $ref: "#/components/schemas/TimeType"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: Another active time type already has this name, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - name
+                            properties:
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 100
+                            additionalProperties: false
+    /time-types/{id}/multiplier:
+        patch:
+            operationId: updateTimeTypeMultiplier
+            summary: Replace a time type with a new multiplier version
+            tags:
+                - Time Types
+            description: OWNER and HR in the authenticated company. A trusted Origin is required. Creates a new active record (new id) with the multiplier and optional new name; the current record becomes inactive so existing time entries keep their multiplier.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Replace a time type with a new multiplier version
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - timeType
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    timeType:
+                                        $ref: "#/components/schemas/TimeType"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: Another active time type already has this name, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - multiplier
+                            properties:
+                                multiplier:
+                                    type: number
+                                    minimum: 0
+                                    maximum: 999.99
+                                    multipleOf: 0.01
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 100
+                            additionalProperties: false
     /teams:
         get:
             operationId: listTeams
@@ -2382,6 +2713,26 @@ components:
                 used. Use credentials: include / withCredentials: true. Deploy same-origin, or
                 explicitly configure credentialed CORS for separate origins."
     schemas:
+        TimeType:
+            type: object
+            required:
+                - id
+                - name
+                - multiplier
+                - createdAt
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                name:
+                    type: string
+                multiplier:
+                    type: number
+                    example: 0.8
+                createdAt:
+                    type: string
+                    format: date-time
+            additionalProperties: false
         TeamSummary:
             type: object
             required:

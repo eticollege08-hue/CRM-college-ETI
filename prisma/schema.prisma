@@ -44,25 +44,26 @@ model Company {
 }
 
 model Employee {
-  id              String            @id @default(dbgenerated("gen_random_uuid()"))
-  companyId       String            @map("company_id")
-  fullName        String?           @map("full_name")
-  deletedAt       DateTime?         @map("deleted_at") @db.Timestamptz(3)
-  experience      Float?
-  certifications  String[]          @default([])
+  id             String    @id @default(dbgenerated("gen_random_uuid()"))
+  companyId      String    @map("company_id")
+  fullName       String?   @map("full_name")
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+  experience     Float?
+  certifications String[]  @default([])
+  imageId        String?   @map("image_id")
+  level          String?
+  position       String?
+  phoneNumber    String?   @map("phone_number")
+  slack          String?
+  telegram       String?
+  viber          String?
+  whatsapp       String?
+  discord        String?
+
+  userAccount     UserAccount?
   teamMemberships TeamMember[]
   memberships     EmployeeProject[]
   photo           EmployeePhoto?
-  imageId         String?           @map("image_id")
-  level           String?
-  position        String?
-  phoneNumber     String?           @map("phone_number")
-  slack           String?
-  telegram        String?
-  viber           String?
-  whatsapp        String?
-  discord         String?
-  userAccount     UserAccount?
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -96,16 +97,19 @@ model EmployeeCompensation {
 }
 
 model EmployeeTimeType {
-  id         String  @id @default(dbgenerated("gen_random_uuid()"))
-  companyId  String  @map("company_id")
+  id         String   @id @default(dbgenerated("gen_random_uuid()"))
+  companyId  String   @map("company_id")
   name       String
-  multiplier Decimal @db.Decimal(5, 2)
-  isActive   Boolean @default(true) @map("is_active")
+  multiplier Decimal  @db.Decimal(5, 2)
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  activeName String?  @map("active_name")
 
   company           Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
   EmployeeTimeEntry EmployeeTimeEntry[]
 
-  @@unique([companyId, name])
+  @@unique([companyId, activeName])
+  @@index([companyId, name])
   @@index([companyId])
   @@map("employee_hours_type")
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { Currency } from "@prisma/client";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
 import prisma from "#config/prisma.config.js";
@@ -224,11 +225,11 @@ export class EmployeeRepository {
         employeeId: string,
         companyId: string,
         salary: number,
-        currency?: string,
+        currency?: Currency,
     ) {
         return await this.db.employeeCompensation.upsert({
             where: { employeeId_companyId: { employeeId, companyId } },
-            create: { employeeId, companyId, salary, currency: currency ?? "USD" },
+            create: { employeeId, companyId, salary, currency: currency ?? Currency.USD },
             update: { salary, ...(currency === undefined ? {} : { currency }) },
         });
     }

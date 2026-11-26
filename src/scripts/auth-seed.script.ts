@@ -9,6 +9,8 @@ import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
 import { userAccountService } from "#modules/user-accounts/user-account.service.js";
 import { hashPassword } from "#utils/password.util.js";
 
+import { seedTimeTypes } from "./time-types-seed.script.js";
+
 // Monthly salaries for local checks; they are written only when an employee has no compensation yet.
 const SEED_SALARY_BY_ROLE: Record<Role, number> = {
     [Role.OWNER]: 6000,
@@ -116,12 +118,13 @@ export async function seedMockAccounts() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     seedMockAccounts()
+        .then(() => seedTimeTypes())
         .then(() => {
-            console.log("Mock account setup completed.");
+            console.log("Seed completed.");
         })
         .catch(() => {
             console.error(
-                "Mock account setup failed. Check development environment and database availability.",
+                "Seed failed. Check development environment and database availability.",
             );
             process.exitCode = 1;
         })

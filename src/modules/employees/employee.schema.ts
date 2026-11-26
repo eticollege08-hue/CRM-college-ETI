@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { Currency } from "@prisma/client";
 import { z } from "zod";
 
 const optionalTextSchema = z
@@ -25,7 +26,7 @@ export const employeeSalaryUpdateSchema = z.strictObject({
         .string()
         .trim()
         .toUpperCase()
-        .regex(/^[A-Z]{3}$/)
+        .pipe(z.enum(Currency))
         .optional(),
 });
 
