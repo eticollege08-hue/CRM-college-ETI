@@ -13,6 +13,7 @@ import profileRouter from "#modules/profile/profile.routes.js";
 import projectsRouter from "#modules/projects/projects.router.js";
 import estimateRouter from "#modules/estimates/estimate.router.js";
 import timeTypeRouter from "#modules/time-types/time-type.router.js";
+import timeEntryRouter from "#modules/time-entries/time-entry.router.js";
 import financialAdjustmentRouter from "#modules/financial-adjustments/financial-adjustment.router.js";
 
 const router = express.Router();
@@ -28,6 +29,7 @@ router.use("/profile", isAuth, accessFor(ALL_ROLES), profileRouter);
 router.use("/projects", isAuth, accessFor(ALL_ROLES), projectsRouter);
 router.use("/estimates", isAuth, accessFor(ALL_ROLES), estimateRouter);
 router.use("/time-types", isAuth, accessFor(ALL_ROLES), timeTypeRouter);
+router.use("/time-entries", isAuth, accessFor(ALL_ROLES), timeEntryRouter);
 router.use("/financial-adjustments", isAuth, accessFor(ALL_ROLES), financialAdjustmentRouter);
 
 export default router;

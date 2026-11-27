@@ -1,0 +1,519 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { HttpStatus } from "../../src/constants/http-status.constants.js";
+import { TIME_ENTRY_MESSAGES } from "../../src/modules/time-entries/time-entry.constants.js";
+import {
+    TimeEntryService,
+    validateInterval,
+} from "../../src/modules/time-entries/time-entry.service.js";
+
+import type { Prisma, Role, TimeEntryStatus } from "@prisma/client";
+import type { HierarchyService } from "../../src/modules/hierarchy/hierarchy.service.js";
+import type { TimeEntryRepository } from "../../src/modules/time-entries/time-entry.repository.js";
+
+vi.mock("#config/prisma.config.js", () => ({ default: {} }));
+
+const COMPANY_ID = "company-1";
+const ENTRY_ID = "11111111-1111-4111-8111-111111111111";
+const EMPLOYEE_ID = "22222222-2222-4222-8222-222222222222";
+const ACTOR_EMPLOYEE_ID = "33333333-3333-4333-8333-333333333333";
+const TYPE_ID = "44444444-4444-4444-8444-444444444444";
+const tx = {} as Prisma.TransactionClient;
+const NOW = new Date("2026-11-27T12:00:00.000Z");
+
+const at = (time: string) => new Date(`2026-11-27T${time}:00.000Z`);
+
+function actor(role: Role = "OWNER") {
+    return { userId: "user-1", role, companyId: COMPANY_ID };
+}
+
+function entry(status: TimeEntryStatus = "DRAFT", employeeId = EMPLOYEE_ID) {
+    return {
+        id: ENTRY_ID,
+        employeeId,
+        typeId: TYPE_ID,
+        startedAt: at("09:00"),
+        endedAt: at("10:00"),
+        status,
+        rejectionReason: status === "REJECTED" ? "Wrong project" : null,
+        approvedAt: null,
+        approvedById: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+    };
+}
+
+function makeService() {
+    const repository = {
+        transaction: vi.fn((operation: (client: Prisma.TransactionClient) => unknown) =>
+            operation(tx),
+        ),
+        getActorEmployeeId: vi.fn().mockResolvedValue(ACTOR_EMPLOYEE_ID),
+        employeeExists: vi.fn().mockResolvedValue(true),
+        activeTypeExists: vi.fn().mockResolvedValue(true),
+        getById: vi.fn(),
+        findOverlap: vi.fn().mockResolvedValue(null),
+        listByStart: vi.fn(),
+        create: vi.fn(),
+        updateInterval: vi.fn().mockResolvedValue(true),
+        deleteDraft: vi.fn().mockResolvedValue(true),
+        transition: vi.fn().mockResolvedValue(true),
+    };
+    const hierarchy = { isManager: vi.fn().mockResolvedValue(false) };
+    const service = new TimeEntryService(
+        repository as unknown as TimeEntryRepository,
+        hierarchy as unknown as HierarchyService,
+    );
+
+    return { repository, hierarchy, service };
+}
+
+const interval = { startedAt: at("09:00"), endedAt: at("10:00") };
+const createInput = { employeeId: EMPLOYEE_ID, typeId: TYPE_ID, ...interval };
+
+describe("validateInterval", () => {
+    it("rejects a start later than the end", () => {
+        expect(() => validateInterval({ startedAt: at("10:00"), endedAt: at("09:00") })).toThrow(
+            TIME_ENTRY_MESSAGES.INVALID_INTERVAL,
+        );
+    });
+
+    it("rejects equal start and end", () => {
+        expect(() => validateInterval({ startedAt: at("09:00"), endedAt: at("09:00") })).toThrow(
+            TIME_ENTRY_MESSAGES.INVALID_INTERVAL,
+        );
+    });
+
+    it("rejects a duration shorter than 10 minutes", () => {
+        expect(() =>
+            validateInterval({
+                startedAt: at("09:00"),
+                endedAt: new Date(at("09:10").getTime() - 1),
+            }),
+        ).toThrow(TIME_ENTRY_MESSAGES.TOO_SHORT);
+    });
+
+    it("accepts exactly 10 minutes", () => {
+        expect(() =>
+            validateInterval({ startedAt: at("09:00"), endedAt: at("09:10") }),
+        ).not.toThrow();
+    });
+
+    it("responds 422 with a field detail", () => {
+        try {
+            validateInterval({ startedAt: at("09:00"), endedAt: at("09:05") });
+        } catch (error) {
+            expect(error).toMatchObject({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                details: [{ field: "endedAt", message: TIME_ENTRY_MESSAGES.TOO_SHORT }],
+            });
+        }
+    });
+});
+
+describe("TimeEntryService", () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.clearAllMocks();
+    });
+
+    describe("create", () => {
+        it("creates a DRAFT entry after checks inside the transaction", async () => {
+            const { repository, service } = makeService();
+            repository.create.mockResolvedValue(entry());
+
+            await expect(service.create(actor(), createInput)).resolves.toEqual(entry());
+            expect(repository.employeeExists).toHaveBeenCalledWith(COMPANY_ID, EMPLOYEE_ID, tx);
+            expect(repository.activeTypeExists).toHaveBeenCalledWith(COMPANY_ID, TYPE_ID, tx);
+            expect(repository.findOverlap).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                createInput,
+                null,
+                tx,
+            );
+            expect(repository.create).toHaveBeenCalledWith(COMPANY_ID, createInput, tx);
+        });
+
+        it("rejects an overlapping entry with 409", async () => {
+            const { repository, service } = makeService();
+            repository.findOverlap.mockResolvedValue({ id: "other" });
+
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: TIME_ENTRY_MESSAGES.OVERLAP,
+            });
+            expect(repository.create).not.toHaveBeenCalled();
+        });
+
+        it("rejects an invalid interval before touching the database", async () => {
+            const { repository, service } = makeService();
+
+            await expect(
+                service.create(actor(), { ...createInput, endedAt: at("09:05") }),
+            ).rejects.toMatchObject({ status: HttpStatus.UNPROCESSABLE_ENTITY });
+            expect(repository.transaction).not.toHaveBeenCalled();
+        });
+
+        it("rejects an employee of another company", async () => {
+            const { repository, service } = makeService();
+            repository.employeeExists.mockResolvedValue(false);
+
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+                message: TIME_ENTRY_MESSAGES.EMPLOYEE_NOT_FOUND,
+            });
+        });
+
+        it("rejects a time type of another company or an inactive one", async () => {
+            const { repository, service } = makeService();
+            repository.activeTypeExists.mockResolvedValue(false);
+
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+            expect(repository.create).not.toHaveBeenCalled();
+        });
+
+        it("lets a WORKER log only their own hours", async () => {
+            const { repository, service } = makeService();
+
+            await expect(service.create(actor("WORKER"), createInput)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+            expect(repository.transaction).not.toHaveBeenCalled();
+
+            repository.create.mockResolvedValue(entry("DRAFT", ACTOR_EMPLOYEE_ID));
+            await service.create(actor("WORKER"), {
+                ...createInput,
+                employeeId: ACTOR_EMPLOYEE_ID,
+            });
+            expect(repository.create).toHaveBeenCalled();
+        });
+
+        it("lets a MANAGER log hours of a direct subordinate", async () => {
+            const { repository, hierarchy, service } = makeService();
+            hierarchy.isManager.mockResolvedValue(true);
+            repository.create.mockResolvedValue(entry());
+
+            await service.create(actor("MANAGER"), createInput);
+
+            expect(hierarchy.isManager).toHaveBeenCalledWith(
+                EMPLOYEE_ID,
+                ACTOR_EMPLOYEE_ID,
+                COMPANY_ID,
+            );
+        });
+    });
+
+    describe("update", () => {
+        const next = { startedAt: at("10:00"), endedAt: at("11:00") };
+
+        it("updates a DRAFT entry and excludes it from the overlap check", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValueOnce(entry()).mockResolvedValueOnce(entry());
+
+            await service.update(actor(), ENTRY_ID, next);
+
+            expect(repository.findOverlap).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                next,
+                ENTRY_ID,
+                tx,
+            );
+            expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, next, tx);
+        });
+
+        it("returns a REJECTED entry to DRAFT with cleared metadata", async () => {
+            const { repository, service } = makeService();
+            const updated = { ...entry(), ...next };
+            repository.getById
+                .mockResolvedValueOnce(entry("REJECTED"))
+                .mockResolvedValueOnce(updated);
+
+            await expect(service.update(actor(), ENTRY_ID, next)).resolves.toEqual(updated);
+            expect(repository.updateInterval).toHaveBeenCalled();
+        });
+
+        it.each(["PENDING", "APPROVED"] as const)("rejects editing a %s entry", async (status) => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(entry(status));
+
+            await expect(service.update(actor(), ENTRY_ID, next)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: TIME_ENTRY_MESSAGES.NOT_EDITABLE,
+            });
+            expect(repository.updateInterval).not.toHaveBeenCalled();
+        });
+
+        it("rejects an update that overlaps another entry", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(entry());
+            repository.findOverlap.mockResolvedValue({ id: "other" });
+
+            await expect(service.update(actor(), ENTRY_ID, next)).rejects.toMatchObject({
+                message: TIME_ENTRY_MESSAGES.OVERLAP,
+            });
+        });
+
+        it("reports a status change that raced the update", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(entry());
+            repository.updateInterval.mockResolvedValue(false);
+
+            await expect(service.update(actor(), ENTRY_ID, next)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+            });
+        });
+
+        it("returns 404 for an entry of another company", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(null);
+
+            await expect(service.update(actor(), ENTRY_ID, next)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+        });
+    });
+
+    describe("delete", () => {
+        it("hard-deletes a DRAFT entry", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(entry());
+
+            await service.delete(actor(), ENTRY_ID);
+
+            expect(repository.deleteDraft).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, tx);
+        });
+
+        it.each(["PENDING", "APPROVED", "REJECTED"] as const)(
+            "rejects deleting a %s entry",
+            async (status) => {
+                const { repository, service } = makeService();
+                repository.getById.mockResolvedValue(entry(status));
+
+                await expect(service.delete(actor(), ENTRY_ID)).rejects.toMatchObject({
+                    status: HttpStatus.CONFLICT,
+                    message: TIME_ENTRY_MESSAGES.NOT_DELETABLE,
+                });
+                expect(repository.deleteDraft).not.toHaveBeenCalled();
+            },
+        );
+    });
+
+    describe("getById", () => {
+        it("returns the entry with status and review metadata", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(entry("REJECTED"));
+
+            await expect(service.getById(actor(), ENTRY_ID)).resolves.toMatchObject({
+                status: "REJECTED",
+                rejectionReason: "Wrong project",
+            });
+            expect(repository.getById).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID);
+        });
+
+        it("hides another company's entry and another employee's entry from a WORKER", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValueOnce(null);
+            await expect(service.getById(actor(), ENTRY_ID)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+
+            repository.getById.mockResolvedValueOnce(entry());
+            await expect(service.getById(actor("WORKER"), ENTRY_ID)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+        });
+    });
+
+    describe("status transitions", () => {
+        it("submits DRAFT -> PENDING and clears review metadata", async () => {
+            const { repository, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(entry())
+                .mockResolvedValueOnce(entry("PENDING"));
+
+            await expect(service.submit(actor(), ENTRY_ID)).resolves.toMatchObject({
+                status: "PENDING",
+            });
+            expect(repository.transition).toHaveBeenCalledWith(
+                COMPANY_ID,
+                ENTRY_ID,
+                "DRAFT",
+                { status: "PENDING", rejectionReason: null, approvedAt: null, approvedById: null },
+                tx,
+            );
+        });
+
+        it("rejects submitting a non-DRAFT entry", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(entry("PENDING"));
+            repository.transition.mockResolvedValue(false);
+
+            await expect(service.submit(actor(), ENTRY_ID)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: TIME_ENTRY_MESSAGES.NOT_SUBMITTABLE,
+            });
+        });
+
+        it("approves PENDING -> APPROVED with the reviewer taken from the JWT account", async () => {
+            const { repository, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(entry("PENDING"))
+                .mockResolvedValueOnce(entry("APPROVED"));
+
+            await service.approve(actor("HR"), ENTRY_ID);
+
+            expect(repository.getActorEmployeeId).toHaveBeenCalledWith(COMPANY_ID, "user-1");
+            expect(repository.transition).toHaveBeenCalledWith(
+                COMPANY_ID,
+                ENTRY_ID,
+                "PENDING",
+                {
+                    status: "APPROVED",
+                    approvedAt: NOW,
+                    approvedById: ACTOR_EMPLOYEE_ID,
+                    rejectionReason: null,
+                },
+                tx,
+            );
+        });
+
+        it("rejects PENDING -> REJECTED storing the reason without approval metadata", async () => {
+            const { repository, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(entry("PENDING"))
+                .mockResolvedValueOnce(entry("REJECTED"));
+
+            await service.reject(actor(), ENTRY_ID, { rejectionReason: "Wrong project" });
+
+            expect(repository.transition).toHaveBeenCalledWith(
+                COMPANY_ID,
+                ENTRY_ID,
+                "PENDING",
+                {
+                    status: "REJECTED",
+                    rejectionReason: "Wrong project",
+                    approvedAt: null,
+                    approvedById: null,
+                },
+                tx,
+            );
+        });
+
+        it.each(["approve", "reject"] as const)(
+            "rejects %s for an entry that is not PENDING",
+            async (method) => {
+                const { repository, service } = makeService();
+                repository.getById.mockResolvedValue(entry("APPROVED"));
+                repository.transition.mockResolvedValue(false);
+
+                const run =
+                    method === "approve"
+                        ? service.approve(actor(), ENTRY_ID)
+                        : service.reject(actor(), ENTRY_ID, { rejectionReason: "x" });
+
+                await expect(run).rejects.toMatchObject({
+                    status: HttpStatus.CONFLICT,
+                    message: TIME_ENTRY_MESSAGES.NOT_REVIEWABLE,
+                });
+            },
+        );
+
+        it("forbids reviewing one's own entry", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(entry("PENDING", ACTOR_EMPLOYEE_ID));
+
+            await expect(service.approve(actor(), ENTRY_ID)).rejects.toMatchObject({
+                message: TIME_ENTRY_MESSAGES.SELF_REVIEW,
+            });
+            expect(repository.transition).not.toHaveBeenCalled();
+        });
+
+        it("lets a MANAGER review only direct subordinates", async () => {
+            const { repository, hierarchy, service } = makeService();
+            repository.getById.mockResolvedValue(entry("PENDING"));
+
+            await expect(service.approve(actor("MANAGER"), ENTRY_ID)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+            expect(hierarchy.isManager).toHaveBeenCalledWith(
+                EMPLOYEE_ID,
+                ACTOR_EMPLOYEE_ID,
+                COMPANY_ID,
+            );
+            expect(repository.transition).not.toHaveBeenCalled();
+        });
+
+        it("rejects a reviewer without an active account in the JWT company", async () => {
+            const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(null);
+
+            await expect(service.approve(actor(), ENTRY_ID)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+            expect(repository.transaction).not.toHaveBeenCalled();
+        });
+
+        it("returns 404 when reviewing an entry of another company", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(null);
+
+            await expect(
+                service.reject(actor(), ENTRY_ID, { rejectionReason: "x" }),
+            ).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
+        });
+    });
+
+    describe("list", () => {
+        const query = {
+            employeeId: EMPLOYEE_ID,
+            from: at("00:00"),
+            to: at("23:59"),
+            page: 2,
+            limit: 2,
+        };
+
+        it("paginates by startedAt and reports hasNext", async () => {
+            const { repository, service } = makeService();
+            repository.listByStart.mockResolvedValue([entry(), entry(), entry()]);
+
+            const result = await service.list(actor(), query);
+
+            expect(repository.listByStart).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                query.from,
+                query.to,
+                2,
+                3,
+            );
+            expect(result).toMatchObject({ hasNext: true, page: 2, limit: 2 });
+            expect(result.timeEntries).toHaveLength(2);
+        });
+
+        it("rejects a range whose start is after its end", async () => {
+            const { repository, service } = makeService();
+
+            await expect(
+                service.list(actor(), { ...query, from: query.to, to: query.from }),
+            ).rejects.toMatchObject({ status: HttpStatus.UNPROCESSABLE_ENTITY });
+            expect(repository.listByStart).not.toHaveBeenCalled();
+        });
+
+        it("hides another employee's entries from a WORKER", async () => {
+            const { service } = makeService();
+
+            await expect(service.list(actor("WORKER"), query)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+        });
+    });
+});

@@ -79,7 +79,8 @@ model Employee {
   managers                    Hierarchy[]                   @relation("HierarchySubordinate")
   eventParticipations         EventParticipant[]
   compensation                EmployeeCompensation?
-  EmployeeHours               EmployeeTimeEntry[]
+  EmployeeHours               EmployeeTimeEntry[]           @relation("TimeEntryEmployee")
+  approvedTimeEntries         EmployeeTimeEntry[]           @relation("TimeEntryApprover")
   EmployeeFinancialAdjustment EmployeeFinancialAdjustment[]
   EmployeePayrollEntry        EmployeePayrollEntry[]
 
@@ -125,6 +126,13 @@ model EmployeeTimeType {
   @@map("employee_time_type")
 }
 
+enum TimeEntryStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model EmployeeTimeEntry {
   id         String @id @default(dbgenerated("gen_random_uuid()"))
   employeeId String @map("employee_id")
@@ -134,14 +142,22 @@ model EmployeeTimeEntry {
   startedAt DateTime @map("started_at") @db.Timestamptz(3)
   endedAt   DateTime @map("ended_at") @db.Timestamptz(3)
 
+  status          TimeEntryStatus @default(DRAFT)
+  rejectionReason String?         @map("rejection_reason")
+  approvedAt      DateTime?       @map("approved_at") @db.Timestamptz(3)
+  approvedById    String?         @map("approved_by_id")
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  employee Employee         @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Cascade)
-  type     EmployeeTimeType @relation(fields: [typeId, companyId], references: [id, companyId], onDelete: Restrict)
-  company  Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee   Employee         @relation("TimeEntryEmployee", fields: [employeeId, companyId], references: [id, companyId], onDelete: Cascade)
+  type       EmployeeTimeType @relation(fields: [typeId, companyId], references: [id, companyId], onDelete: Restrict)
+  company    Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  approvedBy Employee?        @relation("TimeEntryApprover", fields: [approvedById], references: [id], onDelete: Restrict)
 
+  // Overlaps are also blocked by the employee_time_entry_no_overlap exclusion constraint (raw SQL migration).
   @@index([employeeId, startedAt])
+  @@index([companyId, status])
   @@index([companyId])
   @@map("employee_time_entry")
 }
