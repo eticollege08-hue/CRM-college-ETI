@@ -27,6 +27,8 @@ tags:
       description: Employee manager and subordinate relationships
     - name: Projects
       description: CRM projects
+    - name: Financial Adjustments
+      description: Employee bonuses and deductions; create, read and soft delete only
     - name: Time Types
       description: Company hour types and their pay multipliers
     - name: Profile
@@ -34,6 +36,212 @@ tags:
     - name: Estimates
       description: Estimate management and calculations
 paths:
+    /financial-adjustments:
+        get:
+            operationId: listFinancialAdjustments
+            summary: List active bonuses and deductions
+            tags:
+                - Financial Adjustments
+            description: OWNER and HR in the authenticated company. Soft-deleted records are excluded. Optional filters by employee and type.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: employeeId
+                  in: query
+                  required: false
+                  schema:
+                      type: string
+                      format: uuid
+                - name: type
+                  in: query
+                  required: false
+                  schema:
+                      $ref: "#/components/schemas/FinancialAdjustmentType"
+            responses:
+                "200":
+                    description: List active financial adjustments
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - financialAdjustments
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    financialAdjustments:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/FinancialAdjustment"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        post:
+            operationId: createFinancialAdjustment
+            summary: Create a bonus or deduction
+            tags:
+                - Financial Adjustments
+            description: OWNER and HR. The company is taken from the JWT and the employee must belong to it. Records cannot be edited after creation. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - employeeId
+                                - type
+                                - amount
+                                - currency
+                                - reason
+                            properties:
+                                employeeId:
+                                    type: string
+                                    format: uuid
+                                type:
+                                    $ref: "#/components/schemas/FinancialAdjustmentType"
+                                amount:
+                                    type: number
+                                    minimum: 0
+                                    exclusiveMinimum: true
+                                    maximum: 9999999999.99
+                                    example: 1500.5
+                                currency:
+                                    type: string
+                                    enum: [UAH, USD, EUR]
+                                reason:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 255
+                                description:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 2000
+                            additionalProperties: false
+            responses:
+                "201":
+                    description: Create a financial adjustment
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - financialAdjustment
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    financialAdjustment:
+                                        $ref: "#/components/schemas/FinancialAdjustment"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /financial-adjustments/{id}:
+        get:
+            operationId: getFinancialAdjustment
+            summary: Get an active bonus or deduction
+            tags:
+                - Financial Adjustments
+            description: OWNER and HR. Soft-deleted records respond 404.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: Get a financial adjustment
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - financialAdjustment
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    financialAdjustment:
+                                        $ref: "#/components/schemas/FinancialAdjustment"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        delete:
+            operationId: deleteFinancialAdjustment
+            summary: Soft-delete a bonus or deduction
+            tags:
+                - Financial Adjustments
+            description: OWNER and HR. Sets isActive to false and keeps the row. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Delete a financial adjustment
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
     /time-types:
         get:
             operationId: listTimeTypes
@@ -2713,6 +2921,44 @@ components:
                 used. Use credentials: include / withCredentials: true. Deploy same-origin, or
                 explicitly configure credentialed CORS for separate origins."
     schemas:
+        FinancialAdjustmentType:
+            type: string
+            enum: [BONUS, DEDUCTION]
+        FinancialAdjustment:
+            type: object
+            required:
+                - id
+                - employeeId
+                - type
+                - amount
+                - currency
+                - reason
+                - description
+                - createdAt
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                employeeId:
+                    type: string
+                    format: uuid
+                type:
+                    $ref: "#/components/schemas/FinancialAdjustmentType"
+                amount:
+                    type: number
+                    example: 1500.5
+                currency:
+                    type: string
+                    enum: [UAH, USD, EUR]
+                reason:
+                    type: string
+                description:
+                    type: string
+                    nullable: true
+                createdAt:
+                    type: string
+                    format: date-time
+            additionalProperties: false
         TimeType:
             type: object
             required:
