@@ -1,5 +1,8 @@
+import { Prisma } from "@prisma/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { HttpStatus } from "../../src/constants/http-status.constants.js";
+import { FINANCIAL_ADJUSTMENT_MESSAGES } from "../../src/modules/financial-adjustments/financial-adjustment.constants.js";
 import { FinancialAdjustmentRepository } from "../../src/modules/financial-adjustments/financial-adjustment.repository.js";
 
 import type { PrismaClient } from "@prisma/client";
@@ -11,7 +14,7 @@ const ID = "11111111-1111-4111-8111-111111111111";
 const EMPLOYEE_ID = "22222222-2222-4222-8222-222222222222";
 
 function makeRepository() {
-    const db = {
+    const client = {
         employeeFinancialAdjustment: {
             findMany: vi.fn().mockResolvedValue([]),
             findFirst: vi.fn().mockResolvedValue(null),
@@ -19,10 +22,12 @@ function makeRepository() {
             updateMany: vi.fn(),
         },
         employee: { findFirst: vi.fn() },
+        $transaction: vi.fn(),
     };
-    const repository = new FinancialAdjustmentRepository(db as unknown as PrismaClient);
+    const repository = new FinancialAdjustmentRepository(client as unknown as PrismaClient);
+    const tx = client as unknown as Prisma.TransactionClient;
 
-    return { db, repository };
+    return { client, tx, repository };
 }
 
 describe("FinancialAdjustmentRepository", () => {
@@ -31,11 +36,11 @@ describe("FinancialAdjustmentRepository", () => {
     });
 
     it("lists only active records of the company with filters", async () => {
-        const { db, repository } = makeRepository();
+        const { client, repository } = makeRepository();
 
         await repository.getActiveList(COMPANY_ID, { employeeId: EMPLOYEE_ID, type: "DEDUCTION" });
 
-        expect(db.employeeFinancialAdjustment.findMany).toHaveBeenCalledWith(
+        expect(client.employeeFinancialAdjustment.findMany).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: {
                     companyId: COMPANY_ID,
@@ -48,21 +53,21 @@ describe("FinancialAdjustmentRepository", () => {
     });
 
     it("reads one record by id, company and isActive", async () => {
-        const { db, repository } = makeRepository();
+        const { client, repository } = makeRepository();
 
         await repository.getActiveById(COMPANY_ID, ID);
 
-        expect(db.employeeFinancialAdjustment.findFirst).toHaveBeenCalledWith(
+        expect(client.employeeFinancialAdjustment.findFirst).toHaveBeenCalledWith(
             expect.objectContaining({ where: { id: ID, companyId: COMPANY_ID, isActive: true } }),
         );
     });
 
     it("checks employee existence inside the company, ignoring dismissed ones", async () => {
-        const { db, repository } = makeRepository();
-        db.employee.findFirst.mockResolvedValue(null);
+        const { client, tx, repository } = makeRepository();
+        client.employee.findFirst.mockResolvedValue(null);
 
-        await expect(repository.employeeExists(COMPANY_ID, EMPLOYEE_ID)).resolves.toBe(false);
-        expect(db.employee.findFirst).toHaveBeenCalledWith(
+        await expect(repository.employeeExists(COMPANY_ID, EMPLOYEE_ID, tx)).resolves.toBe(false);
+        expect(client.employee.findFirst).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: { id: EMPLOYEE_ID, companyId: COMPANY_ID, deletedAt: null },
             }),
@@ -70,7 +75,7 @@ describe("FinancialAdjustmentRepository", () => {
     });
 
     it("writes companyId from the caller on create", async () => {
-        const { db, repository } = makeRepository();
+        const { client, tx, repository } = makeRepository();
         const data = {
             employeeId: EMPLOYEE_ID,
             type: "BONUS" as const,
@@ -79,23 +84,43 @@ describe("FinancialAdjustmentRepository", () => {
             reason: "Help",
         };
 
-        await repository.create(COMPANY_ID, data);
+        await repository.create(COMPANY_ID, data, tx);
 
-        expect(db.employeeFinancialAdjustment.create).toHaveBeenCalledWith(
+        expect(client.employeeFinancialAdjustment.create).toHaveBeenCalledWith(
             expect.objectContaining({ data: { ...data, companyId: COMPANY_ID } }),
         );
     });
 
     it("soft-deletes only an active record of the company", async () => {
-        const { db, repository } = makeRepository();
-        db.employeeFinancialAdjustment.updateMany.mockResolvedValueOnce({ count: 1 });
-        db.employeeFinancialAdjustment.updateMany.mockResolvedValueOnce({ count: 0 });
+        const { client, tx, repository } = makeRepository();
+        client.employeeFinancialAdjustment.updateMany
+            .mockResolvedValueOnce({ count: 1 })
+            .mockResolvedValueOnce({ count: 0 });
 
-        await expect(repository.deactivate(COMPANY_ID, ID)).resolves.toBe(true);
-        await expect(repository.deactivate(COMPANY_ID, ID)).resolves.toBe(false);
-        expect(db.employeeFinancialAdjustment.updateMany).toHaveBeenCalledWith({
+        await expect(repository.deactivate(COMPANY_ID, ID, tx)).resolves.toBe(true);
+        await expect(repository.deactivate(COMPANY_ID, ID, tx)).resolves.toBe(false);
+        expect(client.employeeFinancialAdjustment.updateMany).toHaveBeenCalledWith({
             where: { id: ID, companyId: COMPANY_ID, isActive: true },
             data: { isActive: false },
+        });
+    });
+
+    it("runs Serializable and retries P2034 up to three times", async () => {
+        const { client, repository } = makeRepository();
+        client.$transaction.mockRejectedValue(
+            new Prisma.PrismaClientKnownRequestError("conflict", {
+                code: "P2034",
+                clientVersion: "5",
+            }),
+        );
+
+        await expect(repository.transaction(async () => 1)).rejects.toMatchObject({
+            status: HttpStatus.CONFLICT,
+            message: FINANCIAL_ADJUSTMENT_MESSAGES.TRANSACTION_CONFLICT,
+        });
+        expect(client.$transaction).toHaveBeenCalledTimes(3);
+        expect(client.$transaction.mock.calls[0][1]).toEqual({
+            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
         });
     });
 });

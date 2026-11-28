@@ -1,0 +1,32 @@
+import type { Currency, FinancialAdjustmentType, Prisma } from "@prisma/client";
+import type { z } from "zod";
+
+import type { payrollEntryListSchema } from "./payroll-entry.schema.js";
+
+export type PayrollEntryListQuery = z.infer<typeof payrollEntryListSchema>;
+
+export type PayrollPeriod = {
+    id: string;
+    periodStart: Date;
+    periodEnd: Date;
+    workingHours: number;
+};
+
+export type ApprovedTime = {
+    employeeId: string;
+    typeId: string;
+    startedAt: Date;
+    endedAt: Date;
+};
+
+export type AdjustmentToLink = {
+    id: string;
+    employeeId: string;
+    currency: Currency;
+    createdAt: Date;
+};
+
+export type LinkedAdjustment = {
+    type: FinancialAdjustmentType;
+    amount: Prisma.Decimal;
+};

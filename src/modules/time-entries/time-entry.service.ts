@@ -1,5 +1,6 @@
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
+import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
 import { TIME_TYPE_MESSAGES } from "#modules/time-types/time-type.constants.js";
 import { ApiError } from "#utils/error.util.js";
 
@@ -12,6 +13,7 @@ import { timeEntryRepository } from "./time-entry.repository.js";
 
 import type { Prisma, TimeEntryStatus } from "@prisma/client";
 import type { HierarchyService } from "#modules/hierarchy/hierarchy.service.js";
+import type { PayrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
 import type { JWT } from "#types/common.types.js";
 import type { TimeEntryRepository } from "./time-entry.repository.js";
 import type {
@@ -52,6 +54,7 @@ export class TimeEntryService {
     constructor(
         private readonly repository: TimeEntryRepository = timeEntryRepository,
         private readonly hierarchy: HierarchyService = hierarchyService,
+        private readonly payrollEntries: PayrollEntryService = payrollEntryService,
     ) {}
 
     async getById(actor: Actor, id: string) {
@@ -153,7 +156,7 @@ export class TimeEntryService {
         const reviewerId = await this.getActorEmployeeIdOrThrow(actor);
 
         return await this.repository.transaction(async (tx) => {
-            await this.getReviewableOrThrow(actor, reviewerId, id, tx);
+            const entry = await this.getReviewableOrThrow(actor, reviewerId, id, tx);
 
             const changed = await this.repository.transition(
                 actor.companyId,
@@ -168,6 +171,8 @@ export class TimeEntryService {
                 tx,
             );
             if (!changed) conflict(TIME_ENTRY_MESSAGES.NOT_REVIEWABLE);
+            // Approved hours go straight into the payroll covering startedAt, if one exists.
+            await this.payrollEntries.addApprovedTime(actor.companyId, entry, tx);
 
             return await this.getUpdatedOrThrow(actor.companyId, id, tx);
         });

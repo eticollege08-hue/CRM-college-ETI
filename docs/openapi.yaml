@@ -31,6 +31,10 @@ tags:
       description: Employee bonuses and deductions; create, read and soft delete only
     - name: Time Entries
       description: Employee worked hours with a draft, pending, approved or rejected status
+    - name: Payrolls
+      description: Company payroll periods
+    - name: Payroll Entries
+      description: Per-employee payroll results with hour lines and adjustments
     - name: Time Types
       description: Company hour types and their pay multipliers
     - name: Profile
@@ -38,6 +42,342 @@ tags:
     - name: Estimates
       description: Estimate management and calculations
 paths:
+    /payroll-entries:
+        get:
+            operationId: listPayrollEntries
+            summary: List the entries of a payroll
+            tags:
+                - Payroll Entries
+            description: OWNER and HR. Read-only; entries are created with the payroll and kept up to date by time entry approval and financial adjustments.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: payrollId
+                  in: query
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: List payroll entries
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - payrollEntries
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    payrollEntries:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/PayrollEntry"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /payroll-entries/{id}:
+        get:
+            operationId: getPayrollEntry
+            summary: Get a payroll entry with its lines and adjustments
+            tags:
+                - Payroll Entries
+            description: OWNER and HR. Entries of inactive payroll versions respond 404.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: Get a payroll entry
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - payrollEntry
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    payrollEntry:
+                                        $ref: "#/components/schemas/PayrollEntryDetails"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /payrolls:
+        get:
+            operationId: listPayrolls
+            summary: List active payrolls
+            tags:
+                - Payrolls
+            description: OWNER and HR. Newest period first; inactive versions are excluded.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: List payrolls
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - payrolls
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    payrolls:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/Payroll"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+        post:
+            operationId: createPayroll
+            summary: Create a payroll
+            tags:
+                - Payrolls
+            description: OWNER and HR. The company is taken from the JWT. Periods are half-open [periodStart, periodEnd) and cannot overlap other active payrolls of the company; consecutive periods may share a boundary. In the same transaction an entry is created for every active employee (hourlyRate = salary / workingHours), and approved time entries and unlinked adjustments already inside the period are added. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - periodStart
+                                - periodEnd
+                            properties:
+                                periodStart:
+                                    type: string
+                                    format: date-time
+                                periodEnd:
+                                    type: string
+                                    format: date-time
+                                    description: Exclusive; must be later than periodStart.
+                            additionalProperties: false
+            responses:
+                "201":
+                    description: Create a payroll
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - payroll
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    payroll:
+                                        $ref: "#/components/schemas/Payroll"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "409":
+                    description: The period overlaps another active payroll of the company, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+    /payrolls/{id}:
+        get:
+            operationId: getPayroll
+            summary: Get an active payroll
+            tags:
+                - Payrolls
+            description: OWNER and HR. Inactive versions respond 404.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: Get a payroll
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - payroll
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    payroll:
+                                        $ref: "#/components/schemas/Payroll"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        patch:
+            operationId: updatePayroll
+            summary: Change a payroll period
+            tags:
+                - Payrolls
+            description: OWNER and HR. The current row is deactivated and a new one (new id) is created with the merged period; all payroll entries with their lines, adjustments and payments move to it, and hourly rates, line amounts and totals are recalculated for the new working hours. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            minProperties: 1
+                            properties:
+                                periodStart:
+                                    type: string
+                                    format: date-time
+                                periodEnd:
+                                    type: string
+                                    format: date-time
+                                    description: Exclusive; must be later than periodStart.
+                            additionalProperties: false
+            responses:
+                "200":
+                    description: Update a payroll
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - payroll
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    payroll:
+                                        $ref: "#/components/schemas/Payroll"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "409":
+                    description: The period overlaps another active payroll of the company, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+        delete:
+            operationId: deletePayroll
+            summary: Delete a payroll
+            tags:
+                - Payrolls
+            description: OWNER and HR. Soft delete (isActive=false), allowed only while no entry has hour lines, adjustments or payments; the empty entries are removed. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Delete a payroll
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "409":
+                    description: The payroll has recorded hours, adjustments or payments, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
     /time-entries:
         get:
             operationId: listTimeEntries
@@ -408,7 +748,7 @@ paths:
             summary: Approve a time entry
             tags:
                 - Time Entries
-            description: PENDING to APPROVED. OWNER and HR for any employee, MANAGER for direct subordinates; nobody reviews their own entry. approvedAt and approvedById are set from the server clock and the authenticated account. A trusted Origin is required.
+            description: PENDING to APPROVED. OWNER and HR for any employee, MANAGER for direct subordinates; nobody reviews their own entry. approvedAt and approvedById are set from the server clock and the authenticated account. In the same transaction the hours are added to the line of this time type in the active payroll covering startedAt, and the entry total is recalculated. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -575,7 +915,7 @@ paths:
             summary: Create a bonus or deduction
             tags:
                 - Financial Adjustments
-            description: OWNER and HR. The company is taken from the JWT and the employee must belong to it. Records cannot be edited after creation. A trusted Origin is required.
+            description: OWNER and HR. The company is taken from the JWT and the employee must belong to it. In the same transaction the adjustment is linked to the active company payroll whose period [periodStart, periodEnd) contains its creation time, creating the employee's payroll entry if needed; without such a payroll it stays unlinked. Records cannot be edited after creation. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -646,6 +986,12 @@ paths:
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
+                "409":
+                    description: The adjustment currency differs from the employee's payroll entry currency, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "422":
                     $ref: "#/components/responses/ValidationError"
     /financial-adjustments/{id}:
@@ -692,7 +1038,7 @@ paths:
             summary: Soft-delete a bonus or deduction
             tags:
                 - Financial Adjustments
-            description: OWNER and HR. Sets isActive to false and keeps the row. A trusted Origin is required.
+            description: OWNER and HR. Sets isActive to false, keeps the row and removes its payroll link. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -728,6 +1074,12 @@ paths:
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
+                "409":
+                    description: A concurrent change conflicted; retry the request.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "422":
                     $ref: "#/components/responses/ValidationError"
     /time-types:
@@ -3409,6 +3761,152 @@ components:
                 used. Use credentials: include / withCredentials: true. Deploy same-origin, or
                 explicitly configure credentialed CORS for separate origins."
     schemas:
+        PayrollEntry:
+            type: object
+            required:
+                - id
+                - employeeId
+                - payrollId
+                - totalAmount
+                - currency
+                - hourlyRate
+                - createdAt
+                - updatedAt
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                employeeId:
+                    type: string
+                    format: uuid
+                payrollId:
+                    type: string
+                    format: uuid
+                totalAmount:
+                    type: number
+                    description: Sum of line amounts plus bonuses minus deductions.
+                currency:
+                    type: string
+                    enum: [UAH, USD, EUR]
+                hourlyRate:
+                    type: number
+                    description: Employee salary divided by the payroll workingHours, fixed at creation.
+                createdAt:
+                    type: string
+                    format: date-time
+                updatedAt:
+                    type: string
+                    format: date-time
+            additionalProperties: false
+        PayrollEntryDetails:
+            type: object
+            required:
+                - id
+                - employeeId
+                - payrollId
+                - totalAmount
+                - currency
+                - hourlyRate
+                - createdAt
+                - updatedAt
+                - lines
+                - adjustments
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                employeeId:
+                    type: string
+                    format: uuid
+                payrollId:
+                    type: string
+                    format: uuid
+                totalAmount:
+                    type: number
+                    description: Sum of line amounts plus bonuses minus deductions.
+                currency:
+                    type: string
+                    enum: [UAH, USD, EUR]
+                hourlyRate:
+                    type: number
+                    description: Employee salary divided by the payroll workingHours, fixed at creation.
+                createdAt:
+                    type: string
+                    format: date-time
+                updatedAt:
+                    type: string
+                    format: date-time
+                lines:
+                    type: array
+                    description: One line per time type version; approved hours accumulate here.
+                    items:
+                        type: object
+                        required: [id, timeTypeId, typeName, hours, multiplier, hourlyRate, amount]
+                        properties:
+                            id:
+                                type: string
+                                format: uuid
+                            timeTypeId:
+                                type: string
+                                format: uuid
+                            typeName:
+                                type: string
+                            hours:
+                                type: number
+                            multiplier:
+                                type: number
+                            hourlyRate:
+                                type: number
+                            amount:
+                                type: number
+                                description: hours × multiplier × hourlyRate.
+                        additionalProperties: false
+                adjustments:
+                    type: array
+                    items:
+                        type: object
+                        required: [id, type, amount, currency, reason]
+                        properties:
+                            id:
+                                type: string
+                                format: uuid
+                            type:
+                                $ref: "#/components/schemas/FinancialAdjustmentType"
+                            amount:
+                                type: number
+                            currency:
+                                type: string
+                                enum: [UAH, USD, EUR]
+                            reason:
+                                type: string
+                        additionalProperties: false
+            additionalProperties: false
+        Payroll:
+            type: object
+            required:
+                - id
+                - periodStart
+                - periodEnd
+                - workingHours
+                - createdAt
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                periodStart:
+                    type: string
+                    format: date-time
+                periodEnd:
+                    type: string
+                    format: date-time
+                    description: Exclusive bound.
+                workingHours:
+                    type: integer
+                    description: Mon–Fri days × 8 within the period (Europe/Kyiv dates, holidays not excluded).
+                createdAt:
+                    type: string
+                    format: date-time
+            additionalProperties: false
         TimeEntry:
             type: object
             required:
@@ -3474,6 +3972,7 @@ components:
                 - reason
                 - description
                 - createdAt
+                - payrollId
             properties:
                 id:
                     type: string
@@ -3481,6 +3980,11 @@ components:
                 employeeId:
                     type: string
                     format: uuid
+                payrollId:
+                    type: string
+                    format: uuid
+                    nullable: true
+                    description: Payroll whose period contained createdAt when the adjustment was created; null if none existed.
                 type:
                     $ref: "#/components/schemas/FinancialAdjustmentType"
                 amount:

@@ -9,6 +9,7 @@ import {
 
 import type { Prisma, Role, TimeEntryStatus } from "@prisma/client";
 import type { HierarchyService } from "../../src/modules/hierarchy/hierarchy.service.js";
+import type { PayrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
 import type { TimeEntryRepository } from "../../src/modules/time-entries/time-entry.repository.js";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
@@ -60,12 +61,14 @@ function makeService() {
         transition: vi.fn().mockResolvedValue(true),
     };
     const hierarchy = { isManager: vi.fn().mockResolvedValue(false) };
+    const payrollEntries = { addApprovedTime: vi.fn().mockResolvedValue(true) };
     const service = new TimeEntryService(
         repository as unknown as TimeEntryRepository,
         hierarchy as unknown as HierarchyService,
+        payrollEntries as unknown as PayrollEntryService,
     );
 
-    return { repository, hierarchy, service };
+    return { repository, hierarchy, payrollEntries, service };
 }
 
 const interval = { startedAt: at("09:00"), endedAt: at("10:00") };
@@ -364,7 +367,7 @@ describe("TimeEntryService", () => {
         });
 
         it("approves PENDING -> APPROVED with the reviewer taken from the JWT account", async () => {
-            const { repository, service } = makeService();
+            const { repository, payrollEntries, service } = makeService();
             repository.getById
                 .mockResolvedValueOnce(entry("PENDING"))
                 .mockResolvedValueOnce(entry("APPROVED"));
@@ -384,10 +387,15 @@ describe("TimeEntryService", () => {
                 },
                 tx,
             );
+            expect(payrollEntries.addApprovedTime).toHaveBeenCalledWith(
+                COMPANY_ID,
+                entry("PENDING"),
+                tx,
+            );
         });
 
         it("rejects PENDING -> REJECTED storing the reason without approval metadata", async () => {
-            const { repository, service } = makeService();
+            const { repository, payrollEntries, service } = makeService();
             repository.getById
                 .mockResolvedValueOnce(entry("PENDING"))
                 .mockResolvedValueOnce(entry("REJECTED"));
@@ -406,6 +414,7 @@ describe("TimeEntryService", () => {
                 },
                 tx,
             );
+            expect(payrollEntries.addApprovedTime).not.toHaveBeenCalled();
         });
 
         it.each(["approve", "reject"] as const)(
