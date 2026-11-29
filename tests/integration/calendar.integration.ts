@@ -152,8 +152,8 @@ async function run() {
         type: "MEETING",
         title: "Planning",
         description: "Details",
-        startsAt: "2026-10-26T10:00:00Z",
-        endsAt: "2026-10-26T11:00:00Z",
+        startsAt: "2030-10-26T10:00:00Z",
+        endsAt: "2030-10-26T11:00:00Z",
         timeZone: "UTC",
         participantIds: [participant.id],
     };
@@ -167,7 +167,7 @@ async function run() {
         return value.event;
     }
     phase = "authorization and CRUD";
-    assert.equal((await request("GET", "/api/events?date=2026-10-26")).status, 401);
+    assert.equal((await request("GET", "/api/events?date=2030-10-26")).status, 401);
     assert.equal((await request("POST", "/api/events", cookie, input, false)).status, 403);
     const event = await createdEvent(input);
     assert.deepEqual(
@@ -188,8 +188,8 @@ async function run() {
     await createdEvent({
         ...input,
         title: "Adjacent",
-        startsAt: "2026-10-26T11:00:00Z",
-        endsAt: "2026-10-26T12:00:00Z",
+        startsAt: "2030-10-26T11:00:00Z",
+        endsAt: "2030-10-26T12:00:00Z",
     });
     assert.equal((await request("GET", "/api/events/" + event.id, otherCookie)).status, 200);
     for (const [method, path, body] of [
@@ -206,7 +206,7 @@ async function run() {
     assert.equal(
         (
             await request("PATCH", "/api/events/" + event.id, cookie, {
-                startsAt: "2026-10-26T12:00:00Z",
+                startsAt: "2030-10-26T12:00:00Z",
             })
         ).status,
         422,
@@ -214,7 +214,7 @@ async function run() {
     assert.equal(
         (
             await request("PATCH", "/api/events/" + event.id, cookie, {
-                endsAt: "2026-10-26T11:30:00Z",
+                endsAt: "2030-10-26T11:30:00Z",
             })
         ).status,
         409,
@@ -301,7 +301,7 @@ async function run() {
         { participantIds: [] },
         { participantIds: [participant.id, participant.id] },
         { type: "ROOM_BOOKING" },
-        { startsAt: "2026-10-26T00:00:00Z", endsAt: "2026-10-27T00:00:00Z" },
+        { startsAt: "2030-10-26T00:00:00Z", endsAt: "2030-10-27T00:00:00Z" },
     ]) {
         assert.equal((await create({ ...input, ...change })).status, 422);
     }
@@ -317,8 +317,8 @@ async function run() {
     phase = "concurrency";
     const concurrent = {
         ...input,
-        startsAt: "2026-10-27T10:00:00Z",
-        endsAt: "2026-10-27T11:00:00Z",
+        startsAt: "2030-10-27T10:00:00Z",
+        endsAt: "2030-10-27T11:00:00Z",
     };
     const attempts = await Promise.all(Array.from({ length: 6 }, () => create(concurrent)));
     assert.equal(attempts.filter((value) => value.status === 201).length, 1);
@@ -326,19 +326,19 @@ async function run() {
     assert.equal(await db.event.count({ where: { startsAt: new Date(concurrent.startsAt) } }), 1);
     const left = await createdEvent({
         ...input,
-        startsAt: "2026-10-28T10:00:00Z",
-        endsAt: "2026-10-28T11:00:00Z",
+        startsAt: "2030-10-28T10:00:00Z",
+        endsAt: "2030-10-28T11:00:00Z",
     });
     const right = await createdEvent({
         ...input,
-        startsAt: "2026-10-28T12:00:00Z",
-        endsAt: "2026-10-28T13:00:00Z",
+        startsAt: "2030-10-28T12:00:00Z",
+        endsAt: "2030-10-28T13:00:00Z",
     });
     const updates = await Promise.all(
         [left, right].map((value) =>
             request("PATCH", "/api/events/" + value.id, cookie, {
-                startsAt: "2026-10-28T14:00:00Z",
-                endsAt: "2026-10-28T15:00:00Z",
+                startsAt: "2030-10-28T14:00:00Z",
+                endsAt: "2030-10-28T15:00:00Z",
             }),
         ),
     );
@@ -346,14 +346,14 @@ async function run() {
     assert.equal(updates.filter((value) => value.status === 409).length, 1);
     const membershipLeft = await createdEvent({
         ...input,
-        startsAt: "2026-10-30T10:00:00Z",
-        endsAt: "2026-10-30T11:00:00Z",
+        startsAt: "2030-10-30T10:00:00Z",
+        endsAt: "2030-10-30T11:00:00Z",
     });
     const membershipRight = await createdEvent({
         ...input,
         participantIds: [owner.employeeId],
-        startsAt: "2026-10-30T10:00:00Z",
-        endsAt: "2026-10-30T11:00:00Z",
+        startsAt: "2030-10-30T10:00:00Z",
+        endsAt: "2030-10-30T11:00:00Z",
     });
     const additions = await Promise.all(
         [membershipLeft, membershipRight].map((value) =>
@@ -371,13 +371,13 @@ async function run() {
     phase = "time zones and SSR";
     const zoned = await createdEvent({
         ...input,
-        startsAt: "2026-10-29T00:30:00+02:00",
-        endsAt: "2026-10-29T01:00:00+02:00",
+        startsAt: "2030-10-29T00:30:00+02:00",
+        endsAt: "2030-10-29T01:00:00+02:00",
         timeZone: "Europe/Kyiv",
     });
     const dayResponse = await request(
         "GET",
-        "/api/events?date=2026-10-29&timeZone=Europe%2FKyiv",
+        "/api/events?date=2030-10-29&timeZone=Europe%2FKyiv",
         otherCookie,
     );
     assert.equal(dayResponse.status, 200);
@@ -391,11 +391,11 @@ async function run() {
         details: { field: string; message: string }[];
     } = await invalidQuery.json();
     assert.deepEqual(Object.keys(invalidValue).sort(), ["success", "message", "details"].sort());
-    const calendar = await fetch(origin + "/calendar?month=2026-10&timeZone=Europe%2FKyiv", {
+    const calendar = await fetch(origin + "/calendar?month=2030-10&timeZone=Europe%2FKyiv", {
         headers: { Cookie: cookie },
     });
     assert.equal(calendar.status, 200);
-    assert.match(await calendar.text(), /Coming soon/);
+    assert.match(await calendar.text(), /data-calendar/);
     assert.equal(calendar.headers.get("Cache-Control"), "no-store");
     assert.equal((await fetch(origin + "/calendar")).status, 401);
     console.log(
@@ -420,7 +420,7 @@ async function run() {
     assert.equal((await request("GET", "/api/events/" + zoned.id, outsiderCookie)).status, 404);
     const outsiderDay = await request(
         "GET",
-        "/api/events?date=2026-10-29&timeZone=Europe%2FKyiv",
+        "/api/events?date=2030-10-29&timeZone=Europe%2FKyiv",
         outsiderCookie,
     );
     assert.equal(outsiderDay.status, 200);

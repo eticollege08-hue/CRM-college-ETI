@@ -27,11 +27,14 @@ describe("event input schemas", () => {
             description: "Details",
         });
     });
-    it.each(["LEAVE", "SICK_LEAVE", "VACATION", "TIME_OFF", "MEETING"])("supports %s", (type) => {
-        expect(eventCreateSchema.safeParse({ ...valid, type }).success).toBe(true);
-    });
+    it.each(["LEAVE", "SICK_LEAVE", "VACATION", "TIME_OFF", "MEETING", "ROOM_BOOKING"])(
+        "supports %s",
+        (type) => {
+            expect(eventCreateSchema.safeParse({ ...valid, type }).success).toBe(true);
+        },
+    );
     it.each([
-        { type: "ROOM_BOOKING" },
+        { type: "CONFERENCE" },
         { title: " " },
         { title: "a".repeat(201) },
         { description: "a".repeat(4001) },

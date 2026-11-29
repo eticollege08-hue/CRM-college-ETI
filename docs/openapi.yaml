@@ -2429,6 +2429,7 @@ components:
                         - VACATION
                         - TIME_OFF
                         - MEETING
+                        - ROOM_BOOKING
                 title:
                     type: string
                     minLength: 1
@@ -2555,6 +2556,7 @@ components:
                         - VACATION
                         - TIME_OFF
                         - MEETING
+                        - ROOM_BOOKING
                 title:
                     type: string
                     minLength: 1
@@ -3306,17 +3308,29 @@ components:
                                 details:
                                     - field: timeZone
                                       message: Enter a valid IANA time zone.
+                        pastEvent:
+                            value:
+                                success: false
+                                message: Past events cannot be changed or deleted.
+                                details: []
+                        pastDate:
+                            value:
+                                success: false
+                                message: Events cannot be created or moved to a date before today.
+                                details:
+                                    - field: startsAt
+                                      message: Events cannot be created or moved to a date before today.
                         range:
                             value:
                                 success: false
                                 message:
-                                    Event must start before it ends and stay within one local day; all-day events are not
-                                    supported.
+                                    Event must start before it ends. Meetings and room bookings must stay within one local
+                                    day and cannot last a full day; absences may last up to 366 days.
                                 details:
                                     - field: endsAt
                                       message:
-                                          Event must start before it ends and stay within one local day; all-day events are not
-                                          supported.
+                                          Event must start before it ends. Meetings and room bookings must stay within one
+                                          local day and cannot last a full day; absences may last up to 366 days.
                         confirmation:
                             value:
                                 success: false

@@ -144,6 +144,7 @@ enum EventType {
   VACATION
   TIME_OFF
   MEETING
+  ROOM_BOOKING
 }
 
 model Event {

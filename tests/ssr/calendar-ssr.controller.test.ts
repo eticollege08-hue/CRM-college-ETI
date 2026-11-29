@@ -53,6 +53,7 @@ describe("calendarPageController", () => {
         const expectedPayload = {
             ...payload,
             ...calendarData,
+            accountId: "account",
             css: "calendar",
             js: "calendar",
             activePage: "calendar",

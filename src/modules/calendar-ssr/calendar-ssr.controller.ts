@@ -26,6 +26,8 @@ export const calendarPageController = {
         const payload = {
             ...profileData,
             ...calendarData,
+            // The page compares it with event.ownerAccountId to offer edit/delete to the author.
+            accountId,
             css: "calendar",
             js: "calendar",
             activePage: "calendar",
