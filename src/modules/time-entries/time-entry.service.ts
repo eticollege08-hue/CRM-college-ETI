@@ -98,7 +98,7 @@ export class TimeEntryService {
 
     async create(actor: Actor, data: TimeEntryCreateInput) {
         validateInterval(data);
-        await this.assertCanAccess(actor, data.employeeId);
+        await this.assertIsOwn(actor, data.employeeId);
 
         return await this.repository.transaction(async (tx) => {
             if (!(await this.repository.employeeExists(actor.companyId, data.employeeId, tx))) {
@@ -118,7 +118,7 @@ export class TimeEntryService {
         validateInterval(data);
 
         return await this.repository.transaction(async (tx) => {
-            const entry = await this.getAccessibleOrThrow(actor, id, tx);
+            const entry = await this.getOwnOrThrow(actor, id, tx);
             if (!EDITABLE_STATUSES.includes(entry.status))
                 conflict(TIME_ENTRY_MESSAGES.NOT_EDITABLE);
             await this.assertNoOverlap(actor.companyId, entry.employeeId, data, id, tx);
@@ -141,7 +141,7 @@ export class TimeEntryService {
 
     async delete(actor: Actor, id: string) {
         await this.repository.transaction(async (tx) => {
-            const entry = await this.getAccessibleOrThrow(actor, id, tx);
+            const entry = await this.getOwnOrThrow(actor, id, tx);
             if (entry.status !== "DRAFT") conflict(TIME_ENTRY_MESSAGES.NOT_DELETABLE);
 
             if (!(await this.repository.deleteDraft(actor.companyId, id, tx))) {
@@ -152,7 +152,7 @@ export class TimeEntryService {
 
     async submit(actor: Actor, id: string) {
         return await this.repository.transaction(async (tx) => {
-            const entry = await this.getAccessibleOrThrow(actor, id, tx);
+            const entry = await this.getOwnOrThrow(actor, id, tx);
             await this.assertPeriodOpen(actor.companyId, entry.startedAt, tx);
 
             const changed = await this.repository.transition(
@@ -217,7 +217,8 @@ export class TimeEntryService {
 
     /* HELPERS */
 
-    // OWNER/HR see the whole company, a MANAGER also sees direct subordinates, everyone sees their own.
+    // Reading: OWNER/HR see the whole company, a MANAGER also sees direct subordinates,
+    // everyone sees their own.
     private async assertCanAccess(actor: Actor, employeeId: string) {
         if (TIME_ENTRY_COMPANY_WIDE_ROLES.includes(actor.role)) return;
 
@@ -239,10 +240,16 @@ export class TimeEntryService {
         return employeeId;
     }
 
-    private async getAccessibleOrThrow(actor: Actor, id: string, tx: Prisma.TransactionClient) {
+    // Writing: only the employee logs, edits, deletes and submits their own hours; OWNER, HR and
+    // managers review them (approve/reject) but cannot change them.
+    private async assertIsOwn(actor: Actor, employeeId: string) {
+        if ((await this.getActorEmployeeIdOrThrow(actor)) !== employeeId) notFound();
+    }
+
+    private async getOwnOrThrow(actor: Actor, id: string, tx: Prisma.TransactionClient) {
         const entry = await this.repository.getById(actor.companyId, id, tx);
         if (!entry) notFound();
-        await this.assertCanAccess(actor, entry.employeeId);
+        await this.assertIsOwn(actor, entry.employeeId);
 
         return entry;
     }

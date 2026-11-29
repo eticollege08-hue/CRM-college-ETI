@@ -150,6 +150,7 @@ describe("TimeEntryService", () => {
     describe("create", () => {
         it("creates a DRAFT entry after checks inside the transaction", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.create.mockResolvedValue(entry());
 
             await expect(service.create(actor(), createInput)).resolves.toEqual(entry());
@@ -167,6 +168,7 @@ describe("TimeEntryService", () => {
 
         it("rejects an overlapping entry with 409", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.findOverlap.mockResolvedValue({ id: "other" });
 
             await expect(service.create(actor(), createInput)).rejects.toMatchObject({
@@ -178,6 +180,7 @@ describe("TimeEntryService", () => {
 
         it("rejects an invalid interval before touching the database", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
 
             await expect(
                 service.create(actor(), { ...createInput, endedAt: at("09:05") }),
@@ -187,6 +190,7 @@ describe("TimeEntryService", () => {
 
         it("rejects an employee of another company", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.employeeExists.mockResolvedValue(false);
 
             await expect(service.create(actor(), createInput)).rejects.toMatchObject({
@@ -197,6 +201,7 @@ describe("TimeEntryService", () => {
 
         it("rejects a time type of another company or an inactive one", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.activeTypeExists.mockResolvedValue(false);
 
             await expect(service.create(actor(), createInput)).rejects.toMatchObject({
@@ -205,35 +210,33 @@ describe("TimeEntryService", () => {
             expect(repository.create).not.toHaveBeenCalled();
         });
 
-        it("lets a WORKER log only their own hours", async () => {
-            const { repository, service } = makeService();
+        it.each(["OWNER", "HR", "MANAGER", "WORKER"] as const)(
+            "does not let %s log hours for another employee",
+            async (role) => {
+                const { repository, hierarchy, service } = makeService();
+                hierarchy.isManager.mockResolvedValue(true);
 
-            await expect(service.create(actor("WORKER"), createInput)).rejects.toMatchObject({
-                status: HttpStatus.NOT_FOUND,
-            });
-            expect(repository.transaction).not.toHaveBeenCalled();
+                await expect(service.create(actor(role), createInput)).rejects.toMatchObject({
+                    status: HttpStatus.NOT_FOUND,
+                });
+                expect(repository.transaction).not.toHaveBeenCalled();
+            },
+        );
 
-            repository.create.mockResolvedValue(entry("DRAFT", ACTOR_EMPLOYEE_ID));
-            await service.create(actor("WORKER"), {
-                ...createInput,
-                employeeId: ACTOR_EMPLOYEE_ID,
-            });
-            expect(repository.create).toHaveBeenCalled();
-        });
+        it.each(["OWNER", "HR", "MANAGER", "WORKER"] as const)(
+            "lets %s log their own hours",
+            async (role) => {
+                const { repository, service } = makeService();
+                repository.create.mockResolvedValue(entry("DRAFT", ACTOR_EMPLOYEE_ID));
 
-        it("lets a MANAGER log hours of a direct subordinate", async () => {
-            const { repository, hierarchy, service } = makeService();
-            hierarchy.isManager.mockResolvedValue(true);
-            repository.create.mockResolvedValue(entry());
+                await service.create(actor(role), {
+                    ...createInput,
+                    employeeId: ACTOR_EMPLOYEE_ID,
+                });
 
-            await service.create(actor("MANAGER"), createInput);
-
-            expect(hierarchy.isManager).toHaveBeenCalledWith(
-                EMPLOYEE_ID,
-                ACTOR_EMPLOYEE_ID,
-                COMPANY_ID,
-            );
-        });
+                expect(repository.create).toHaveBeenCalled();
+            },
+        );
     });
 
     describe("update", () => {
@@ -241,6 +244,7 @@ describe("TimeEntryService", () => {
 
         it("updates a DRAFT entry and excludes it from the overlap check", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValueOnce(entry()).mockResolvedValueOnce(entry());
 
             await service.update(actor(), ENTRY_ID, next);
@@ -257,6 +261,7 @@ describe("TimeEntryService", () => {
 
         it("passes title and description changes with the interval", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
             const data = { ...next, title: "Code review", description: null };
 
@@ -267,6 +272,7 @@ describe("TimeEntryService", () => {
 
         it("lets a draft change its time type to an active type of the company", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
             const data = { ...next, typeId: "55555555-5555-4555-8555-555555555555" };
 
@@ -278,6 +284,7 @@ describe("TimeEntryService", () => {
 
         it("rejects an inactive or foreign time type on update", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
             repository.activeTypeExists.mockResolvedValue(false);
 
@@ -289,6 +296,7 @@ describe("TimeEntryService", () => {
 
         it("does not look up a type when the update keeps it", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
 
             await service.update(actor(), ENTRY_ID, next);
@@ -298,6 +306,7 @@ describe("TimeEntryService", () => {
 
         it("returns a REJECTED entry to DRAFT with cleared metadata", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             const updated = { ...entry(), ...next };
             repository.getById
                 .mockResolvedValueOnce(entry("REJECTED"))
@@ -309,6 +318,7 @@ describe("TimeEntryService", () => {
 
         it.each(["PENDING", "APPROVED"] as const)("rejects editing a %s entry", async (status) => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry(status));
 
             await expect(service.update(actor(), ENTRY_ID, next)).rejects.toMatchObject({
@@ -320,6 +330,7 @@ describe("TimeEntryService", () => {
 
         it("rejects an update that overlaps another entry", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
             repository.findOverlap.mockResolvedValue({ id: "other" });
 
@@ -330,6 +341,7 @@ describe("TimeEntryService", () => {
 
         it("reports a status change that raced the update", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
             repository.updateInterval.mockResolvedValue(false);
 
@@ -340,6 +352,7 @@ describe("TimeEntryService", () => {
 
         it("returns 404 for an entry of another company", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(null);
 
             await expect(service.update(actor(), ENTRY_ID, next)).rejects.toMatchObject({
@@ -351,6 +364,7 @@ describe("TimeEntryService", () => {
     describe("delete", () => {
         it("hard-deletes a DRAFT entry", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
 
             await service.delete(actor(), ENTRY_ID);
@@ -362,6 +376,7 @@ describe("TimeEntryService", () => {
             "rejects deleting a %s entry",
             async (status) => {
                 const { repository, service } = makeService();
+                repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
                 repository.getById.mockResolvedValue(entry(status));
 
                 await expect(service.delete(actor(), ENTRY_ID)).rejects.toMatchObject({
@@ -371,6 +386,49 @@ describe("TimeEntryService", () => {
                 expect(repository.deleteDraft).not.toHaveBeenCalled();
             },
         );
+    });
+
+    describe("only the author changes an entry", () => {
+        it.each(["OWNER", "HR", "MANAGER"] as const)(
+            "does not let %s edit, delete or submit an employee's entry",
+            async (role) => {
+                const { repository, hierarchy, service } = makeService();
+                hierarchy.isManager.mockResolvedValue(true);
+                repository.getById.mockResolvedValue(entry());
+                const interval = { startedAt: at("10:00"), endedAt: at("11:00") };
+
+                await expect(service.update(actor(role), ENTRY_ID, interval)).rejects.toMatchObject(
+                    {
+                        status: HttpStatus.NOT_FOUND,
+                    },
+                );
+                await expect(service.delete(actor(role), ENTRY_ID)).rejects.toMatchObject({
+                    status: HttpStatus.NOT_FOUND,
+                });
+                await expect(service.submit(actor(role), ENTRY_ID)).rejects.toMatchObject({
+                    status: HttpStatus.NOT_FOUND,
+                });
+                expect(repository.updateInterval).not.toHaveBeenCalled();
+                expect(repository.deleteDraft).not.toHaveBeenCalled();
+                expect(repository.transition).not.toHaveBeenCalled();
+            },
+        );
+
+        it("still lets a direct manager read and approve the subordinate's entry", async () => {
+            const { repository, hierarchy, service } = makeService();
+            hierarchy.isManager.mockResolvedValue(true);
+            repository.getById
+                .mockResolvedValueOnce(entry("PENDING"))
+                .mockResolvedValueOnce(entry("PENDING"))
+                .mockResolvedValueOnce(entry("APPROVED"));
+
+            await expect(service.getById(actor("MANAGER"), ENTRY_ID)).resolves.toMatchObject({
+                status: "PENDING",
+            });
+            await expect(service.approve(actor("MANAGER"), ENTRY_ID)).resolves.toMatchObject({
+                status: "APPROVED",
+            });
+        });
     });
 
     describe("getById", () => {
@@ -402,6 +460,7 @@ describe("TimeEntryService", () => {
     describe("status transitions", () => {
         it("submits DRAFT -> PENDING and clears review metadata", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById
                 .mockResolvedValueOnce(entry())
                 .mockResolvedValueOnce(entry("PENDING"));
@@ -420,6 +479,7 @@ describe("TimeEntryService", () => {
 
         it("rejects submitting a non-DRAFT entry", async () => {
             const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry("PENDING"));
             repository.transition.mockResolvedValue(false);
 
@@ -603,6 +663,7 @@ describe("TimeEntryService", () => {
     describe("closed payroll period", () => {
         it("refuses to create an entry in the period of a closed payroll", async () => {
             const { repository, payrollEntries, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             payrollEntries.isPeriodOpen.mockResolvedValue(false);
 
             await expect(service.create(actor(), createInput)).rejects.toMatchObject({
@@ -619,6 +680,7 @@ describe("TimeEntryService", () => {
 
         it("refuses to move a draft into or out of a closed period", async () => {
             const { repository, payrollEntries, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
             payrollEntries.isPeriodOpen.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 
@@ -630,6 +692,7 @@ describe("TimeEntryService", () => {
 
         it("refuses to submit an entry of a closed period", async () => {
             const { repository, payrollEntries, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
             payrollEntries.isPeriodOpen.mockResolvedValue(false);
 

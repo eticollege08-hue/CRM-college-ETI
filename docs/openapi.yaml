@@ -1135,7 +1135,7 @@ paths:
             summary: Create a time entry
             tags:
                 - Time Entries
-            description: Created as DRAFT. The employee and an active time type must belong to the JWT company. If a CLOSED or PAID payroll covers startedAt the request responds 409. Status and review fields cannot be sent. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404. A trusted Origin is required.
+            description: Created as DRAFT. The employee and an active time type must belong to the JWT company. If a CLOSED or PAID payroll covers startedAt the request responds 409. Status and review fields cannot be sent. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1257,7 +1257,7 @@ paths:
             summary: Change the interval, time type, title or description of a time entry
             tags:
                 - Time Entries
-            description: Only DRAFT and REJECTED entries, and neither the old nor the new startedAt may fall into a CLOSED or PAID payroll (409). A REJECTED entry returns to DRAFT and its rejection and approval metadata are cleared; it must be submitted again. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404. A trusted Origin is required.
+            description: Only DRAFT and REJECTED entries, and neither the old nor the new startedAt may fall into a CLOSED or PAID payroll (409). A REJECTED entry returns to DRAFT and its rejection and approval metadata are cleared; it must be submitted again. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1343,7 +1343,7 @@ paths:
             summary: Delete a draft time entry
             tags:
                 - Time Entries
-            description: Hard delete, only for DRAFT entries. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404. A trusted Origin is required.
+            description: Hard delete, only for DRAFT entries. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1393,7 +1393,7 @@ paths:
             summary: Submit a time entry for approval
             tags:
                 - Time Entries
-            description: DRAFT to PENDING; refused (409) when a CLOSED or PAID payroll covers startedAt. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404. A trusted Origin is required.
+            description: DRAFT to PENDING; refused (409) when a CLOSED or PAID payroll covers startedAt. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
