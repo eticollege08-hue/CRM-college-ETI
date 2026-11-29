@@ -29,7 +29,7 @@ const timeEntrySelect = {
 } satisfies Prisma.EmployeeTimeEntrySelect;
 
 type Interval = { startedAt: Date; endedAt: Date };
-type EntryText = { title?: string; description?: string | null };
+type EntryText = { title?: string; description?: string | null; typeId?: string };
 type NewEntry = Interval & {
     employeeId: string;
     typeId: string;

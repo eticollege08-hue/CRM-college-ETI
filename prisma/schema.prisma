@@ -45,6 +45,7 @@ model Company {
   employeeFinancialAdjustments EmployeeFinancialAdjustment[]
   employeePayrollEntries       EmployeePayrollEntry[]
   payrollEntryLines            PayrollEntryLine[]
+  payrollEntryLineTimes        PayrollEntryLineTime[]
   payrollEntryAdjustments      PayrollEntryAdjustment[]
   employeePayments             EmployeePayment[]
 
@@ -158,6 +159,10 @@ model EmployeeTimeEntry {
   company    Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   approvedBy Employee?        @relation("TimeEntryApprover", fields: [approvedById], references: [id], onDelete: Restrict)
 
+  // Set once the entry is approved and its hours are counted in a payroll line.
+  payrollLine PayrollEntryLineTime?
+
+  @@unique([id, companyId])
   @@index([employeeId, startedAt])
   @@index([companyId, status])
   @@index([companyId])
@@ -181,6 +186,8 @@ model EmployeeFinancialAdjustment {
   reason      String
   description String?
   isActive    Boolean  @default(true) @map("is_active")
+  // The moment the adjustment belongs to; it is linked to the payroll covering this, not createdAt.
+  effectiveAt DateTime @default(now()) @map("effective_at") @db.Timestamptz(3)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -195,16 +202,24 @@ model EmployeeFinancialAdjustment {
   @@map("employee_financial_adjustment")
 }
 
+enum PayrollStatus {
+  OPEN
+  CLOSED
+  PAID
+}
+
 model EmployeePayroll {
   id        String @id @default(dbgenerated("gen_random_uuid()"))
   companyId String @map("company_id")
 
-  periodStart  DateTime @map("period_start") @db.Timestamptz(3)
-  periodEnd    DateTime @map("period_end") @db.Timestamptz(3)
+  periodStart  DateTime      @map("period_start") @db.Timestamptz(3)
+  periodEnd    DateTime      @map("period_end") @db.Timestamptz(3)
   // Weekday hours (Mon–Fri × 8, Europe/Kyiv dates) in [periodStart, periodEnd); computed once.
-  workingHours Int      @map("working_hours")
-  isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  workingHours Int           @map("working_hours")
+  // OPEN accepts hours/adjustments; CLOSED freezes amounts and allows payments; PAID is final.
+  status       PayrollStatus @default(OPEN)
+  isActive     Boolean       @default(true) @map("is_active")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -262,11 +277,36 @@ model PayrollEntryLine {
   timeType     EmployeeTimeType     @relation(fields: [timeTypeId, companyId], references: [id, companyId], onDelete: Restrict)
   company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
+  timeEntries PayrollEntryLineTime[]
+
+  @@unique([id, companyId])
   @@unique([payrollEntryId, timeTypeId])
   @@index([payrollEntryId])
   @@index([timeTypeId])
   @@index([companyId])
   @@map("payroll_entry_line")
+}
+
+// Which approved time entry is counted in which payroll line. The primary key on timeEntryId
+// makes counting an entry twice impossible; composite FKs keep both sides in one company.
+model PayrollEntryLineTime {
+  timeEntryId String @id @map("time_entry_id")
+  lineId      String @map("line_id")
+  companyId   String @map("company_id")
+
+  // Hours this entry added to the line, so they can be subtracted again.
+  hours Decimal @db.Decimal(10, 2)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  timeEntry EmployeeTimeEntry @relation(fields: [timeEntryId, companyId], references: [id, companyId], onDelete: Restrict)
+  line      PayrollEntryLine  @relation(fields: [lineId, companyId], references: [id, companyId], onDelete: Restrict)
+  company   Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([timeEntryId, companyId])
+  @@index([lineId])
+  @@index([companyId])
+  @@map("payroll_entry_line_time")
 }
 
 model PayrollEntryAdjustment {

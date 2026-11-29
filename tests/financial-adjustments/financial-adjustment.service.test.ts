@@ -54,7 +54,12 @@ const input = {
     reason: "Release",
 };
 
-const created = { id: ID, employeeId: EMPLOYEE_ID, currency: "UAH" as const, createdAt };
+const created = {
+    id: ID,
+    employeeId: EMPLOYEE_ID,
+    currency: "UAH" as const,
+    effectiveAt: createdAt,
+};
 
 function makeService() {
     const repository = {
@@ -63,7 +68,7 @@ function makeService() {
         ),
         getActiveList: vi.fn(),
         getActiveById: vi.fn(),
-        employeeExists: vi.fn().mockResolvedValue(true),
+        getEmployee: vi.fn().mockResolvedValue({ id: EMPLOYEE_ID, deletedAt: null }),
         create: vi.fn().mockResolvedValue(created),
         deactivate: vi.fn(),
     };
@@ -120,8 +125,12 @@ describe("FinancialAdjustmentService", () => {
         repository.getActiveById.mockResolvedValue(row(PAYROLL_ID));
 
         await expect(service.create(COMPANY_ID, input)).resolves.toEqual(serialized(PAYROLL_ID));
-        expect(repository.employeeExists).toHaveBeenCalledWith(COMPANY_ID, EMPLOYEE_ID, tx);
-        expect(repository.create).toHaveBeenCalledWith(COMPANY_ID, input, tx);
+        expect(repository.getEmployee).toHaveBeenCalledWith(COMPANY_ID, EMPLOYEE_ID, tx);
+        expect(repository.create).toHaveBeenCalledWith(
+            COMPANY_ID,
+            { ...input, effectiveAt: expect.any(Date) },
+            tx,
+        );
         expect(payrollEntries.linkAdjustment).toHaveBeenCalledWith(COMPANY_ID, created, tx);
         expect(repository.getActiveById).toHaveBeenCalledWith(COMPANY_ID, ID, tx);
     });
@@ -135,7 +144,7 @@ describe("FinancialAdjustmentService", () => {
 
     it("rejects creation for an employee outside the company", async () => {
         const { repository, service } = makeService();
-        repository.employeeExists.mockResolvedValue(false);
+        repository.getEmployee.mockResolvedValue(null);
 
         await expect(service.create(COMPANY_ID, input)).rejects.toMatchObject({
             status: HttpStatus.NOT_FOUND,
@@ -159,6 +168,73 @@ describe("FinancialAdjustmentService", () => {
 
         await expect(service.delete(COMPANY_ID, ID)).rejects.toMatchObject({
             status: HttpStatus.NOT_FOUND,
+        });
+    });
+
+    describe("effectiveAt", () => {
+        it("defaults to the creation moment", async () => {
+            vi.useFakeTimers();
+            vi.setSystemTime(new Date("2026-12-03T10:00:00.000Z"));
+            const { repository, service } = makeService();
+            repository.getActiveById.mockResolvedValue(row());
+
+            await service.create(COMPANY_ID, input);
+
+            expect(repository.create).toHaveBeenCalledWith(
+                COMPANY_ID,
+                { ...input, effectiveAt: new Date("2026-12-03T10:00:00.000Z") },
+                tx,
+            );
+            vi.useRealTimers();
+        });
+
+        it("keeps an explicit effectiveAt, e.g. a November bonus entered in December", async () => {
+            const { repository, service } = makeService();
+            repository.getActiveById.mockResolvedValue(row());
+            const effectiveAt = new Date("2026-11-20T00:00:00.000Z");
+
+            await service.create(COMPANY_ID, { ...input, effectiveAt });
+
+            expect(repository.create).toHaveBeenCalledWith(
+                COMPANY_ID,
+                { ...input, effectiveAt },
+                tx,
+            );
+        });
+
+        it("accepts a dismissed employee's adjustment effective before the dismissal", async () => {
+            const { repository, service } = makeService();
+            repository.getEmployee.mockResolvedValue({
+                id: EMPLOYEE_ID,
+                deletedAt: new Date("2026-11-15T00:00:00.000Z"),
+            });
+            repository.getActiveById.mockResolvedValue(row());
+
+            await service.create(COMPANY_ID, {
+                ...input,
+                effectiveAt: new Date("2026-11-10T00:00:00.000Z"),
+            });
+
+            expect(repository.create).toHaveBeenCalled();
+        });
+
+        it("rejects a dismissed employee's adjustment effective after the dismissal", async () => {
+            const { repository, service } = makeService();
+            repository.getEmployee.mockResolvedValue({
+                id: EMPLOYEE_ID,
+                deletedAt: new Date("2026-11-15T00:00:00.000Z"),
+            });
+
+            await expect(
+                service.create(COMPANY_ID, {
+                    ...input,
+                    effectiveAt: new Date("2026-11-15T00:00:00.000Z"),
+                }),
+            ).rejects.toMatchObject({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                message: FINANCIAL_ADJUSTMENT_MESSAGES.AFTER_DISMISSAL,
+            });
+            expect(repository.create).not.toHaveBeenCalled();
         });
     });
 });

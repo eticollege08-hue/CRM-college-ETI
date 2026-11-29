@@ -13,6 +13,8 @@ export class PaymentController {
         this.list = this.list.bind(this);
         this.getById = this.getById.bind(this);
         this.create = this.create.bind(this);
+        this.update = this.update.bind(this);
+        this.delete = this.delete.bind(this);
         this.submit = this.submit.bind(this);
         this.approve = this.approve.bind(this);
         this.reject = this.reject.bind(this);
@@ -81,6 +83,26 @@ export class PaymentController {
             message: PAYMENT_MESSAGES.REJECTED,
             payment,
         });
+    }
+
+    async update(req: Request, res: Response) {
+        const payment = await this.service.updateDraft(
+            getAuthUser(req).companyId,
+            String(req.params.id),
+            req.body,
+        );
+
+        res.status(HttpStatus.OK).json({
+            success: true,
+            message: PAYMENT_MESSAGES.UPDATED,
+            payment,
+        });
+    }
+
+    async delete(req: Request, res: Response) {
+        await this.service.deleteDraft(getAuthUser(req).companyId, String(req.params.id));
+
+        res.status(HttpStatus.OK).json({ success: true, message: PAYMENT_MESSAGES.DELETED });
     }
 
     async pay(req: Request, res: Response) {

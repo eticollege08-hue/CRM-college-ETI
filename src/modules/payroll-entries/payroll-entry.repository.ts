@@ -1,6 +1,6 @@
 import prisma from "#config/prisma.config.js";
 
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Currency, Prisma, PrismaClient } from "@prisma/client";
 
 const lineSelect = {
     id: true,
@@ -10,6 +10,14 @@ const lineSelect = {
     multiplier: true,
     hourlyRate: true,
     amount: true,
+    // The approved time entries this line is made of.
+    timeEntries: {
+        select: {
+            hours: true,
+            timeEntry: { select: { id: true, title: true, startedAt: true, endedAt: true } },
+        },
+        orderBy: { timeEntry: { startedAt: "asc" } },
+    },
 } satisfies Prisma.PayrollEntryLineSelect;
 
 const entrySelect = {
@@ -40,9 +48,13 @@ type Client = Prisma.TransactionClient;
 export class PayrollEntryRepository {
     constructor(private readonly db: PrismaClient = prisma) {}
 
-    async listByPayroll(companyId: string, payrollId: string) {
+    async listByPayroll(
+        companyId: string,
+        payrollId: string,
+        employeeScope: Prisma.EmployeeWhereInput,
+    ) {
         return await this.db.employeePayrollEntry.findMany({
-            where: { companyId, payrollId, payroll: { isActive: true } },
+            where: { companyId, payrollId, payroll: { isActive: true }, employee: employeeScope },
             select: entrySelect,
             orderBy: [{ employeeId: "asc" }],
         });
@@ -59,13 +71,20 @@ export class PayrollEntryRepository {
     async findActivePayrollAt(companyId: string, at: Date, tx: Client) {
         return await tx.employeePayroll.findFirst({
             where: { companyId, isActive: true, periodStart: { lte: at }, periodEnd: { gt: at } },
-            select: { id: true, periodStart: true, periodEnd: true, workingHours: true },
+            select: {
+                id: true,
+                periodStart: true,
+                periodEnd: true,
+                workingHours: true,
+                status: true,
+            },
         });
     }
 
-    async listActiveEmployeeSalaries(companyId: string, tx: Client) {
+    // Employees dismissed during the period still need their pay for the days they worked.
+    async listPeriodEmployeeSalaries(companyId: string, periodStart: Date, tx: Client) {
         return await tx.employee.findMany({
-            where: { companyId, deletedAt: null },
+            where: { companyId, OR: [{ deletedAt: null }, { deletedAt: { gt: periodStart } }] },
             select: { id: true, compensation: { select: { salary: true, currency: true } } },
         });
     }
@@ -111,7 +130,18 @@ export class PayrollEntryRepository {
     }
 
     async createLine(data: Prisma.PayrollEntryLineCreateManyInput, tx: Client) {
-        await tx.payrollEntryLine.create({ data });
+        return await tx.payrollEntryLine.create({ data, select: { id: true } });
+    }
+
+    async findTimeLink(timeEntryId: string, tx: Client) {
+        return await tx.payrollEntryLineTime.findUnique({
+            where: { timeEntryId },
+            select: { lineId: true },
+        });
+    }
+
+    async createTimeLink(data: Prisma.PayrollEntryLineTimeCreateManyInput, tx: Client) {
+        await tx.payrollEntryLineTime.create({ data });
     }
 
     async updateLine(
@@ -124,8 +154,14 @@ export class PayrollEntryRepository {
 
     async listApprovedTime(companyId: string, from: Date, to: Date, tx: Client) {
         return await tx.employeeTimeEntry.findMany({
-            where: { companyId, status: "APPROVED", startedAt: { gte: from, lt: to } },
-            select: { employeeId: true, typeId: true, startedAt: true, endedAt: true },
+            // Only entries not counted in any payroll line yet.
+            where: {
+                companyId,
+                status: "APPROVED",
+                startedAt: { gte: from, lt: to },
+                payrollLine: null,
+            },
+            select: { id: true, employeeId: true, typeId: true, startedAt: true, endedAt: true },
             orderBy: { startedAt: "asc" },
         });
     }
@@ -135,10 +171,10 @@ export class PayrollEntryRepository {
             where: {
                 companyId,
                 isActive: true,
-                createdAt: { gte: from, lt: to },
+                effectiveAt: { gte: from, lt: to },
                 payrollEntryAdjustments: { none: {} },
             },
-            select: { id: true, employeeId: true, currency: true, createdAt: true },
+            select: { id: true, employeeId: true, currency: true, effectiveAt: true },
         });
     }
 
@@ -156,7 +192,11 @@ export class PayrollEntryRepository {
     async findAdjustmentLink(companyId: string, adjustmentId: string, tx: Client) {
         return await tx.payrollEntryAdjustment.findFirst({
             where: { companyId, adjustmentId },
-            select: { id: true, payrollEntryId: true },
+            select: {
+                id: true,
+                payrollEntryId: true,
+                payrollEntry: { select: { payroll: { select: { status: true } } } },
+            },
         });
     }
 
@@ -197,8 +237,32 @@ export class PayrollEntryRepository {
         });
     }
 
-    async updateEntryRate(id: string, hourlyRate: Prisma.Decimal, tx: Client) {
-        await tx.employeePayrollEntry.update({ where: { id }, data: { hourlyRate } });
+    async updateEntryRate(
+        id: string,
+        data: { hourlyRate: Prisma.Decimal; currency?: Currency },
+        tx: Client,
+    ) {
+        await tx.employeePayrollEntry.update({ where: { id }, data });
+    }
+
+    // Current and future periods whose money is not committed yet: approved or paid payments
+    // freeze the entry, so a salary change then only reaches the next payroll.
+    async listOpenEntriesForEmployee(companyId: string, employeeId: string, now: Date, tx: Client) {
+        return await tx.employeePayrollEntry.findMany({
+            where: {
+                companyId,
+                employeeId,
+                payroll: { isActive: true, status: "OPEN", periodEnd: { gt: now } },
+                payments: { none: { status: { in: ["APPROVED", "PAID"] } } },
+            },
+            select: {
+                id: true,
+                currency: true,
+                payroll: { select: { workingHours: true } },
+                lines: { select: { id: true, hours: true, multiplier: true } },
+                _count: { select: { adjustments: true } },
+            },
+        });
     }
 
     async updateLineRate(
@@ -224,6 +288,38 @@ export class PayrollEntryRepository {
         });
 
         return entry !== null;
+    }
+
+    async hasNonRejectedPayments(companyId: string, payrollId: string, tx: Client) {
+        const payment = await tx.employeePayment.findFirst({
+            where: {
+                companyId,
+                status: { not: "REJECTED" },
+                payrollEntry: { payrollId },
+            },
+            select: { id: true },
+        });
+
+        return payment !== null;
+    }
+
+    async hasPendingTime(companyId: string, from: Date, to: Date, tx: Client) {
+        const entry = await tx.employeeTimeEntry.findFirst({
+            where: { companyId, status: "PENDING", startedAt: { gte: from, lt: to } },
+            select: { id: true },
+        });
+
+        return entry !== null;
+    }
+
+    async listEntryPaidAmounts(companyId: string, payrollId: string, tx: Client) {
+        return await tx.employeePayrollEntry.findMany({
+            where: { companyId, payrollId },
+            select: {
+                totalAmount: true,
+                payments: { where: { status: "PAID" }, select: { amount: true } },
+            },
+        });
     }
 
     async deleteEntries(companyId: string, payrollId: string, tx: Client) {

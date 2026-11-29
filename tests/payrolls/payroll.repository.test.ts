@@ -23,6 +23,8 @@ function makeRepository() {
             updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         employeePayrollEntry: { findFirst: vi.fn(), updateMany: vi.fn() },
+        payrollEntryLineTime: { findFirst: vi.fn().mockResolvedValue(null) },
+        employeeFinancialAdjustment: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(),
     };
     const repository = new PayrollRepository(client as unknown as PrismaClient);
@@ -113,6 +115,62 @@ describe("PayrollRepository", () => {
                 workingHours: 80,
             }),
         ).rejects.toMatchObject({ status: HttpStatus.CONFLICT, message: PAYROLL_MESSAGES.OVERLAP });
+    });
+
+    it("transitions status only for an active payroll in the expected status", async () => {
+        const { client, tx, repository } = makeRepository();
+        client.employeePayroll.updateMany.mockResolvedValueOnce({ count: 0 });
+
+        await expect(repository.transition(COMPANY_ID, ID, "OPEN", "CLOSED", tx)).resolves.toBe(
+            false,
+        );
+        expect(client.employeePayroll.updateMany).toHaveBeenCalledWith({
+            where: { id: ID, companyId: COMPANY_ID, isActive: true, status: "OPEN" },
+            data: { status: "CLOSED" },
+        });
+    });
+
+    it("finds counted time entries and linked adjustments outside the new period", async () => {
+        const { client, tx, repository } = makeRepository();
+        const current = { periodStart: day(1), periodEnd: day(16) };
+        const next = { periodStart: day(1), periodEnd: day(10) };
+        const outside = [{ lt: day(1) }, { gte: day(10) }];
+
+        await expect(
+            repository.hasLinkedDataOutside(COMPANY_ID, ID, current, next, tx),
+        ).resolves.toBe(false);
+
+        expect(client.payrollEntryLineTime.findFirst).toHaveBeenCalledWith({
+            where: {
+                companyId: COMPANY_ID,
+                line: { payrollEntry: { payrollId: ID } },
+                timeEntry: { OR: outside.map((startedAt) => ({ startedAt })) },
+            },
+            select: { timeEntryId: true },
+        });
+        expect(client.employeeFinancialAdjustment.findFirst).toHaveBeenCalledWith({
+            where: {
+                companyId: COMPANY_ID,
+                payrollEntryAdjustments: { some: { payrollEntry: { payrollId: ID } } },
+                OR: outside.map((effectiveAt) => ({ effectiveAt })),
+            },
+            select: { id: true },
+        });
+    });
+
+    it("reports linked data outside when either query finds a row", async () => {
+        const { client, tx, repository } = makeRepository();
+        client.employeeFinancialAdjustment.findFirst.mockResolvedValue({ id: "adj" });
+
+        await expect(
+            repository.hasLinkedDataOutside(
+                COMPANY_ID,
+                ID,
+                { periodStart: day(1), periodEnd: day(16) },
+                { periodStart: day(2), periodEnd: day(16) },
+                tx,
+            ),
+        ).resolves.toBe(true);
     });
 
     describe("transaction", () => {

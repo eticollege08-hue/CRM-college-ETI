@@ -23,6 +23,7 @@ const financialAdjustmentSelect = {
     currency: true,
     reason: true,
     description: true,
+    effectiveAt: true,
     createdAt: true,
     payrollEntryAdjustments: {
         select: { payrollEntry: { select: { payrollId: true } } },
@@ -61,23 +62,22 @@ export class FinancialAdjustmentRepository {
         });
     }
 
-    async employeeExists(companyId: string, employeeId: string, tx: Prisma.TransactionClient) {
-        const employee = await tx.employee.findFirst({
-            where: { id: employeeId, companyId, deletedAt: null },
-            select: { id: true },
+    // Dismissed employees are returned too: their last period may still need a bonus or deduction.
+    async getEmployee(companyId: string, employeeId: string, tx: Prisma.TransactionClient) {
+        return await tx.employee.findFirst({
+            where: { id: employeeId, companyId },
+            select: { id: true, deletedAt: true },
         });
-
-        return employee !== null;
     }
 
     async create(
         companyId: string,
-        data: FinancialAdjustmentCreateInput,
+        data: FinancialAdjustmentCreateInput & { effectiveAt: Date },
         tx: Prisma.TransactionClient,
     ) {
         return await tx.employeeFinancialAdjustment.create({
             data: { ...data, companyId },
-            select: { id: true, employeeId: true, currency: true, createdAt: true },
+            select: { id: true, employeeId: true, currency: true, effectiveAt: true },
         });
     }
 

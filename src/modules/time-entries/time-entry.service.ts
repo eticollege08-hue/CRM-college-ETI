@@ -8,6 +8,7 @@ import {
     TIME_ENTRY_COMPANY_WIDE_ROLES,
     TIME_ENTRY_MESSAGES,
     TIME_ENTRY_MIN_DURATION_MS,
+    TIME_ENTRY_STEP_MS,
 } from "./time-entry.constants.js";
 import { timeEntryRepository } from "./time-entry.repository.js";
 
@@ -38,6 +39,11 @@ export function validateInterval({ startedAt, endedAt }: Interval) {
     if (duration < TIME_ENTRY_MIN_DURATION_MS) {
         throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, TIME_ENTRY_MESSAGES.TOO_SHORT, [
             { field: "endedAt", message: TIME_ENTRY_MESSAGES.TOO_SHORT },
+        ]);
+    }
+    if (duration % TIME_ENTRY_STEP_MS !== 0) {
+        throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, TIME_ENTRY_MESSAGES.NOT_IN_STEPS, [
+            { field: "endedAt", message: TIME_ENTRY_MESSAGES.NOT_IN_STEPS },
         ]);
     }
 }
@@ -102,6 +108,7 @@ export class TimeEntryService {
                 throw new ApiError(HttpStatus.NOT_FOUND, TIME_TYPE_MESSAGES.NOT_FOUND);
             }
             await this.assertNoOverlap(actor.companyId, data.employeeId, data, null, tx);
+            await this.assertPeriodOpen(actor.companyId, data.startedAt, tx);
 
             return await this.repository.create(actor.companyId, data, tx);
         });
@@ -115,6 +122,14 @@ export class TimeEntryService {
             if (!EDITABLE_STATUSES.includes(entry.status))
                 conflict(TIME_ENTRY_MESSAGES.NOT_EDITABLE);
             await this.assertNoOverlap(actor.companyId, entry.employeeId, data, id, tx);
+            await this.assertPeriodOpen(actor.companyId, entry.startedAt, tx);
+            await this.assertPeriodOpen(actor.companyId, data.startedAt, tx);
+            if (
+                data.typeId &&
+                !(await this.repository.activeTypeExists(actor.companyId, data.typeId, tx))
+            ) {
+                throw new ApiError(HttpStatus.NOT_FOUND, TIME_TYPE_MESSAGES.NOT_FOUND);
+            }
 
             if (!(await this.repository.updateInterval(actor.companyId, id, data, tx))) {
                 conflict(TIME_ENTRY_MESSAGES.NOT_EDITABLE);
@@ -137,7 +152,8 @@ export class TimeEntryService {
 
     async submit(actor: Actor, id: string) {
         return await this.repository.transaction(async (tx) => {
-            await this.getAccessibleOrThrow(actor, id, tx);
+            const entry = await this.getAccessibleOrThrow(actor, id, tx);
+            await this.assertPeriodOpen(actor.companyId, entry.startedAt, tx);
 
             const changed = await this.repository.transition(
                 actor.companyId,
@@ -171,8 +187,10 @@ export class TimeEntryService {
                 tx,
             );
             if (!changed) conflict(TIME_ENTRY_MESSAGES.NOT_REVIEWABLE);
-            // Approved hours go straight into the payroll covering startedAt, if one exists.
-            await this.payrollEntries.addApprovedTime(actor.companyId, entry, tx);
+            // Approved hours always belong to a payroll: the one covering startedAt.
+            if (!(await this.payrollEntries.addApprovedTime(actor.companyId, entry, tx))) {
+                conflict(TIME_ENTRY_MESSAGES.NO_PAYROLL);
+            }
 
             return await this.getUpdatedOrThrow(actor.companyId, id, tx);
         });
@@ -253,6 +271,14 @@ export class TimeEntryService {
         if (!entry) notFound();
 
         return entry;
+    }
+
+    // A closed payroll can no longer take approvals, so entries of its period must not reach
+    // PENDING (or be moved into it) and get stuck there. Periods without a payroll are fine.
+    private async assertPeriodOpen(companyId: string, at: Date, tx: Prisma.TransactionClient) {
+        if (!(await this.payrollEntries.isPeriodOpen(companyId, at, tx))) {
+            conflict(TIME_ENTRY_MESSAGES.PAYROLL_CLOSED);
+        }
     }
 
     private async assertNoOverlap(

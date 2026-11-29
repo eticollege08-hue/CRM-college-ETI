@@ -13,6 +13,7 @@ export type PayrollPeriod = {
 };
 
 export type ApprovedTime = {
+    id: string;
     employeeId: string;
     typeId: string;
     startedAt: Date;
@@ -23,7 +24,7 @@ export type AdjustmentToLink = {
     id: string;
     employeeId: string;
     currency: Currency;
-    createdAt: Date;
+    effectiveAt: Date;
 };
 
 export type LinkedAdjustment = {

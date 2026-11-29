@@ -4,10 +4,13 @@ export const TIME_ENTRY_MESSAGES = {
     NOT_FOUND: "Time entry not found",
     EMPLOYEE_NOT_FOUND: "Employee not found",
     INVALID_INTERVAL: "Start time must be earlier than end time",
-    TOO_SHORT: "Time entry must last at least 10 minutes",
+    TOO_SHORT: "Time entry must last at least 30 minutes",
+    NOT_IN_STEPS: "Time entry duration must be a multiple of 30 minutes",
+    PAYROLL_CLOSED: "The payroll for this period is closed; time entries in it cannot be changed",
     INVALID_RANGE: "Range start must not be later than range end",
     OVERLAP: "Time entry overlaps another entry of this employee",
     NOT_EDITABLE: "Only draft or rejected time entries can be edited",
+    NO_PAYROLL: "No payroll covers this time entry; create the payroll for its period first",
     NOT_DELETABLE: "Only draft time entries can be deleted",
     NOT_SUBMITTABLE: "Only draft time entries can be submitted",
     NOT_REVIEWABLE: "Only pending time entries can be approved or rejected",
@@ -21,7 +24,9 @@ export const TIME_ENTRY_MESSAGES = {
     REJECTED: "Time entry rejected",
 };
 
-export const TIME_ENTRY_MIN_DURATION_MS = 10 * 60 * 1000;
+// Whole half-hours keep hours exact in Decimal(10, 2) payroll lines.
+export const TIME_ENTRY_STEP_MS = 30 * 60 * 1000;
+export const TIME_ENTRY_MIN_DURATION_MS = TIME_ENTRY_STEP_MS;
 export const TIME_ENTRY_TRANSACTION_MAX_ATTEMPTS = 3;
 export const TIME_ENTRY_OVERLAP_CONSTRAINT = "employee_time_entry_no_overlap";
 

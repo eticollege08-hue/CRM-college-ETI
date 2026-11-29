@@ -4,7 +4,7 @@ import { HttpStatus } from "../../src/constants/http-status.constants.js";
 import { PAYROLL_MESSAGES } from "../../src/modules/payrolls/payroll.constants.js";
 import { PayrollService, validatePeriod } from "../../src/modules/payrolls/payroll.service.js";
 
-import type { Prisma } from "@prisma/client";
+import type { PayrollStatus, Prisma } from "@prisma/client";
 import type { PayrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
 import type { PayrollRepository } from "../../src/modules/payrolls/payroll.repository.js";
 
@@ -17,7 +17,14 @@ const tx = {} as Prisma.TransactionClient;
 const day = (d: number) => new Date(Date.UTC(2026, 10, d));
 const createdAt = day(28);
 
-const current = { id: ID, periodStart: day(1), periodEnd: day(16), createdAt };
+const current = {
+    id: ID,
+    periodStart: day(1),
+    periodEnd: day(16),
+    workingHours: 80,
+    status: "OPEN" as PayrollStatus,
+    createdAt,
+};
 
 function makeService() {
     const repository = {
@@ -30,12 +37,17 @@ function makeService() {
         create: vi.fn(),
         deactivate: vi.fn().mockResolvedValue(true),
         moveEntries: vi.fn(),
+        transition: vi.fn().mockResolvedValue(true),
+        hasLinkedDataOutside: vi.fn().mockResolvedValue(false),
     };
     const payrollEntries = {
         createForPayroll: vi.fn(),
         recalculateForPeriod: vi.fn(),
         hasLinkedData: vi.fn().mockResolvedValue(false),
         deleteForPayroll: vi.fn(),
+        hasNonRejectedPayments: vi.fn().mockResolvedValue(false),
+        hasPendingTime: vi.fn().mockResolvedValue(false),
+        isFullyPaid: vi.fn().mockResolvedValue(true),
     };
     const service = new PayrollService(
         repository as unknown as PayrollRepository,
@@ -167,6 +179,27 @@ describe("PayrollService", () => {
             expect(repository.deactivate).not.toHaveBeenCalled();
         });
 
+        it("rejects a period change that would leave linked hours or adjustments outside", async () => {
+            const { repository, service } = makeService();
+            repository.getActiveById.mockResolvedValue(current);
+            repository.hasLinkedDataOutside.mockResolvedValue(true);
+
+            await expect(
+                service.update(COMPANY_ID, ID, { periodEnd: day(10) }),
+            ).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: PAYROLL_MESSAGES.WOULD_UNLINK,
+            });
+            expect(repository.hasLinkedDataOutside).toHaveBeenCalledWith(
+                COMPANY_ID,
+                ID,
+                current,
+                { periodStart: day(1), periodEnd: day(10) },
+                tx,
+            );
+            expect(repository.deactivate).not.toHaveBeenCalled();
+        });
+
         it("rejects an update that overlaps another active payroll", async () => {
             const { repository, service } = makeService();
             repository.getActiveById.mockResolvedValue(current);
@@ -228,6 +261,161 @@ describe("PayrollService", () => {
             repository.getActiveById.mockResolvedValue(null);
 
             await expect(service.delete(COMPANY_ID, ID)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+        });
+    });
+
+    describe("status", () => {
+        const withStatus = (status: PayrollStatus) => ({ ...current, status });
+
+        it.each(["CLOSED", "PAID"] as const)(
+            "rejects changing a %s payroll period",
+            async (status) => {
+                const { repository, service } = makeService();
+                repository.getActiveById.mockResolvedValue(withStatus(status));
+
+                await expect(
+                    service.update(COMPANY_ID, ID, { periodEnd: day(15) }),
+                ).rejects.toMatchObject({
+                    status: HttpStatus.CONFLICT,
+                    message: PAYROLL_MESSAGES.NOT_OPEN,
+                });
+                expect(repository.deactivate).not.toHaveBeenCalled();
+            },
+        );
+
+        it.each(["CLOSED", "PAID"] as const)("rejects deleting a %s payroll", async (status) => {
+            const { repository, service } = makeService();
+            repository.getActiveById.mockResolvedValue(withStatus(status));
+
+            await expect(service.delete(COMPANY_ID, ID)).rejects.toMatchObject({
+                message: PAYROLL_MESSAGES.NOT_OPEN,
+            });
+            expect(repository.deactivate).not.toHaveBeenCalled();
+        });
+
+        it("closes an OPEN payroll with a conditional transition", async () => {
+            const { repository, service } = makeService();
+            repository.getActiveById.mockResolvedValue(withStatus("OPEN"));
+
+            await expect(service.close(COMPANY_ID, ID)).resolves.toMatchObject({
+                status: "CLOSED",
+            });
+            expect(repository.transition).toHaveBeenCalledWith(
+                COMPANY_ID,
+                ID,
+                "OPEN",
+                "CLOSED",
+                tx,
+            );
+        });
+
+        it("refuses to close while time entries of the period are PENDING", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            repository.getActiveById.mockResolvedValue(withStatus("OPEN"));
+            payrollEntries.hasPendingTime.mockResolvedValue(true);
+
+            await expect(service.close(COMPANY_ID, ID)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: PAYROLL_MESSAGES.HAS_PENDING_TIME,
+            });
+            expect(payrollEntries.hasPendingTime).toHaveBeenCalledWith(
+                COMPANY_ID,
+                withStatus("OPEN"),
+                tx,
+            );
+            expect(repository.transition).not.toHaveBeenCalled();
+        });
+
+        it("rejects closing a payroll that is not OPEN", async () => {
+            const { repository, service } = makeService();
+            repository.getActiveById.mockResolvedValue(withStatus("CLOSED"));
+
+            await expect(service.close(COMPANY_ID, ID)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: PAYROLL_MESSAGES.NOT_CLOSABLE,
+            });
+            expect(repository.transition).not.toHaveBeenCalled();
+        });
+
+        it("reports a status change that raced the transition", async () => {
+            const { repository, service } = makeService();
+            repository.getActiveById.mockResolvedValue(withStatus("OPEN"));
+            repository.transition.mockResolvedValue(false);
+
+            await expect(service.close(COMPANY_ID, ID)).rejects.toMatchObject({
+                message: PAYROLL_MESSAGES.NOT_CLOSABLE,
+            });
+        });
+
+        it("reopens a CLOSED payroll without payments", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            repository.getActiveById.mockResolvedValue(withStatus("CLOSED"));
+
+            await expect(service.reopen(COMPANY_ID, ID)).resolves.toMatchObject({ status: "OPEN" });
+            expect(payrollEntries.hasNonRejectedPayments).toHaveBeenCalledWith(COMPANY_ID, ID, tx);
+            expect(repository.transition).toHaveBeenCalledWith(
+                COMPANY_ID,
+                ID,
+                "CLOSED",
+                "OPEN",
+                tx,
+            );
+        });
+
+        it("refuses to reopen while any non-rejected payment exists", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            repository.getActiveById.mockResolvedValue(withStatus("CLOSED"));
+            payrollEntries.hasNonRejectedPayments.mockResolvedValue(true);
+
+            await expect(service.reopen(COMPANY_ID, ID)).rejects.toMatchObject({
+                message: PAYROLL_MESSAGES.NOT_REOPENABLE,
+            });
+            expect(repository.transition).not.toHaveBeenCalled();
+        });
+
+        it("marks a fully paid CLOSED payroll as PAID", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            repository.getActiveById.mockResolvedValue(withStatus("CLOSED"));
+
+            await expect(service.markPaid(COMPANY_ID, ID)).resolves.toMatchObject({
+                status: "PAID",
+            });
+            expect(payrollEntries.isFullyPaid).toHaveBeenCalledWith(COMPANY_ID, ID, tx);
+            expect(repository.transition).toHaveBeenCalledWith(
+                COMPANY_ID,
+                ID,
+                "CLOSED",
+                "PAID",
+                tx,
+            );
+        });
+
+        it("refuses PAID while some entry is not fully paid", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            repository.getActiveById.mockResolvedValue(withStatus("CLOSED"));
+            payrollEntries.isFullyPaid.mockResolvedValue(false);
+
+            await expect(service.markPaid(COMPANY_ID, ID)).rejects.toMatchObject({
+                message: PAYROLL_MESSAGES.NOT_FULLY_PAID,
+            });
+        });
+
+        it.each(["OPEN", "PAID"] as const)("refuses PAID from %s", async (status) => {
+            const { repository, service } = makeService();
+            repository.getActiveById.mockResolvedValue(withStatus(status));
+
+            await expect(service.markPaid(COMPANY_ID, ID)).rejects.toMatchObject({
+                message: PAYROLL_MESSAGES.NOT_PAYABLE,
+            });
+        });
+
+        it("returns 404 for a payroll of another company", async () => {
+            const { repository, service } = makeService();
+            repository.getActiveById.mockResolvedValue(null);
+
+            await expect(service.close(COMPANY_ID, ID)).rejects.toMatchObject({
                 status: HttpStatus.NOT_FOUND,
             });
         });

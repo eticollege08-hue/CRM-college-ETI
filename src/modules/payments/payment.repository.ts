@@ -24,8 +24,8 @@ export type PaymentListFilter = {
     payrollEntryId?: string;
     employeeId?: string;
     status?: PaymentStatus;
-    // Set for a MANAGER: only payments of their direct subordinates.
-    managerEmployeeId?: string;
+    // From salaryScopeWhere: which employees the viewer may see.
+    employeeScope?: Prisma.EmployeeWhereInput;
 };
 
 export class PaymentRepository {
@@ -49,14 +49,25 @@ export class PaymentRepository {
     async getActivePayrollEntry(companyId: string, id: string, tx: Client) {
         return await tx.employeePayrollEntry.findFirst({
             where: { id, companyId, payroll: { isActive: true } },
-            select: { id: true, totalAmount: true },
+            select: { id: true, totalAmount: true, payroll: { select: { status: true } } },
         });
     }
 
     // Rejected payments are not money owed, so they do not use up the entry total.
-    async sumOpenPayments(companyId: string, payrollEntryId: string, tx: Client) {
+    // excludeId leaves out the payment being edited.
+    async sumOpenPayments(
+        companyId: string,
+        payrollEntryId: string,
+        tx: Client,
+        excludeId?: string,
+    ) {
         const { _sum } = await tx.employeePayment.aggregate({
-            where: { companyId, payrollEntryId, status: { not: "REJECTED" } },
+            where: {
+                companyId,
+                payrollEntryId,
+                status: { not: "REJECTED" },
+                ...(excludeId ? { id: { not: excludeId } } : {}),
+            },
             _sum: { amount: true },
         });
 
@@ -71,7 +82,7 @@ export class PaymentRepository {
     }
 
     async list(companyId: string, filter: PaymentListFilter, skip: number, take: number) {
-        const { payrollEntryId, employeeId, status, managerEmployeeId } = filter;
+        const { payrollEntryId, employeeId, status, employeeScope } = filter;
 
         return await this.db.employeePayment.findMany({
             where: {
@@ -80,10 +91,7 @@ export class PaymentRepository {
                 ...(status ? { status } : {}),
                 payrollEntry: {
                     ...(employeeId ? { employeeId } : {}),
-                    // Same rule as hierarchyService.isManager: a direct Hierarchy row.
-                    ...(managerEmployeeId
-                        ? { employee: { managers: { some: { employeeId: managerEmployeeId } } } }
-                        : {}),
+                    ...(employeeScope ? { employee: employeeScope } : {}),
                 },
             },
             select: paymentSelect,
@@ -98,6 +106,23 @@ export class PaymentRepository {
             where: { id, companyId },
             select: paymentSelect,
         });
+    }
+
+    async updateDraftAmount(companyId: string, id: string, amount: number, tx: Client) {
+        const { count } = await tx.employeePayment.updateMany({
+            where: { id, companyId, status: "DRAFT" },
+            data: { amount },
+        });
+
+        return count > 0;
+    }
+
+    async deleteDraft(companyId: string, id: string, tx: Client) {
+        const { count } = await tx.employeePayment.deleteMany({
+            where: { id, companyId, status: "DRAFT" },
+        });
+
+        return count > 0;
     }
 
     // Conditional on the expected status, so concurrent transitions cannot overwrite each other.

@@ -8,7 +8,6 @@ import { PaymentService } from "../../src/modules/payments/payment.service.js";
 import type { PaymentStatus, Role } from "@prisma/client";
 import type { EmployeePersonalDataService } from "../../src/modules/employees/employee-personal-data.service.js";
 import type { PaymentRepository } from "../../src/modules/payments/payment.repository.js";
-import type { UserAccountService } from "../../src/modules/user-accounts/user-account.service.js";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
 
@@ -58,26 +57,29 @@ function makeService() {
         transaction: vi.fn((operation: (client: Prisma.TransactionClient) => unknown) =>
             operation(tx),
         ),
-        getActivePayrollEntry: vi.fn().mockResolvedValue({ id: ENTRY_ID, totalAmount: D(1000) }),
+        getActivePayrollEntry: vi.fn().mockResolvedValue({
+            id: ENTRY_ID,
+            totalAmount: D(1000),
+            payroll: { status: "CLOSED" },
+        }),
         sumOpenPayments: vi.fn().mockResolvedValue(D(0)),
         create: vi.fn().mockResolvedValue(payment()),
         list: vi.fn().mockResolvedValue([]),
         getById: vi.fn(),
         transition: vi.fn().mockResolvedValue(true),
+        updateDraftAmount: vi.fn().mockResolvedValue(true),
+        deleteDraft: vi.fn().mockResolvedValue(true),
     };
-    const personalData = { mayAccess: vi.fn().mockResolvedValue(true) };
-    const userAccounts = {
-        getEmployeeByAccountId: vi
-            .fn()
-            .mockResolvedValue({ id: MANAGER_ID, companyId: COMPANY_ID }),
+    const personalData = {
+        mayAccess: vi.fn().mockResolvedValue(true),
+        getSalaryViewScope: vi.fn().mockResolvedValue({ all: true }),
     };
     const service = new PaymentService(
         repository as unknown as PaymentRepository,
         personalData as unknown as EmployeePersonalDataService,
-        userAccounts as unknown as UserAccountService,
     );
 
-    return { repository, personalData, userAccounts, service };
+    return { repository, personalData, service };
 }
 
 describe("PaymentService", () => {
@@ -102,6 +104,24 @@ describe("PaymentService", () => {
             expect(repository.sumOpenPayments).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, tx);
             expect(repository.create).toHaveBeenCalledWith(COMPANY_ID, input, tx);
         });
+
+        it.each(["OPEN", "PAID"] as const)(
+            "rejects a payment while the payroll is %s",
+            async (status) => {
+                const { repository, service } = makeService();
+                repository.getActivePayrollEntry.mockResolvedValue({
+                    id: ENTRY_ID,
+                    totalAmount: D(1000),
+                    payroll: { status },
+                });
+
+                await expect(service.create(COMPANY_ID, input)).rejects.toMatchObject({
+                    status: HttpStatus.CONFLICT,
+                    message: PAYMENT_MESSAGES.PAYROLL_NOT_CLOSED,
+                });
+                expect(repository.create).not.toHaveBeenCalled();
+            },
+        );
 
         it("allows paying exactly the remaining total", async () => {
             const { repository, service } = makeService();
@@ -132,6 +152,84 @@ describe("PaymentService", () => {
                 message: PAYMENT_MESSAGES.PAYROLL_ENTRY_NOT_FOUND,
             });
             expect(repository.create).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("draft correction", () => {
+        it("changes a draft amount, checking the other payments against the total", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(payment());
+            repository.sumOpenPayments.mockResolvedValue(D(400));
+
+            await service.updateDraft(COMPANY_ID, ID, { amount: 600 });
+
+            expect(repository.sumOpenPayments).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, tx, ID);
+            expect(repository.updateDraftAmount).toHaveBeenCalledWith(COMPANY_ID, ID, 600, tx);
+        });
+
+        it("rejects a corrected amount that would exceed the total", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(payment());
+            repository.sumOpenPayments.mockResolvedValue(D(400));
+
+            await expect(
+                service.updateDraft(COMPANY_ID, ID, { amount: 600.01 }),
+            ).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: PAYMENT_MESSAGES.EXCEEDS_TOTAL,
+            });
+            expect(repository.updateDraftAmount).not.toHaveBeenCalled();
+        });
+
+        it.each(["PENDING", "APPROVED", "PAID", "REJECTED"] as const)(
+            "refuses to edit a %s payment",
+            async (status) => {
+                const { repository, service } = makeService();
+                repository.getById.mockResolvedValue(payment(status));
+
+                await expect(
+                    service.updateDraft(COMPANY_ID, ID, { amount: 1 }),
+                ).rejects.toMatchObject({
+                    status: HttpStatus.CONFLICT,
+                    message: PAYMENT_MESSAGES.NOT_EDITABLE,
+                });
+            },
+        );
+
+        it("refuses to edit a draft once its payroll is no longer CLOSED", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(payment());
+            repository.getActivePayrollEntry.mockResolvedValue({
+                id: ENTRY_ID,
+                totalAmount: D(1000),
+                payroll: { status: "PAID" },
+            });
+
+            await expect(service.updateDraft(COMPANY_ID, ID, { amount: 1 })).rejects.toMatchObject({
+                message: PAYMENT_MESSAGES.PAYROLL_NOT_CLOSED,
+            });
+        });
+
+        it("deletes a draft and returns 404 for a foreign payment", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValueOnce(payment()).mockResolvedValueOnce(null);
+
+            await service.deleteDraft(COMPANY_ID, ID);
+            await expect(service.deleteDraft(COMPANY_ID, ID)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+            expect(repository.deleteDraft).toHaveBeenCalledTimes(1);
+            expect(repository.deleteDraft).toHaveBeenCalledWith(COMPANY_ID, ID, tx);
+        });
+
+        it("refuses to delete a payment that is no longer a draft", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(payment("PENDING"));
+            repository.deleteDraft.mockResolvedValue(false);
+
+            await expect(service.deleteDraft(COMPANY_ID, ID)).rejects.toMatchObject({
+                message: PAYMENT_MESSAGES.NOT_EDITABLE,
+            });
         });
     });
 
@@ -222,46 +320,69 @@ describe("PaymentService", () => {
     describe("list", () => {
         const query = { page: 2, limit: 2, status: "PAID" as const };
 
-        it.each(["OWNER", "HR"] as const)("lets %s see the whole company", async (role) => {
-            const { repository, userAccounts, service } = makeService();
+        it("adds no employee filter for company-wide access", async () => {
+            const { repository, personalData, service } = makeService();
 
-            await service.list(actor(role), query);
+            await service.list(actor("HR"), query);
 
-            expect(repository.list).toHaveBeenCalledWith(COMPANY_ID, { status: "PAID" }, 2, 3);
-            expect(userAccounts.getEmployeeByAccountId).not.toHaveBeenCalled();
-        });
-
-        it("limits a MANAGER to direct subordinates", async () => {
-            const { repository, userAccounts, service } = makeService();
-
-            await service.list(actor("MANAGER"), query);
-
-            expect(userAccounts.getEmployeeByAccountId).toHaveBeenCalledWith("user-1");
+            expect(personalData.getSalaryViewScope).toHaveBeenCalledWith(actor("HR"));
             expect(repository.list).toHaveBeenCalledWith(
                 COMPANY_ID,
-                { status: "PAID", managerEmployeeId: MANAGER_ID },
+                { status: "PAID", employeeScope: {} },
                 2,
                 3,
             );
         });
 
-        it("rejects a MANAGER whose employee belongs to another company", async () => {
-            const { repository, userAccounts, service } = makeService();
-            userAccounts.getEmployeeByAccountId.mockResolvedValue({
-                id: MANAGER_ID,
-                companyId: "other",
+        it("limits a MANAGER to themselves and direct subordinates", async () => {
+            const { repository, personalData, service } = makeService();
+            personalData.getSalaryViewScope.mockResolvedValue({
+                all: false,
+                employeeId: MANAGER_ID,
+                includeSubordinates: true,
             });
 
-            await expect(service.list(actor("MANAGER"), query)).rejects.toMatchObject({
-                status: HttpStatus.NOT_FOUND,
-            });
-            expect(repository.list).not.toHaveBeenCalled();
+            await service.list(actor("MANAGER"), query);
+
+            expect(repository.list).toHaveBeenCalledWith(
+                COMPANY_ID,
+                {
+                    status: "PAID",
+                    employeeScope: {
+                        OR: [
+                            { id: MANAGER_ID },
+                            { managers: { some: { employeeId: MANAGER_ID } } },
+                        ],
+                    },
+                },
+                2,
+                3,
+            );
         });
 
-        it.each(["WORKER", "RECRUITER"] as const)("hides all payments from %s", async (role) => {
-            const { repository, service } = makeService();
+        it("shows a WORKER only their own payments", async () => {
+            const { repository, personalData, service } = makeService();
+            personalData.getSalaryViewScope.mockResolvedValue({
+                all: false,
+                employeeId: EMPLOYEE_ID,
+                includeSubordinates: false,
+            });
 
-            await expect(service.list(actor(role), query)).rejects.toMatchObject({
+            await service.list(actor("WORKER"), query);
+
+            expect(repository.list).toHaveBeenCalledWith(
+                COMPANY_ID,
+                { status: "PAID", employeeScope: { id: EMPLOYEE_ID } },
+                2,
+                3,
+            );
+        });
+
+        it("responds 404 without an employee in the JWT company", async () => {
+            const { repository, personalData, service } = makeService();
+            personalData.getSalaryViewScope.mockResolvedValue(null);
+
+            await expect(service.list(actor("WORKER"), query)).rejects.toMatchObject({
                 status: HttpStatus.NOT_FOUND,
             });
             expect(repository.list).not.toHaveBeenCalled();

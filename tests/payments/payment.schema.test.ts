@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
     paymentCreateSchema,
     paymentListSchema,
+    paymentUpdateSchema,
 } from "../../src/modules/payments/payment.schema.js";
 
 const valid = { payrollEntryId: "22222222-2222-4222-8222-222222222222", amount: 100.25 };
@@ -26,6 +27,16 @@ describe("paymentCreateSchema", () => {
         expect(paymentListSchema.safeParse({ employeeId: "1" }).success).toBe(false);
         expect(paymentListSchema.safeParse({ limit: "101" }).success).toBe(false);
         expect(paymentListSchema.safeParse({ unknown: "x" }).success).toBe(false);
+    });
+
+    it("lets a draft change only its amount", () => {
+        expect(paymentUpdateSchema.parse({ amount: 10.5 })).toEqual({ amount: 10.5 });
+        expect(paymentUpdateSchema.safeParse({ amount: 0 }).success).toBe(false);
+        expect(
+            paymentUpdateSchema.safeParse({ amount: 1, payrollEntryId: valid.payrollEntryId })
+                .success,
+        ).toBe(false);
+        expect(paymentUpdateSchema.safeParse({ amount: 1, status: "PAID" }).success).toBe(false);
     });
 
     it("requires a UUID payroll entry", () => {

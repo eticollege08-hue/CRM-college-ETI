@@ -19,6 +19,11 @@ export const financialAdjustmentCreateSchema = z.strictObject({
     currency: z.enum(Currency),
     reason: z.string().trim().min(1).max(255),
     description: z.string().trim().min(1).max(2000).optional(),
+    // Defaults to the creation moment; set it to put the adjustment into another period.
+    effectiveAt: z.iso
+        .datetime({ offset: true })
+        .transform((value) => new Date(value))
+        .optional(),
 });
 
 export const financialAdjustmentListSchema = z.strictObject({

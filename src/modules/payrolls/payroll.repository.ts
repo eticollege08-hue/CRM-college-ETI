@@ -10,7 +10,7 @@ import {
     PAYROLL_TRANSACTION_MAX_ATTEMPTS,
 } from "./payroll.constants.js";
 
-import type { PrismaClient } from "@prisma/client";
+import type { PayrollStatus, PrismaClient } from "@prisma/client";
 import type { PayrollCreateInput } from "./payroll.types.js";
 
 const payrollSelect = {
@@ -18,6 +18,7 @@ const payrollSelect = {
     periodStart: true,
     periodEnd: true,
     workingHours: true,
+    status: true,
     createdAt: true,
 } satisfies Prisma.EmployeePayrollSelect;
 
@@ -105,6 +106,54 @@ export class PayrollRepository {
         const { count } = await tx.employeePayroll.updateMany({
             where: { id, companyId, isActive: true },
             data: { isActive: false },
+        });
+
+        return count > 0;
+    }
+
+    // Time entries counted in this payroll or adjustments linked to it that the new period
+    // would no longer contain.
+    async hasLinkedDataOutside(
+        companyId: string,
+        payrollId: string,
+        current: PayrollCreateInput,
+        next: PayrollCreateInput,
+        tx: Prisma.TransactionClient,
+    ) {
+        const outside = [{ lt: next.periodStart }, { gte: next.periodEnd }];
+        const [time, adjustment] = await Promise.all([
+            tx.payrollEntryLineTime.findFirst({
+                where: {
+                    companyId,
+                    line: { payrollEntry: { payrollId } },
+                    timeEntry: { OR: outside.map((startedAt) => ({ startedAt })) },
+                },
+                select: { timeEntryId: true },
+            }),
+            tx.employeeFinancialAdjustment.findFirst({
+                where: {
+                    companyId,
+                    payrollEntryAdjustments: { some: { payrollEntry: { payrollId } } },
+                    OR: outside.map((effectiveAt) => ({ effectiveAt })),
+                },
+                select: { id: true },
+            }),
+        ]);
+
+        return time !== null || adjustment !== null;
+    }
+
+    // Conditional on the expected status, so concurrent transitions cannot overwrite each other.
+    async transition(
+        companyId: string,
+        id: string,
+        from: PayrollStatus,
+        to: PayrollStatus,
+        tx: Prisma.TransactionClient,
+    ) {
+        const { count } = await tx.employeePayroll.updateMany({
+            where: { id, companyId, isActive: true, status: from },
+            data: { status: to },
         });
 
         return count > 0;

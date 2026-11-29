@@ -17,9 +17,10 @@ export const timeEntryCreateSchema = z.strictObject({
     ...intervalShape,
 });
 
-// null clears the description; employee and type stay fixed after creation.
+// null clears the description; the employee stays fixed after creation.
 export const timeEntryUpdateSchema = z.strictObject({
     ...intervalShape,
+    typeId: z.uuid().optional(),
     title: titleSchema.optional(),
     description: descriptionSchema.nullable().optional(),
 });

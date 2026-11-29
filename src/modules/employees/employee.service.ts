@@ -1,6 +1,7 @@
 import { hashPassword } from "#utils/password.util.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
+import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
 import { userAccountService } from "#modules/user-accounts/user-account.service.js";
 import { ApiError } from "#utils/error.util.js";
 
@@ -10,6 +11,7 @@ import { employeeRepository } from "./employee.repository.js";
 
 import type { Prisma } from "@prisma/client";
 import type { HierarchyService } from "#modules/hierarchy/hierarchy.service.js";
+import type { PayrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
 import type { JWT } from "#types/common.types.js";
 import type { UserAccountService } from "#modules/user-accounts/user-account.service.js";
 import type { EmployeeRepository } from "./employee.repository.js";
@@ -29,6 +31,7 @@ export class EmployeeService {
         private readonly hierarchy: HierarchyService = hierarchyService,
         private readonly userAccounts: UserAccountService = userAccountService,
         private readonly personalData: EmployeePersonalDataService = employeePersonalDataService,
+        private readonly payrollEntries: PayrollEntryService = payrollEntryService,
     ) {}
 
     async getAll(actor: EmployeeActor | string) {
@@ -67,12 +70,26 @@ export class EmployeeService {
         if (!(await this.personalData.mayAccess(actor, employee, "salary", "edit"))) {
             throw new ApiError(HttpStatus.NOT_FOUND, EMPLOYEE_MESSAGES.NOT_FOUND);
         }
-        return await this.repository.upsertCompensation(
-            id,
-            actor.companyId,
-            data.salary,
-            data.currency,
-        );
+        return await this.repository.transaction(async (tx) => {
+            const compensation = await this.repository.upsertCompensation(
+                id,
+                actor.companyId,
+                data.salary,
+                data.currency,
+                tx,
+            );
+            await this.payrollEntries.applySalaryChange(
+                actor.companyId,
+                id,
+                {
+                    salary: compensation.salary,
+                    currency: compensation.currency,
+                },
+                tx,
+            );
+
+            return compensation;
+        });
     }
 
     async list(actor: EmployeeActor, query: EmployeeListQuery) {

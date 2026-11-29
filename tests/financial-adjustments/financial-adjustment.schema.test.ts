@@ -56,4 +56,18 @@ describe("financialAdjustmentListSchema", () => {
         expect(financialAdjustmentListSchema.safeParse({ employeeId: "1" }).success).toBe(false);
         expect(financialAdjustmentListSchema.safeParse({ page: "1" }).success).toBe(false);
     });
+
+    it("parses an optional effectiveAt into a Date", () => {
+        expect(financialAdjustmentCreateSchema.parse(valid)).not.toHaveProperty("effectiveAt");
+        expect(
+            financialAdjustmentCreateSchema.parse({
+                ...valid,
+                effectiveAt: "2026-11-20T10:00:00+02:00",
+            }).effectiveAt,
+        ).toEqual(new Date("2026-11-20T08:00:00.000Z"));
+        expect(
+            financialAdjustmentCreateSchema.safeParse({ ...valid, effectiveAt: "yesterday" })
+                .success,
+        ).toBe(false);
+    });
 });

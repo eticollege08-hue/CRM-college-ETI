@@ -1,6 +1,10 @@
 import { Prisma } from "@prisma/client";
 
 import { HttpStatus } from "#constants/http-status.constants.js";
+import {
+    employeePersonalDataService,
+    salaryScopeWhere,
+} from "#modules/employees/employee-personal-data.service.js";
 import { ApiError } from "#utils/error.util.js";
 
 import {
@@ -10,7 +14,9 @@ import {
 } from "./payroll-entry.constants.js";
 import { payrollEntryRepository } from "./payroll-entry.repository.js";
 
-import type { Currency } from "@prisma/client";
+import type { Currency, PayrollStatus } from "@prisma/client";
+import type { EmployeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
+import type { JWT } from "#types/common.types.js";
 import type { PayrollEntryRepository } from "./payroll-entry.repository.js";
 import type {
     AdjustmentToLink,
@@ -20,6 +26,18 @@ import type {
 } from "./payroll-entry.types.js";
 
 type Client = Prisma.TransactionClient;
+type Actor = Pick<JWT, "userId" | "role" | "companyId">;
+
+// Amounts of CLOSED and PAID payrolls are final; changes need the payroll reopened first.
+function assertOpen(status: PayrollStatus) {
+    if (status !== "OPEN") {
+        throw new ApiError(HttpStatus.CONFLICT, PAYROLL_ENTRY_MESSAGES.PAYROLL_NOT_OPEN);
+    }
+}
+
+function notFound(): never {
+    throw new ApiError(HttpStatus.NOT_FOUND, PAYROLL_ENTRY_MESSAGES.NOT_FOUND);
+}
 type Salary = { salary: Prisma.Decimal | null; currency: Currency | null } | null;
 type DecimalLike = { toString(): string };
 
@@ -77,26 +95,46 @@ function entryData(companyId: string, employeeId: string, payroll: PayrollPeriod
 }
 
 export class PayrollEntryService {
-    constructor(private readonly repository: PayrollEntryRepository = payrollEntryRepository) {}
+    constructor(
+        private readonly repository: PayrollEntryRepository = payrollEntryRepository,
+        private readonly personalData: EmployeePersonalDataService = employeePersonalDataService,
+    ) {}
 
     /* READ API */
 
-    async listByPayroll(companyId: string, payrollId: string) {
-        return (await this.repository.listByPayroll(companyId, payrollId)).map(serializeEntry);
+    // Entries reveal pay, so reading follows the salary view rule of employeePersonalDataService.
+    async listByPayroll(actor: Actor, payrollId: string) {
+        const scope = await this.personalData.getSalaryViewScope(actor);
+        if (!scope) notFound();
+
+        const rows = await this.repository.listByPayroll(
+            actor.companyId,
+            payrollId,
+            salaryScopeWhere(scope),
+        );
+
+        return rows.map(serializeEntry);
     }
 
-    async getById(companyId: string, id: string) {
-        const entry = await this.repository.getById(companyId, id);
-        if (!entry) throw new ApiError(HttpStatus.NOT_FOUND, PAYROLL_ENTRY_MESSAGES.NOT_FOUND);
+    async getById(actor: Actor, id: string) {
+        const entry = await this.repository.getById(actor.companyId, id);
+        if (!entry) notFound();
+
+        const employee = { id: entry.employeeId, companyId: actor.companyId };
+        if (!(await this.personalData.mayAccess(actor, employee, "salary", "view"))) notFound();
 
         return {
             ...serializeEntry(entry),
-            lines: entry.lines.map((line) => ({
+            lines: entry.lines.map(({ timeEntries, ...line }) => ({
                 ...line,
                 hours: toNumber(line.hours),
                 multiplier: toNumber(line.multiplier),
                 hourlyRate: toNumber(line.hourlyRate),
                 amount: toNumber(line.amount),
+                timeEntries: timeEntries.map(({ hours, timeEntry }) => ({
+                    ...timeEntry,
+                    hours: toNumber(hours),
+                })),
             })),
             adjustments: entry.adjustments.map(({ adjustment }) => ({
                 ...adjustment,
@@ -107,10 +145,14 @@ export class PayrollEntryService {
 
     /* CALLED INSIDE OTHER MODULES' TRANSACTIONS */
 
-    // One entry per active employee; approved time and unlinked adjustments that already
-    // fall into the period are pulled in so nothing created before the payroll is missed.
+    // One entry per employee who worked in the period (not dismissed before it started);
+    // approved time and unlinked adjustments already in the period are pulled in too.
     async createForPayroll(companyId: string, payroll: PayrollPeriod, tx: Client) {
-        const employees = await this.repository.listActiveEmployeeSalaries(companyId, tx);
+        const employees = await this.repository.listPeriodEmployeeSalaries(
+            companyId,
+            payroll.periodStart,
+            tx,
+        );
         await this.repository.createEntries(
             employees.map((employee) =>
                 entryData(companyId, employee.id, payroll, employee.compensation),
@@ -150,6 +192,7 @@ export class PayrollEntryService {
     async addApprovedTime(companyId: string, time: ApprovedTime, tx: Client) {
         const payroll = await this.repository.findActivePayrollAt(companyId, time.startedAt, tx);
         if (!payroll) return false;
+        assertOpen(payroll.status);
 
         const entryId = await this.addHours(companyId, payroll, time, tx);
         await this.recalculateTotal(companyId, entryId, tx);
@@ -157,14 +200,15 @@ export class PayrollEntryService {
         return true;
     }
 
-    // Returns the payroll id, or null when no active payroll covers the creation time.
+    // Returns the payroll id, or null when no active payroll covers effectiveAt.
     async linkAdjustment(companyId: string, adjustment: AdjustmentToLink, tx: Client) {
         const payroll = await this.repository.findActivePayrollAt(
             companyId,
-            adjustment.createdAt,
+            adjustment.effectiveAt,
             tx,
         );
         if (!payroll) return null;
+        assertOpen(payroll.status);
 
         const entry = await this.ensureEntry(companyId, adjustment.employeeId, payroll, tx);
         if (entry.currency !== adjustment.currency) {
@@ -179,6 +223,7 @@ export class PayrollEntryService {
     async unlinkAdjustment(companyId: string, adjustmentId: string, tx: Client) {
         const link = await this.repository.findAdjustmentLink(companyId, adjustmentId, tx);
         if (!link) return;
+        assertOpen(link.payrollEntry.payroll.status);
 
         await this.repository.deleteAdjustmentLink(link.id, tx);
         await this.recalculateTotal(companyId, link.payrollEntryId, tx);
@@ -190,24 +235,76 @@ export class PayrollEntryService {
         for (const entry of entries) {
             const salary = await this.repository.getEmployeeSalary(companyId, entry.employeeId, tx);
             const hourlyRate = calculateHourlyRate(salary?.salary ?? null, payroll.workingHours);
-            await this.repository.updateEntryRate(entry.id, hourlyRate, tx);
+            await this.applyRate(companyId, entry, { hourlyRate }, tx);
+        }
+    }
 
-            for (const line of entry.lines) {
-                await this.repository.updateLineRate(
-                    line.id,
-                    {
-                        hourlyRate,
-                        amount: calculateLineAmount(line.hours, line.multiplier, hourlyRate),
-                    },
-                    tx,
-                );
-            }
-            await this.recalculateTotal(companyId, entry.id, tx);
+    // Called in the same transaction as a salary change. The whole open period takes the new
+    // rate; entries with approved/paid payments keep theirs (see listOpenEntriesForEmployee),
+    // and so do entries whose linked adjustments would end up in another currency.
+    async applySalaryChange(
+        companyId: string,
+        employeeId: string,
+        salary: { salary: Prisma.Decimal | null; currency: Currency | null },
+        tx: Client,
+        now = new Date(),
+    ) {
+        const entries = await this.repository.listOpenEntriesForEmployee(
+            companyId,
+            employeeId,
+            now,
+            tx,
+        );
+        // Same fallback as entries created without compensation currency.
+        const currency = salary.currency ?? PAYROLL_DEFAULT_CURRENCY;
+        for (const entry of entries) {
+            const currencyChanged = entry.currency !== currency;
+            if (currencyChanged && entry._count.adjustments > 0) continue;
+
+            const hourlyRate = calculateHourlyRate(salary.salary, entry.payroll.workingHours);
+            await this.applyRate(
+                companyId,
+                entry,
+                { hourlyRate, ...(currencyChanged ? { currency } : {}) },
+                tx,
+            );
         }
     }
 
     async hasLinkedData(companyId: string, payrollId: string, tx: Client) {
         return await this.repository.hasLinkedData(companyId, payrollId, tx);
+    }
+
+    // True when no payroll covers the moment or the covering one is still OPEN.
+    async isPeriodOpen(companyId: string, at: Date, tx: Client) {
+        const payroll = await this.repository.findActivePayrollAt(companyId, at, tx);
+
+        return !payroll || payroll.status === "OPEN";
+    }
+
+    async hasPendingTime(companyId: string, payroll: PayrollPeriod, tx: Client) {
+        return await this.repository.hasPendingTime(
+            companyId,
+            payroll.periodStart,
+            payroll.periodEnd,
+            tx,
+        );
+    }
+
+    async hasNonRejectedPayments(companyId: string, payrollId: string, tx: Client) {
+        return await this.repository.hasNonRejectedPayments(companyId, payrollId, tx);
+    }
+
+    // PAID payments must equal what each entry owes; a negative total owes nothing.
+    async isFullyPaid(companyId: string, payrollId: string, tx: Client) {
+        const entries = await this.repository.listEntryPaidAmounts(companyId, payrollId, tx);
+
+        return entries.every(({ totalAmount, payments }) => {
+            const paid = payments.reduce((sum, { amount }) => sum.add(amount), ZERO);
+            const owed = Prisma.Decimal.max(totalAmount, ZERO);
+
+            return paid.equals(owed);
+        });
     }
 
     async deleteForPayroll(companyId: string, payrollId: string, tx: Client) {
@@ -228,6 +325,29 @@ export class PayrollEntryService {
     }
 
     /* HELPERS */
+
+    private async applyRate(
+        companyId: string,
+        entry: {
+            id: string;
+            lines: { id: string; hours: Prisma.Decimal; multiplier: Prisma.Decimal }[];
+        },
+        data: { hourlyRate: Prisma.Decimal; currency?: Currency },
+        tx: Client,
+    ) {
+        await this.repository.updateEntryRate(entry.id, data, tx);
+        for (const line of entry.lines) {
+            await this.repository.updateLineRate(
+                line.id,
+                {
+                    hourlyRate: data.hourlyRate,
+                    amount: calculateLineAmount(line.hours, line.multiplier, data.hourlyRate),
+                },
+                tx,
+            );
+        }
+        await this.recalculateTotal(companyId, entry.id, tx);
+    }
 
     // Employees hired after the payroll was created get their entry on first use.
     private async ensureEntry(
@@ -253,18 +373,23 @@ export class PayrollEntryService {
         tx: Client,
     ) {
         const entry = await this.ensureEntry(companyId, time.employeeId, payroll, tx);
+        // A time entry is counted at most once: its link row has timeEntryId as primary key.
+        if (await this.repository.findTimeLink(time.id, tx)) return entry.id;
+
         const type = await this.repository.getTimeType(companyId, time.typeId, tx);
         if (!type) throw new ApiError(HttpStatus.NOT_FOUND, PAYROLL_ENTRY_MESSAGES.NOT_FOUND);
 
-        const added = durationHours(time);
+        const added = durationHours(time).toDecimalPlaces(2);
         const line = await this.repository.findLine(entry.id, time.typeId, tx);
-        const hours = (line ? line.hours.add(added) : added).toDecimalPlaces(2);
+        const hours = line ? line.hours.add(added) : added;
         const amount = calculateLineAmount(hours, type.multiplier, entry.hourlyRate);
 
+        let lineId: string;
         if (line) {
             await this.repository.updateLine(line.id, { hours, amount }, tx);
+            lineId = line.id;
         } else {
-            await this.repository.createLine(
+            const created = await this.repository.createLine(
                 {
                     companyId,
                     payrollEntryId: entry.id,
@@ -277,7 +402,12 @@ export class PayrollEntryService {
                 },
                 tx,
             );
+            lineId = created.id;
         }
+        await this.repository.createTimeLink(
+            { timeEntryId: time.id, lineId, companyId, hours: added },
+            tx,
+        );
 
         return entry.id;
     }

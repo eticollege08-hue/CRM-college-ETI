@@ -14,6 +14,41 @@ export class PayrollController {
         this.create = this.create.bind(this);
         this.update = this.update.bind(this);
         this.delete = this.delete.bind(this);
+        this.close = this.close.bind(this);
+        this.reopen = this.reopen.bind(this);
+        this.markPaid = this.markPaid.bind(this);
+    }
+
+    async close(req: Request, res: Response) {
+        const payroll = await this.service.close(getAuthUser(req).companyId, String(req.params.id));
+
+        res.status(HttpStatus.OK).json({
+            success: true,
+            message: PAYROLL_MESSAGES.CLOSED,
+            payroll,
+        });
+    }
+
+    async reopen(req: Request, res: Response) {
+        const payroll = await this.service.reopen(
+            getAuthUser(req).companyId,
+            String(req.params.id),
+        );
+
+        res.status(HttpStatus.OK).json({
+            success: true,
+            message: PAYROLL_MESSAGES.REOPENED,
+            payroll,
+        });
+    }
+
+    async markPaid(req: Request, res: Response) {
+        const payroll = await this.service.markPaid(
+            getAuthUser(req).companyId,
+            String(req.params.id),
+        );
+
+        res.status(HttpStatus.OK).json({ success: true, message: PAYROLL_MESSAGES.PAID, payroll });
     }
 
     async getAll(req: Request, res: Response) {

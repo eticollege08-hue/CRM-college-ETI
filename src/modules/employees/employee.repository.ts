@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { Currency } from "@prisma/client";
+import { Currency, Prisma } from "@prisma/client";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
 import prisma from "#config/prisma.config.js";
 
-import type { Prisma, PrismaClient } from "@prisma/client";
+import { EMPLOYEE_MESSAGES, EMPLOYEE_TRANSACTION_MAX_ATTEMPTS } from "./employee.constants.js";
+
+import type { PrismaClient } from "@prisma/client";
 import type {
     EmployeeCreateInput,
     EmployeeListQuery,
@@ -221,13 +223,29 @@ export class EmployeeRepository {
         });
     }
 
+    // Salary changes also rewrite open payroll entries, so they share one transaction.
+    async transaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+        for (let attempt = 0; attempt < EMPLOYEE_TRANSACTION_MAX_ATTEMPTS; attempt++) {
+            try {
+                return await this.db.$transaction(operation, {
+                    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+                });
+            } catch (error: unknown) {
+                if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
+                if (error.code !== "P2034") throw error;
+            }
+        }
+        throw new ApiError(HttpStatus.CONFLICT, EMPLOYEE_MESSAGES.TRANSACTION_CONFLICT);
+    }
+
     async upsertCompensation(
         employeeId: string,
         companyId: string,
         salary: number,
         currency?: Currency,
+        tx: Prisma.TransactionClient = this.db,
     ) {
-        return await this.db.employeeCompensation.upsert({
+        return await tx.employeeCompensation.upsert({
             where: { employeeId_companyId: { employeeId, companyId } },
             create: { employeeId, companyId, salary, currency: currency ?? Currency.USD },
             update: { salary, ...(currency === undefined ? {} : { currency }) },

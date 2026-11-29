@@ -63,7 +63,10 @@ function makeService() {
         transition: vi.fn().mockResolvedValue(true),
     };
     const hierarchy = { isManager: vi.fn().mockResolvedValue(false) };
-    const payrollEntries = { addApprovedTime: vi.fn().mockResolvedValue(true) };
+    const payrollEntries = {
+        addApprovedTime: vi.fn().mockResolvedValue(true),
+        isPeriodOpen: vi.fn().mockResolvedValue(true),
+    };
     const service = new TimeEntryService(
         repository as unknown as TimeEntryRepository,
         hierarchy as unknown as HierarchyService,
@@ -94,18 +97,30 @@ describe("validateInterval", () => {
         );
     });
 
-    it("rejects a duration shorter than 10 minutes", () => {
-        expect(() =>
-            validateInterval({
-                startedAt: at("09:00"),
-                endedAt: new Date(at("09:10").getTime() - 1),
-            }),
-        ).toThrow(TIME_ENTRY_MESSAGES.TOO_SHORT);
+    it("rejects a duration shorter than 30 minutes", () => {
+        expect(() => validateInterval({ startedAt: at("09:00"), endedAt: at("09:20") })).toThrow(
+            TIME_ENTRY_MESSAGES.TOO_SHORT,
+        );
     });
 
-    it("accepts exactly 10 minutes", () => {
+    it.each(["09:45", "10:10", "10:59"])(
+        "rejects a duration not in 30-minute steps (until %s)",
+        (end) => {
+            expect(() => validateInterval({ startedAt: at("09:00"), endedAt: at(end) })).toThrow(
+                TIME_ENTRY_MESSAGES.NOT_IN_STEPS,
+            );
+        },
+    );
+
+    it("accepts 30-minute steps from any start, e.g. 09:15–10:45", () => {
         expect(() =>
-            validateInterval({ startedAt: at("09:00"), endedAt: at("09:10") }),
+            validateInterval({ startedAt: at("09:15"), endedAt: at("10:45") }),
+        ).not.toThrow();
+    });
+
+    it("accepts exactly 30 minutes", () => {
+        expect(() =>
+            validateInterval({ startedAt: at("09:00"), endedAt: at("09:30") }),
         ).not.toThrow();
     });
 
@@ -250,6 +265,37 @@ describe("TimeEntryService", () => {
             expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
         });
 
+        it("lets a draft change its time type to an active type of the company", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(entry());
+            const data = { ...next, typeId: "55555555-5555-4555-8555-555555555555" };
+
+            await service.update(actor(), ENTRY_ID, data);
+
+            expect(repository.activeTypeExists).toHaveBeenCalledWith(COMPANY_ID, data.typeId, tx);
+            expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
+        });
+
+        it("rejects an inactive or foreign time type on update", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(entry());
+            repository.activeTypeExists.mockResolvedValue(false);
+
+            await expect(
+                service.update(actor(), ENTRY_ID, { ...next, typeId: TYPE_ID }),
+            ).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
+            expect(repository.updateInterval).not.toHaveBeenCalled();
+        });
+
+        it("does not look up a type when the update keeps it", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(entry());
+
+            await service.update(actor(), ENTRY_ID, next);
+
+            expect(repository.activeTypeExists).not.toHaveBeenCalled();
+        });
+
         it("returns a REJECTED entry to DRAFT with cleared metadata", async () => {
             const { repository, service } = makeService();
             const updated = { ...entry(), ...next };
@@ -380,6 +426,17 @@ describe("TimeEntryService", () => {
             await expect(service.submit(actor(), ENTRY_ID)).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
                 message: TIME_ENTRY_MESSAGES.NOT_SUBMITTABLE,
+            });
+        });
+
+        it("refuses approval when no payroll covers the entry, so hours never stay unlinked", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            repository.getById.mockResolvedValue(entry("PENDING"));
+            payrollEntries.addApprovedTime.mockResolvedValue(false);
+
+            await expect(service.approve(actor("HR"), ENTRY_ID)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: TIME_ENTRY_MESSAGES.NO_PAYROLL,
             });
         });
 
@@ -540,6 +597,46 @@ describe("TimeEntryService", () => {
             await expect(service.list(actor("WORKER"), query)).rejects.toMatchObject({
                 status: HttpStatus.NOT_FOUND,
             });
+        });
+    });
+
+    describe("closed payroll period", () => {
+        it("refuses to create an entry in the period of a closed payroll", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            payrollEntries.isPeriodOpen.mockResolvedValue(false);
+
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: TIME_ENTRY_MESSAGES.PAYROLL_CLOSED,
+            });
+            expect(payrollEntries.isPeriodOpen).toHaveBeenCalledWith(
+                COMPANY_ID,
+                createInput.startedAt,
+                tx,
+            );
+            expect(repository.create).not.toHaveBeenCalled();
+        });
+
+        it("refuses to move a draft into or out of a closed period", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            repository.getById.mockResolvedValue(entry());
+            payrollEntries.isPeriodOpen.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+            await expect(
+                service.update(actor(), ENTRY_ID, { startedAt: at("10:00"), endedAt: at("11:00") }),
+            ).rejects.toMatchObject({ message: TIME_ENTRY_MESSAGES.PAYROLL_CLOSED });
+            expect(repository.updateInterval).not.toHaveBeenCalled();
+        });
+
+        it("refuses to submit an entry of a closed period", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            repository.getById.mockResolvedValue(entry());
+            payrollEntries.isPeriodOpen.mockResolvedValue(false);
+
+            await expect(service.submit(actor(), ENTRY_ID)).rejects.toMatchObject({
+                message: TIME_ENTRY_MESSAGES.PAYROLL_CLOSED,
+            });
+            expect(repository.transition).not.toHaveBeenCalled();
         });
     });
 });

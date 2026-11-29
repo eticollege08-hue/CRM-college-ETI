@@ -1,6 +1,8 @@
 import { HttpStatus } from "#constants/http-status.constants.js";
-import { employeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
-import { userAccountService } from "#modules/user-accounts/user-account.service.js";
+import {
+    employeePersonalDataService,
+    salaryScopeWhere,
+} from "#modules/employees/employee-personal-data.service.js";
 import { ApiError } from "#utils/error.util.js";
 
 import { PAYMENT_MESSAGES } from "./payment.constants.js";
@@ -8,10 +10,9 @@ import { paymentRepository } from "./payment.repository.js";
 
 import type { Currency, PaymentStatus } from "@prisma/client";
 import type { EmployeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
-import type { UserAccountService } from "#modules/user-accounts/user-account.service.js";
 import type { JWT } from "#types/common.types.js";
 import type { PaymentRepository } from "./payment.repository.js";
-import type { PaymentCreateInput, PaymentListQuery } from "./payment.types.js";
+import type { PaymentCreateInput, PaymentListQuery, PaymentUpdateInput } from "./payment.types.js";
 
 type PaymentRow = {
     amount: { toString(): string };
@@ -35,7 +36,6 @@ export class PaymentService {
     constructor(
         private readonly repository: PaymentRepository = paymentRepository,
         private readonly personalData: EmployeePersonalDataService = employeePersonalDataService,
-        private readonly userAccounts: UserAccountService = userAccountService,
     ) {}
 
     // Payments reveal pay, so reading follows the salary rule of employeePersonalDataService.
@@ -53,7 +53,7 @@ export class PaymentService {
         const { page, limit, ...filter } = query;
         const rows = await this.repository.list(
             actor.companyId,
-            { ...filter, ...(await this.managerScope(actor)) },
+            { ...filter, employeeScope: await this.employeeScope(actor) },
             (page - 1) * limit,
             limit + 1,
         );
@@ -77,6 +77,8 @@ export class PaymentService {
             if (!entry) {
                 throw new ApiError(HttpStatus.NOT_FOUND, PAYMENT_MESSAGES.PAYROLL_ENTRY_NOT_FOUND);
             }
+            // Amounts are final only once the payroll is closed.
+            if (entry.payroll.status !== "CLOSED") conflict(PAYMENT_MESSAGES.PAYROLL_NOT_CLOSED);
 
             const paid = await this.repository.sumOpenPayments(companyId, entry.id, tx);
             if (paid.add(data.amount).greaterThan(entry.totalAmount)) {
@@ -84,6 +86,46 @@ export class PaymentService {
             }
 
             return serialize(await this.repository.create(companyId, data, tx));
+        });
+    }
+
+    // A mistaken draft can be corrected; the entry total still bounds all non-rejected payments.
+    async updateDraft(companyId: string, id: string, { amount }: PaymentUpdateInput) {
+        return await this.repository.transaction(async (tx) => {
+            const payment = await this.repository.getById(companyId, id, tx);
+            if (!payment) notFound();
+            if (payment.status !== "DRAFT") conflict(PAYMENT_MESSAGES.NOT_EDITABLE);
+
+            const entry = await this.repository.getActivePayrollEntry(
+                companyId,
+                payment.payrollEntryId,
+                tx,
+            );
+            if (!entry) notFound();
+            if (entry.payroll.status !== "CLOSED") conflict(PAYMENT_MESSAGES.PAYROLL_NOT_CLOSED);
+
+            const others = await this.repository.sumOpenPayments(companyId, entry.id, tx, id);
+            if (others.add(amount).greaterThan(entry.totalAmount)) {
+                conflict(PAYMENT_MESSAGES.EXCEEDS_TOTAL);
+            }
+            if (!(await this.repository.updateDraftAmount(companyId, id, amount, tx))) {
+                conflict(PAYMENT_MESSAGES.NOT_EDITABLE);
+            }
+
+            const updated = await this.repository.getById(companyId, id, tx);
+            if (!updated) notFound();
+
+            return serialize(updated);
+        });
+    }
+
+    async deleteDraft(companyId: string, id: string) {
+        await this.repository.transaction(async (tx) => {
+            const payment = await this.repository.getById(companyId, id, tx);
+            if (!payment) notFound();
+            if (!(await this.repository.deleteDraft(companyId, id, tx))) {
+                conflict(PAYMENT_MESSAGES.NOT_EDITABLE);
+            }
         });
     }
 
@@ -127,15 +169,12 @@ export class PaymentService {
         );
     }
 
-    // Mirrors mayAccess for lists: OWNER/HR see the company, a MANAGER only direct subordinates.
-    private async managerScope(actor: Actor) {
-        if (actor.role === "OWNER" || actor.role === "HR") return {};
-        if (actor.role !== "MANAGER") notFound();
+    // Same rule as mayAccess, applied in the query so pagination stays correct.
+    private async employeeScope(actor: Actor) {
+        const scope = await this.personalData.getSalaryViewScope(actor);
+        if (!scope) notFound();
 
-        const manager = await this.userAccounts.getEmployeeByAccountId(actor.userId);
-        if (!manager || manager.companyId !== actor.companyId) notFound();
-
-        return { managerEmployeeId: manager.id };
+        return salaryScopeWhere(scope);
     }
 
     // Missing or foreign payments are 404; a payment in another status is 409.

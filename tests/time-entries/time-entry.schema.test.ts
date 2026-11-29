@@ -57,12 +57,19 @@ describe("time entry schemas", () => {
         );
     });
 
-    it("allows only interval, title and description on update", () => {
+    it("allows interval, type, title and description on update, nothing else", () => {
         const { startedAt, endedAt } = create;
 
         expect(timeEntryUpdateSchema.safeParse({ startedAt, endedAt }).success).toBe(true);
         expect(
             timeEntryUpdateSchema.safeParse({ startedAt, endedAt, typeId: create.typeId }).success,
+        ).toBe(true);
+        expect(timeEntryUpdateSchema.safeParse({ startedAt, endedAt, typeId: "1" }).success).toBe(
+            false,
+        );
+        expect(
+            timeEntryUpdateSchema.safeParse({ startedAt, endedAt, employeeId: create.employeeId })
+                .success,
         ).toBe(false);
         expect(
             timeEntryUpdateSchema.safeParse({ startedAt, endedAt, status: "DRAFT" }).success,

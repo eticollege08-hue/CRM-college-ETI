@@ -34,7 +34,7 @@ tags:
     - name: Payrolls
       description: Company payroll periods
     - name: Payments
-      description: Payments of payroll entries; reads, create and status transitions
+      description: Payments of payroll entries; reads, create, draft correction and status transitions
     - name: Payroll Entries
       description: Per-employee payroll results with hour lines and adjustments
     - name: Time Types
@@ -50,7 +50,7 @@ paths:
             summary: List payments
             tags:
                 - Payments
-            description: "Same rule as viewing salaries: OWNER and HR see the whole company, a MANAGER only payments of direct subordinates (not their own); other roles and hidden payments respond 404. Newest first."
+            description: "Salary view rule: OWNER and HR see the whole company, a direct MANAGER also sees direct subordinates, every employee sees their own; anything else responds 404. Newest first."
             security:
                 - cookieAuth: []
             parameters:
@@ -126,7 +126,7 @@ paths:
             summary: Create a payment for a payroll entry
             tags:
                 - Payments
-            description: OWNER and HR. Created as DRAFT for an entry of an active payroll in the JWT company. All payments of the entry except rejected ones may not exceed its totalAmount. A trusted Origin is required.
+            description: OWNER and HR. Created as DRAFT for an entry of an active CLOSED payroll in the JWT company (OPEN or PAID responds 409). All payments of the entry except rejected ones may not exceed its totalAmount. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -195,7 +195,7 @@ paths:
             summary: Get a payment
             tags:
                 - Payments
-            description: "Same rule as viewing salaries: OWNER and HR see the whole company, a MANAGER only payments of direct subordinates (not their own); other roles and hidden payments respond 404."
+            description: "Salary view rule: OWNER and HR see the whole company, a direct MANAGER also sees direct subordinates, every employee sees their own; anything else responds 404."
             security:
                 - cookieAuth: []
             parameters:
@@ -226,6 +226,124 @@ paths:
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        patch:
+            operationId: updatePayment
+            summary: Change the amount of a draft payment
+            tags:
+                - Payments
+            description: OWNER and HR. Only DRAFT payments of a CLOSED payroll; the amount plus all other non-rejected payments of the entry may not exceed its totalAmount. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - amount
+                            properties:
+                                amount:
+                                    type: number
+                                    minimum: 0
+                                    exclusiveMinimum: true
+                                    maximum: 9999999999.99
+                            additionalProperties: false
+            responses:
+                "200":
+                    description: Change the amount of a draft payment
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - payment
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    payment:
+                                        $ref: "#/components/schemas/Payment"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: The payment is not a draft, its payroll is not CLOSED, the amount would exceed the total, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        delete:
+            operationId: deletePayment
+            summary: Delete a draft payment
+            tags:
+                - Payments
+            description: OWNER and HR. Hard delete, only for DRAFT payments. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Delete a draft payment
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: The payment is not a draft, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "422":
                     $ref: "#/components/responses/ValidationError"
     /payments/{id}/submit:
@@ -440,13 +558,172 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+    /payrolls/{id}/close:
+        patch:
+            operationId: closePayroll
+            summary: Close a payroll
+            tags:
+                - Payrolls
+            description: OWNER and HR. OPEN to CLOSED, refused (409) while time entries of the period are PENDING. Amounts are frozen; approving hours or adding/removing adjustments for this period now responds 409, salary changes no longer re-rate it, and payments can be created. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Close a payroll
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - payroll
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    payroll:
+                                        $ref: "#/components/schemas/Payroll"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: The payroll is not OPEN or has PENDING time entries, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /payrolls/{id}/reopen:
+        patch:
+            operationId: reopenPayroll
+            summary: Reopen a closed payroll
+            tags:
+                - Payrolls
+            description: OWNER and HR. CLOSED to OPEN, only while the payroll has no payments other than REJECTED ones. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Reopen a closed payroll
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - payroll
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    payroll:
+                                        $ref: "#/components/schemas/Payroll"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: The payroll is not CLOSED or has non-rejected payments, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /payrolls/{id}/pay:
+        patch:
+            operationId: markPayrollPaid
+            summary: Mark a payroll as paid
+            tags:
+                - Payrolls
+            description: OWNER and HR. CLOSED to PAID, only when PAID payments equal the totalAmount of every entry (an entry with a negative total needs none). Final. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Mark a payroll as paid
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - payroll
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    payroll:
+                                        $ref: "#/components/schemas/Payroll"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: The payroll is not CLOSED or some entry is not fully paid, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
     /payroll-entries:
         get:
             operationId: listPayrollEntries
             summary: List the entries of a payroll
             tags:
                 - Payroll Entries
-            description: OWNER and HR. Read-only; entries are created with the payroll and kept up to date by time entry approval and financial adjustments.
+            description: "Salary view rule: OWNER and HR see the whole company, a direct MANAGER also sees direct subordinates, every employee sees their own; anything else responds 404. Read-only; entries are created with the payroll and kept up to date by time entry approval and financial adjustments."
             security:
                 - cookieAuth: []
             parameters:
@@ -487,7 +764,7 @@ paths:
             summary: Get a payroll entry with its lines and adjustments
             tags:
                 - Payroll Entries
-            description: OWNER and HR. Entries of inactive payroll versions respond 404.
+            description: "Salary view rule: OWNER and HR see the whole company, a direct MANAGER also sees direct subordinates, every employee sees their own; anything else responds 404. Entries of inactive payroll versions respond 404."
             security:
                 - cookieAuth: []
             parameters:
@@ -526,7 +803,7 @@ paths:
             summary: List active payrolls
             tags:
                 - Payrolls
-            description: OWNER and HR. Newest period first; inactive versions are excluded.
+            description: All roles (periods hold no pay data). Newest period first; inactive versions are excluded.
             security:
                 - cookieAuth: []
             responses:
@@ -557,7 +834,7 @@ paths:
             summary: Create a payroll
             tags:
                 - Payrolls
-            description: OWNER and HR. The company is taken from the JWT. Periods are half-open [periodStart, periodEnd) and cannot overlap other active payrolls of the company; consecutive periods may share a boundary. In the same transaction an entry is created for every active employee (hourlyRate = salary / workingHours), and approved time entries and unlinked adjustments already inside the period are added. A trusted Origin is required.
+            description: OWNER and HR. The company is taken from the JWT. Periods are half-open [periodStart, periodEnd) and cannot overlap other active payrolls of the company; consecutive periods may share a boundary. In the same transaction an entry is created for every employee not dismissed before periodStart (hourlyRate = salary / workingHours), and approved time entries and unlinked adjustments whose effectiveAt is inside the period are added. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -624,7 +901,7 @@ paths:
             summary: Get an active payroll
             tags:
                 - Payrolls
-            description: OWNER and HR. Inactive versions respond 404.
+            description: All roles (periods hold no pay data). Inactive versions respond 404.
             security:
                 - cookieAuth: []
             parameters:
@@ -662,7 +939,7 @@ paths:
             summary: Change a payroll period
             tags:
                 - Payrolls
-            description: OWNER and HR. The current row is deactivated and a new one (new id) is created with the merged period; all payroll entries with their lines, adjustments and payments move to it, and hourly rates, line amounts and totals are recalculated for the new working hours. A trusted Origin is required.
+            description: OWNER and HR, only for an OPEN payroll (otherwise 409). The current row is deactivated and a new one (new id) is created with the merged period; all payroll entries with their lines, adjustments and payments move to it, and hourly rates, line amounts and totals are recalculated for the new working hours. The new period must still contain every time entry counted in this payroll and the effectiveAt of every adjustment linked to it (otherwise 409). A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -732,7 +1009,7 @@ paths:
             summary: Delete a payroll
             tags:
                 - Payrolls
-            description: OWNER and HR. Soft delete (isActive=false), allowed only while no entry has hour lines, adjustments or payments; the empty entries are removed. A trusted Origin is required.
+            description: OWNER and HR. Soft delete (isActive=false), allowed only for an OPEN payroll while no entry has hour lines, adjustments or payments; the empty entries are removed. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -858,7 +1135,7 @@ paths:
             summary: Create a time entry
             tags:
                 - Time Entries
-            description: Created as DRAFT. The employee and an active time type must belong to the JWT company. Status and review fields cannot be sent. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404. A trusted Origin is required.
+            description: Created as DRAFT. The employee and an active time type must belong to the JWT company. If a CLOSED or PAID payroll covers startedAt the request responds 409. Status and review fields cannot be sent. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -900,7 +1177,7 @@ paths:
                                 endedAt:
                                     type: string
                                     format: date-time
-                                    description: Must be at least 10 minutes after startedAt.
+                                    description: At least 30 minutes after startedAt, in 30-minute steps (any start minute).
                             additionalProperties: false
             responses:
                 "201":
@@ -977,10 +1254,10 @@ paths:
                     $ref: "#/components/responses/ValidationError"
         patch:
             operationId: updateTimeEntry
-            summary: Change the interval, title or description of a time entry
+            summary: Change the interval, time type, title or description of a time entry
             tags:
                 - Time Entries
-            description: Only DRAFT and REJECTED entries. A REJECTED entry returns to DRAFT and its rejection and approval metadata are cleared; it must be submitted again. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404. A trusted Origin is required.
+            description: Only DRAFT and REJECTED entries, and neither the old nor the new startedAt may fall into a CLOSED or PAID payroll (409). A REJECTED entry returns to DRAFT and its rejection and approval metadata are cleared; it must be submitted again. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1005,6 +1282,10 @@ paths:
                                 - startedAt
                                 - endedAt
                             properties:
+                                typeId:
+                                    type: string
+                                    format: uuid
+                                    description: An active time type of the company.
                                 title:
                                     type: string
                                     minLength: 1
@@ -1112,7 +1393,7 @@ paths:
             summary: Submit a time entry for approval
             tags:
                 - Time Entries
-            description: DRAFT to PENDING. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404. A trusted Origin is required.
+            description: DRAFT to PENDING; refused (409) when a CLOSED or PAID payroll covers startedAt. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1165,7 +1446,7 @@ paths:
             summary: Approve a time entry
             tags:
                 - Time Entries
-            description: PENDING to APPROVED. OWNER and HR for any employee, MANAGER for direct subordinates; nobody reviews their own entry. approvedAt and approvedById are set from the server clock and the authenticated account. In the same transaction the hours are added to the line of this time type in the active payroll covering startedAt, and the entry total is recalculated. A trusted Origin is required.
+            description: PENDING to APPROVED. OWNER and HR for any employee, MANAGER for direct subordinates; nobody reviews their own entry. approvedAt and approvedById are set from the server clock and the authenticated account. In the same transaction the hours are added to the line of this time type in the active payroll covering startedAt, and the entry total is recalculated; if no payroll covers startedAt, or it is CLOSED or PAID, the approval responds 409, so approved hours always belong to a payroll. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1332,7 +1613,7 @@ paths:
             summary: Create a bonus or deduction
             tags:
                 - Financial Adjustments
-            description: OWNER and HR. The company is taken from the JWT and the employee must belong to it. In the same transaction the adjustment is linked to the active company payroll whose period [periodStart, periodEnd) contains its creation time, creating the employee's payroll entry if needed; without such a payroll it stays unlinked. Records cannot be edited after creation. A trusted Origin is required.
+            description: OWNER and HR. The company is taken from the JWT and the employee must belong to it. A dismissed employee may get adjustments only with effectiveAt before the dismissal (422). In the same transaction the adjustment is linked to the active company payroll whose period [periodStart, periodEnd) contains effectiveAt (defaults to now), creating the employee's payroll entry if needed; without such a payroll it stays unlinked. Records cannot be edited after creation. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1376,6 +1657,10 @@ paths:
                                     type: string
                                     minLength: 1
                                     maxLength: 2000
+                                effectiveAt:
+                                    type: string
+                                    format: date-time
+                                    description: The moment the adjustment belongs to; defaults to now. Chooses the payroll.
                             additionalProperties: false
             responses:
                 "201":
@@ -3554,9 +3839,14 @@ paths:
             operationId: updateEmployeeSalary
             summary: Update an employee salary
             description: |
-                Available only to OWNER, HR, and the employee's direct MANAGER. The employee
-                themselves cannot update salary. A user without access receives the same 404
-                response as for a missing employee.
+                Available only to OWNER, HR, and the employee's direct MANAGER (indirect managers
+                cannot). The employee themselves cannot update salary. A user without access
+                receives the same 404 response as for a missing employee. In the same transaction
+                the new rate (salary / workingHours) is applied to the employee's entries in active
+                payrolls whose period has not ended yet, with line amounts and totals recalculated;
+                entries with APPROVED or PAID payments keep their rate, as do entries whose linked
+                adjustments are in a different currency than the new one. Ended periods are not
+                changed.
             security:
                 - cookieAuth: []
             requestBody:
@@ -4299,7 +4589,8 @@ components:
                     description: One line per time type version; approved hours accumulate here.
                     items:
                         type: object
-                        required: [id, timeTypeId, typeName, hours, multiplier, hourlyRate, amount]
+                        required:
+                            [id, timeTypeId, typeName, hours, multiplier, hourlyRate, amount, timeEntries]
                         properties:
                             id:
                                 type: string
@@ -4318,6 +4609,28 @@ components:
                             amount:
                                 type: number
                                 description: hours × multiplier × hourlyRate.
+                            timeEntries:
+                                type: array
+                                description: Approved time entries counted in this line; each is counted exactly once.
+                                items:
+                                    type: object
+                                    required: [id, title, startedAt, endedAt, hours]
+                                    properties:
+                                        id:
+                                            type: string
+                                            format: uuid
+                                        title:
+                                            type: string
+                                        startedAt:
+                                            type: string
+                                            format: date-time
+                                        endedAt:
+                                            type: string
+                                            format: date-time
+                                        hours:
+                                            type: number
+                                            description: Hours this entry added to the line.
+                                    additionalProperties: false
                         additionalProperties: false
                 adjustments:
                     type: array
@@ -4346,6 +4659,7 @@ components:
                 - periodStart
                 - periodEnd
                 - workingHours
+                - status
                 - createdAt
             properties:
                 id:
@@ -4361,6 +4675,10 @@ components:
                 workingHours:
                     type: integer
                     description: Mon–Fri days × 8 within the period (Europe/Kyiv dates, holidays not excluded).
+                status:
+                    type: string
+                    enum: [OPEN, CLOSED, PAID]
+                    description: OPEN accepts hours and adjustments; CLOSED freezes amounts and allows payments; PAID is final.
                 createdAt:
                     type: string
                     format: date-time
@@ -4429,6 +4747,7 @@ components:
         FinancialAdjustment:
             type: object
             required:
+                - effectiveAt
                 - id
                 - employeeId
                 - type
@@ -4449,7 +4768,7 @@ components:
                     type: string
                     format: uuid
                     nullable: true
-                    description: Payroll whose period contained createdAt when the adjustment was created; null if none existed.
+                    description: Payroll whose period contains effectiveAt; null while none exists.
                 type:
                     $ref: "#/components/schemas/FinancialAdjustmentType"
                 amount:
@@ -4463,6 +4782,9 @@ components:
                 description:
                     type: string
                     nullable: true
+                effectiveAt:
+                    type: string
+                    format: date-time
                 createdAt:
                     type: string
                     format: date-time
@@ -5008,7 +5330,7 @@ components:
                     readOnly: true
                 experience: { type: number, nullable: true }
                 certifications: { type: array, items: { type: string } }
-                salary: { type: number, nullable: true, description: Omitted unless authorized. }
+                salary: { type: number, nullable: true, description: "Present for OWNER, HR, the direct MANAGER and the employee themselves; omitted otherwise." }
                 currency: { type: string }
                 managers:
                     type: array

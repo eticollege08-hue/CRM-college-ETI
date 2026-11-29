@@ -15,19 +15,13 @@ export class PayrollEntryController {
 
     async list(req: Request, res: Response) {
         const { payrollId } = payrollEntryListSchema.parse(req.query);
-        const payrollEntries = await this.service.listByPayroll(
-            getAuthUser(req).companyId,
-            payrollId,
-        );
+        const payrollEntries = await this.service.listByPayroll(getAuthUser(req), payrollId);
 
         res.status(HttpStatus.OK).json({ success: true, payrollEntries });
     }
 
     async getById(req: Request, res: Response) {
-        const payrollEntry = await this.service.getById(
-            getAuthUser(req).companyId,
-            String(req.params.id),
-        );
+        const payrollEntry = await this.service.getById(getAuthUser(req), String(req.params.id));
 
         res.status(HttpStatus.OK).json({ success: true, payrollEntry });
     }

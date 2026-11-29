@@ -22,6 +22,7 @@ function makeRepository() {
             create: vi.fn(),
             findFirst: vi.fn(),
             updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+            deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         $transaction: vi.fn(),
     };
@@ -43,7 +44,7 @@ describe("PaymentRepository", () => {
 
         expect(client.employeePayrollEntry.findFirst).toHaveBeenCalledWith({
             where: { id: ENTRY_ID, companyId: COMPANY_ID, payroll: { isActive: true } },
-            select: { id: true, totalAmount: true },
+            select: { id: true, totalAmount: true, payroll: { select: { status: true } } },
         });
     });
 
@@ -101,21 +102,48 @@ describe("PaymentRepository", () => {
         );
     });
 
-    it("limits a manager to employees with a direct hierarchy row", async () => {
+    it("applies the viewer scope to the payment's employee", async () => {
         const { client, repository } = makeRepository();
+        const employeeScope = { id: "me" };
 
-        await repository.list(COMPANY_ID, { managerEmployeeId: "manager" }, 0, 26);
+        await repository.list(COMPANY_ID, { employeeScope }, 0, 26);
 
         expect(client.employeePayment.findMany).toHaveBeenCalledWith(
             expect.objectContaining({
-                where: {
-                    companyId: COMPANY_ID,
-                    payrollEntry: {
-                        employee: { managers: { some: { employeeId: "manager" } } },
-                    },
-                },
+                where: { companyId: COMPANY_ID, payrollEntry: { employee: employeeScope } },
             }),
         );
+    });
+
+    it("leaves out the edited payment when summing", async () => {
+        const { client, tx, repository } = makeRepository();
+
+        await repository.sumOpenPayments(COMPANY_ID, ENTRY_ID, tx, ID);
+
+        expect(client.employeePayment.aggregate).toHaveBeenCalledWith({
+            where: {
+                companyId: COMPANY_ID,
+                payrollEntryId: ENTRY_ID,
+                status: { not: "REJECTED" },
+                id: { not: ID },
+            },
+            _sum: { amount: true },
+        });
+    });
+
+    it("changes and deletes only DRAFT payments of the company", async () => {
+        const { client, tx, repository } = makeRepository();
+
+        await expect(repository.updateDraftAmount(COMPANY_ID, ID, 5, tx)).resolves.toBe(true);
+        await expect(repository.deleteDraft(COMPANY_ID, ID, tx)).resolves.toBe(true);
+
+        expect(client.employeePayment.updateMany).toHaveBeenCalledWith({
+            where: { id: ID, companyId: COMPANY_ID, status: "DRAFT" },
+            data: { amount: 5 },
+        });
+        expect(client.employeePayment.deleteMany).toHaveBeenCalledWith({
+            where: { id: ID, companyId: COMPANY_ID, status: "DRAFT" },
+        });
     });
 
     it("transitions only from the expected status within the company", async () => {

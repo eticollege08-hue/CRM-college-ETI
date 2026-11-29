@@ -50,14 +50,29 @@ export class FinancialAdjustmentService {
     // without such a payroll it stays unlinked.
     async create(companyId: string, data: FinancialAdjustmentCreateInput) {
         return await this.repository.transaction(async (tx) => {
-            if (!(await this.repository.employeeExists(companyId, data.employeeId, tx))) {
+            const employee = await this.repository.getEmployee(companyId, data.employeeId, tx);
+            if (!employee) {
                 throw new ApiError(
                     HttpStatus.NOT_FOUND,
                     FINANCIAL_ADJUSTMENT_MESSAGES.EMPLOYEE_NOT_FOUND,
                 );
             }
 
-            const created = await this.repository.create(companyId, data, tx);
+            const effectiveAt = data.effectiveAt ?? new Date();
+            if (employee.deletedAt && effectiveAt >= employee.deletedAt) {
+                throw new ApiError(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    FINANCIAL_ADJUSTMENT_MESSAGES.AFTER_DISMISSAL,
+                    [
+                        {
+                            field: "effectiveAt",
+                            message: FINANCIAL_ADJUSTMENT_MESSAGES.AFTER_DISMISSAL,
+                        },
+                    ],
+                );
+            }
+
+            const created = await this.repository.create(companyId, { ...data, effectiveAt }, tx);
             await this.payrollEntries.linkAdjustment(companyId, created, tx);
 
             const row = await this.repository.getActiveById(companyId, created.id, tx);

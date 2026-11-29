@@ -5,7 +5,10 @@ import { EmployeeService } from "../../src/modules/employees/employee.service.js
 
 import type { Role } from "@prisma/client";
 import type { EmployeeRepository } from "../../src/modules/employees/employee.repository.js";
+import type { Prisma } from "@prisma/client";
+import type { EmployeePersonalDataService } from "../../src/modules/employees/employee-personal-data.service.js";
 import type { HierarchyService } from "../../src/modules/hierarchy/hierarchy.service.js";
+import type { PayrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
 import type { UserAccountService } from "../../src/modules/user-accounts/user-account.service.js";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
@@ -128,4 +131,63 @@ describe("EmployeeService.update", () => {
             expect(repository.update).not.toHaveBeenCalled();
         },
     );
+});
+
+describe("EmployeeService.updateSalary", () => {
+    const tx = {} as Prisma.TransactionClient;
+    const compensation = { salary: { toString: () => "32000" }, currency: "UAH" };
+
+    function salarySetup(mayEdit = true) {
+        const repository = {
+            getById: vi.fn().mockResolvedValue(employee(targetId)),
+            transaction: vi.fn((operation: (client: Prisma.TransactionClient) => unknown) =>
+                operation(tx),
+            ),
+            upsertCompensation: vi.fn().mockResolvedValue(compensation),
+        };
+        const personalData = { mayAccess: vi.fn().mockResolvedValue(mayEdit) };
+        const payrollEntries = { applySalaryChange: vi.fn() };
+        const service = new EmployeeService(
+            repository as unknown as EmployeeRepository,
+            { isManager: vi.fn() } as unknown as HierarchyService,
+            { getEmployeeByAccountId: vi.fn() } as unknown as UserAccountService,
+            personalData as unknown as EmployeePersonalDataService,
+            payrollEntries as unknown as PayrollEntryService,
+        );
+
+        return { service, repository, payrollEntries };
+    }
+
+    it("stores the salary and re-rates open payroll entries in one transaction", async () => {
+        const { service, repository, payrollEntries } = salarySetup();
+
+        await expect(
+            service.updateSalary(targetId, actor("HR"), { salary: 32000, currency: "UAH" }),
+        ).resolves.toBe(compensation);
+
+        expect(repository.transaction).toHaveBeenCalledTimes(1);
+        expect(repository.upsertCompensation).toHaveBeenCalledWith(
+            targetId,
+            companyId,
+            32000,
+            "UAH",
+            tx,
+        );
+        expect(payrollEntries.applySalaryChange).toHaveBeenCalledWith(
+            companyId,
+            targetId,
+            { salary: compensation.salary, currency: "UAH" },
+            tx,
+        );
+    });
+
+    it("changes nothing when the actor may not edit salaries", async () => {
+        const { service, repository, payrollEntries } = salarySetup(false);
+
+        await expect(
+            service.updateSalary(targetId, actor("MANAGER"), { salary: 32000 }),
+        ).rejects.toMatchObject({ message: EMPLOYEE_MESSAGES.NOT_FOUND });
+        expect(repository.transaction).not.toHaveBeenCalled();
+        expect(payrollEntries.applySalaryChange).not.toHaveBeenCalled();
+    });
 });

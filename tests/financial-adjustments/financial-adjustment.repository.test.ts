@@ -62,19 +62,18 @@ describe("FinancialAdjustmentRepository", () => {
         );
     });
 
-    it("checks employee existence inside the company, ignoring dismissed ones", async () => {
+    it("reads the employee within the company, dismissed ones included", async () => {
         const { client, tx, repository } = makeRepository();
         client.employee.findFirst.mockResolvedValue(null);
 
-        await expect(repository.employeeExists(COMPANY_ID, EMPLOYEE_ID, tx)).resolves.toBe(false);
-        expect(client.employee.findFirst).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: { id: EMPLOYEE_ID, companyId: COMPANY_ID, deletedAt: null },
-            }),
-        );
+        await expect(repository.getEmployee(COMPANY_ID, EMPLOYEE_ID, tx)).resolves.toBeNull();
+        expect(client.employee.findFirst).toHaveBeenCalledWith({
+            where: { id: EMPLOYEE_ID, companyId: COMPANY_ID },
+            select: { id: true, deletedAt: true },
+        });
     });
 
-    it("writes companyId from the caller on create", async () => {
+    it("writes companyId from the caller and the effective moment on create", async () => {
         const { client, tx, repository } = makeRepository();
         const data = {
             employeeId: EMPLOYEE_ID,
@@ -82,6 +81,7 @@ describe("FinancialAdjustmentRepository", () => {
             amount: 10,
             currency: "USD" as const,
             reason: "Help",
+            effectiveAt: new Date("2026-11-20T00:00:00.000Z"),
         };
 
         await repository.create(COMPANY_ID, data, tx);
