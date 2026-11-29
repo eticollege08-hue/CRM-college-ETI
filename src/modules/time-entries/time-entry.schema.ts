@@ -5,14 +5,24 @@ const intervalShape = {
     endedAt: z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
 };
 
+const titleSchema = z.string().trim().min(1).max(200);
+const descriptionSchema = z.string().trim().min(1).max(4000);
+
 // status, approval and rejection fields are system-managed and rejected as unknown keys.
 export const timeEntryCreateSchema = z.strictObject({
     employeeId: z.uuid(),
     typeId: z.uuid(),
+    title: titleSchema,
+    description: descriptionSchema.optional(),
     ...intervalShape,
 });
 
-export const timeEntryUpdateSchema = z.strictObject(intervalShape);
+// null clears the description; employee and type stay fixed after creation.
+export const timeEntryUpdateSchema = z.strictObject({
+    ...intervalShape,
+    title: titleSchema.optional(),
+    description: descriptionSchema.nullable().optional(),
+});
 
 export const timeEntryRejectSchema = z.strictObject({
     rejectionReason: z.string().trim().min(1).max(1000),

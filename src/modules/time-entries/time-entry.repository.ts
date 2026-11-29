@@ -16,6 +16,8 @@ const timeEntrySelect = {
     id: true,
     employeeId: true,
     typeId: true,
+    title: true,
+    description: true,
     startedAt: true,
     endedAt: true,
     status: true,
@@ -27,6 +29,13 @@ const timeEntrySelect = {
 } satisfies Prisma.EmployeeTimeEntrySelect;
 
 type Interval = { startedAt: Date; endedAt: Date };
+type EntryText = { title?: string; description?: string | null };
+type NewEntry = Interval & {
+    employeeId: string;
+    typeId: string;
+    title: string;
+    description?: string | null;
+};
 
 // Prisma has no error code for exclusion constraints; the database message names the constraint.
 export function isOverlapViolation(error: unknown) {
@@ -124,11 +133,7 @@ export class TimeEntryRepository {
         });
     }
 
-    async create(
-        companyId: string,
-        data: Interval & { employeeId: string; typeId: string },
-        tx: Prisma.TransactionClient,
-    ) {
+    async create(companyId: string, data: NewEntry, tx: Prisma.TransactionClient) {
         return await tx.employeeTimeEntry.create({
             data: { ...data, companyId, status: "DRAFT" },
             select: timeEntrySelect,
@@ -139,7 +144,7 @@ export class TimeEntryRepository {
     async updateInterval(
         companyId: string,
         id: string,
-        data: Interval,
+        data: Interval & EntryText,
         tx: Prisma.TransactionClient,
     ) {
         const { count } = await tx.employeeTimeEntry.updateMany({

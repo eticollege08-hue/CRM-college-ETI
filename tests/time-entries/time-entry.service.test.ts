@@ -33,6 +33,8 @@ function entry(status: TimeEntryStatus = "DRAFT", employeeId = EMPLOYEE_ID) {
         id: ENTRY_ID,
         employeeId,
         typeId: TYPE_ID,
+        title: "Sprint planning",
+        description: null,
         startedAt: at("09:00"),
         endedAt: at("10:00"),
         status,
@@ -72,7 +74,12 @@ function makeService() {
 }
 
 const interval = { startedAt: at("09:00"), endedAt: at("10:00") };
-const createInput = { employeeId: EMPLOYEE_ID, typeId: TYPE_ID, ...interval };
+const createInput = {
+    employeeId: EMPLOYEE_ID,
+    typeId: TYPE_ID,
+    title: "Sprint planning",
+    ...interval,
+};
 
 describe("validateInterval", () => {
     it("rejects a start later than the end", () => {
@@ -231,6 +238,16 @@ describe("TimeEntryService", () => {
                 tx,
             );
             expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, next, tx);
+        });
+
+        it("passes title and description changes with the interval", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(entry());
+            const data = { ...next, title: "Code review", description: null };
+
+            await service.update(actor(), ENTRY_ID, data);
+
+            expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
         });
 
         it("returns a REJECTED entry to DRAFT with cleared metadata", async () => {

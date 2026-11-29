@@ -142,6 +142,9 @@ model EmployeeTimeEntry {
   startedAt DateTime @map("started_at") @db.Timestamptz(3)
   endedAt   DateTime @map("ended_at") @db.Timestamptz(3)
 
+  title       String  @db.VarChar(200)
+  description String? @db.VarChar(4000)
+
   status          TimeEntryStatus @default(DRAFT)
   rejectionReason String?         @map("rejection_reason")
   approvedAt      DateTime?       @map("approved_at") @db.Timestamptz(3)
@@ -259,7 +262,6 @@ model PayrollEntryLine {
   timeType     EmployeeTimeType     @relation(fields: [timeTypeId, companyId], references: [id, companyId], onDelete: Restrict)
   company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
-  // One line per time type version: approved hours of that type accumulate here.
   @@unique([payrollEntryId, timeTypeId])
   @@index([payrollEntryId])
   @@index([timeTypeId])

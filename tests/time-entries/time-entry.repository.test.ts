@@ -105,6 +105,8 @@ describe("TimeEntryRepository", () => {
         const data = {
             employeeId: EMPLOYEE_ID,
             typeId: "type",
+            title: "Sprint planning",
+            description: "Q1 goals",
             startedAt: at("09:00"),
             endedAt: at("10:00"),
         };

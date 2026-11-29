@@ -16,6 +16,7 @@ import timeTypeRouter from "#modules/time-types/time-type.router.js";
 import timeEntryRouter from "#modules/time-entries/time-entry.router.js";
 import payrollRouter from "#modules/payrolls/payroll.router.js";
 import payrollEntryRouter from "#modules/payroll-entries/payroll-entry.router.js";
+import paymentRouter from "#modules/payments/payment.router.js";
 import financialAdjustmentRouter from "#modules/financial-adjustments/financial-adjustment.router.js";
 
 const router = express.Router();
@@ -34,6 +35,7 @@ router.use("/time-types", isAuth, accessFor(ALL_ROLES), timeTypeRouter);
 router.use("/time-entries", isAuth, accessFor(ALL_ROLES), timeEntryRouter);
 router.use("/payrolls", isAuth, accessFor(ALL_ROLES), payrollRouter);
 router.use("/payroll-entries", isAuth, accessFor(ALL_ROLES), payrollEntryRouter);
+router.use("/payments", isAuth, accessFor(ALL_ROLES), paymentRouter);
 router.use("/financial-adjustments", isAuth, accessFor(ALL_ROLES), financialAdjustmentRouter);
 
 export default router;

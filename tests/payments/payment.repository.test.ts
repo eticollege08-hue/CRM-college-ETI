@@ -1,0 +1,152 @@
+import { Prisma } from "@prisma/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { HttpStatus } from "../../src/constants/http-status.constants.js";
+import { PAYMENT_MESSAGES } from "../../src/modules/payments/payment.constants.js";
+import { PaymentRepository } from "../../src/modules/payments/payment.repository.js";
+
+import type { PrismaClient } from "@prisma/client";
+
+vi.mock("#config/prisma.config.js", () => ({ default: {} }));
+
+const COMPANY_ID = "company-1";
+const ID = "11111111-1111-4111-8111-111111111111";
+const ENTRY_ID = "22222222-2222-4222-8222-222222222222";
+
+function makeRepository() {
+    const client = {
+        employeePayrollEntry: { findFirst: vi.fn() },
+        employeePayment: {
+            aggregate: vi.fn().mockResolvedValue({ _sum: { amount: null } }),
+            findMany: vi.fn().mockResolvedValue([]),
+            create: vi.fn(),
+            findFirst: vi.fn(),
+            updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+        $transaction: vi.fn(),
+    };
+    const repository = new PaymentRepository(client as unknown as PrismaClient);
+    const tx = client as unknown as Prisma.TransactionClient;
+
+    return { client, tx, repository };
+}
+
+describe("PaymentRepository", () => {
+    afterEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it("reads only payroll entries of an active payroll in the company", async () => {
+        const { client, tx, repository } = makeRepository();
+
+        await repository.getActivePayrollEntry(COMPANY_ID, ENTRY_ID, tx);
+
+        expect(client.employeePayrollEntry.findFirst).toHaveBeenCalledWith({
+            where: { id: ENTRY_ID, companyId: COMPANY_ID, payroll: { isActive: true } },
+            select: { id: true, totalAmount: true },
+        });
+    });
+
+    it("sums payments except rejected ones, 0 when there are none", async () => {
+        const { client, tx, repository } = makeRepository();
+
+        await expect(repository.sumOpenPayments(COMPANY_ID, ENTRY_ID, tx)).resolves.toEqual(
+            new Prisma.Decimal(0),
+        );
+        expect(client.employeePayment.aggregate).toHaveBeenCalledWith({
+            where: { companyId: COMPANY_ID, payrollEntryId: ENTRY_ID, status: { not: "REJECTED" } },
+            _sum: { amount: true },
+        });
+    });
+
+    it("creates payments as DRAFT in the caller's company", async () => {
+        const { client, tx, repository } = makeRepository();
+
+        await repository.create(COMPANY_ID, { payrollEntryId: ENTRY_ID, amount: 10 }, tx);
+
+        expect(client.employeePayment.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                data: {
+                    payrollEntryId: ENTRY_ID,
+                    amount: 10,
+                    companyId: COMPANY_ID,
+                    status: "DRAFT",
+                },
+            }),
+        );
+    });
+
+    it("lists company payments with filters, newest first", async () => {
+        const { client, repository } = makeRepository();
+
+        await repository.list(
+            COMPANY_ID,
+            { payrollEntryId: ENTRY_ID, employeeId: "emp", status: "PAID" },
+            25,
+            26,
+        );
+
+        expect(client.employeePayment.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: {
+                    companyId: COMPANY_ID,
+                    payrollEntryId: ENTRY_ID,
+                    status: "PAID",
+                    payrollEntry: { employeeId: "emp" },
+                },
+                orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+                skip: 25,
+                take: 26,
+            }),
+        );
+    });
+
+    it("limits a manager to employees with a direct hierarchy row", async () => {
+        const { client, repository } = makeRepository();
+
+        await repository.list(COMPANY_ID, { managerEmployeeId: "manager" }, 0, 26);
+
+        expect(client.employeePayment.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: {
+                    companyId: COMPANY_ID,
+                    payrollEntry: {
+                        employee: { managers: { some: { employeeId: "manager" } } },
+                    },
+                },
+            }),
+        );
+    });
+
+    it("transitions only from the expected status within the company", async () => {
+        const { client, tx, repository } = makeRepository();
+        client.employeePayment.updateMany.mockResolvedValueOnce({ count: 0 });
+
+        await expect(
+            repository.transition(COMPANY_ID, ID, "PENDING", { status: "APPROVED" }, tx),
+        ).resolves.toBe(false);
+        expect(client.employeePayment.updateMany).toHaveBeenCalledWith({
+            where: { id: ID, companyId: COMPANY_ID, status: "PENDING" },
+            data: { status: "APPROVED" },
+        });
+    });
+
+    it("runs Serializable and retries P2034 up to three times", async () => {
+        const { client, repository } = makeRepository();
+        client.$transaction.mockRejectedValue(
+            new Prisma.PrismaClientKnownRequestError("conflict", {
+                code: "P2034",
+                clientVersion: "5",
+            }),
+        );
+
+        await expect(repository.transaction(async () => 1)).rejects.toMatchObject({
+            status: HttpStatus.CONFLICT,
+            message: PAYMENT_MESSAGES.TRANSACTION_CONFLICT,
+        });
+        expect(client.$transaction).toHaveBeenCalledTimes(3);
+        expect(client.$transaction.mock.calls[0][1]).toEqual({
+            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        });
+    });
+});
