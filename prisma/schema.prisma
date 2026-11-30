@@ -47,7 +47,6 @@ model Employee {
   memberships     EmployeeProject[]
   photo           EmployeePhoto?
   imageId         String?           @map("image_id")
-  level           String?
   position        String?
   phoneNumber     String?           @map("phone_number")
   slack           String?
@@ -144,6 +143,7 @@ enum EventType {
   VACATION
   TIME_OFF
   MEETING
+  ROOM_BOOKING
 }
 
 model Event {

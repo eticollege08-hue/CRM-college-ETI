@@ -14,7 +14,6 @@ const employee = {
     companyId,
     fullName: "Olena Kovalenko",
     imageId: null,
-    level: null,
     position: "HR",
 };
 const accountInput = {

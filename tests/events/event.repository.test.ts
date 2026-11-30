@@ -58,6 +58,7 @@ describe("EventRepository", () => {
         await repo.getRange(from, to, "company");
         await repo.getById("event", "company", db);
         await repo.getEmployees(["employee"], "company", tx);
+        await repo.getRange(from, to, "company", { accountId: "account", employeeId: "me" });
 
         expect(findMany).toHaveBeenNthCalledWith(
             1,
@@ -72,6 +73,20 @@ describe("EventRepository", () => {
             where: { id: { in: ["employee"] }, companyId: "company", deletedAt: null },
             select: { id: true },
         });
+        expect(findMany).toHaveBeenNthCalledWith(
+            3,
+            expect.objectContaining({
+                where: {
+                    companyId: "company",
+                    startsAt: { lt: to },
+                    endsAt: { gt: from },
+                    OR: [
+                        { ownerAccountId: "account" },
+                        { participants: { some: { employeeId: "me" } } },
+                    ],
+                },
+            }),
+        );
     });
     it("reads attendee emails only from active accounts of the company", async () => {
         const findMany = vi.fn().mockResolvedValue([{ email: "olena@example.com" }]);

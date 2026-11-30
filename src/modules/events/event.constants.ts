@@ -11,9 +11,19 @@ export const EVENT_MESSAGES = {
     TRANSACTION_CONFLICT: "The schedule changed concurrently. Please try again.",
     CONFIRMATION_MISMATCH: "Enter the exact event title to confirm deletion.",
     NOT_PARTICIPANT: "Employee is not a participant of this event.",
+    PAST_DATE: "Events cannot be created or moved to a date before today.",
+    PAST_EVENT_LOCKED: "Past events cannot be changed or deleted.",
     DATE_RANGE:
-        "Event must start before it ends and stay within one local day; all-day events are not supported.",
+        "Event must start before it ends. Meetings and room bookings must stay within one local day and cannot last a full day; absences may last up to 366 days.",
 };
+
+// Absences belong to one person and may span several days; other types stay within one day.
+export const ABSENCE_EVENT_TYPES: ReadonlySet<string> = new Set([
+    "LEAVE",
+    "SICK_LEAVE",
+    "VACATION",
+    "TIME_OFF",
+]);
 
 export const EVENT_TRANSACTION_MAX_ATTEMPTS = 3;
 // Google Calendar writes run inside the transaction, so it outlives their request timeouts.

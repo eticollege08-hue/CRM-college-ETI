@@ -10,7 +10,9 @@
         <p>Welcome back! Please enter your details</p>
       </header>
 
-      <form class="auth-form" id="login-form" novalidate>
+      {% if notice %}<p class="auth-notice" role="status">{{ notice }}</p>{% endif %}
+
+      <form class="auth-form" id="login-form" novalidate{% if next %} data-next="{{ next }}"{% endif %}>
         <div class="form-field">
           <label for="email">Email</label>
           <input id="email" name="email" type="email" autocomplete="email"
