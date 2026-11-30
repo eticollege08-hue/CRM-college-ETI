@@ -1,9 +1,6 @@
 -- Removes legacy employee and project-member columns and tables. IF EXISTS keeps the migration
 -- safe on databases where an earlier migration already dropped them.
 
-ALTER TABLE "project_members" DROP CONSTRAINT IF EXISTS "project_members_employee_id_fkey";
-ALTER TABLE "project_members" DROP CONSTRAINT IF EXISTS "project_members_project_id_fkey";
-
 DROP INDEX IF EXISTS "employees_email_key";
 
 ALTER TABLE "employees"
