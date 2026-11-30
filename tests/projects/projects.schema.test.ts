@@ -18,12 +18,10 @@ describe("project schemas", () => {
         };
 
         expect(projectCreateSchema.safeParse(validProject).success).toBe(true);
-        expect(projectCreateSchema.safeParse({ ...validProject, description: undefined }).success).toBe(
-            false,
-        );
         expect(
-            projectCreateSchema.safeParse({ ...validProject, title: " " }).success,
+            projectCreateSchema.safeParse({ ...validProject, description: undefined }).success,
         ).toBe(false);
+        expect(projectCreateSchema.safeParse({ ...validProject, title: " " }).success).toBe(false);
     });
 
     it("accepts a partial update with at least one non-empty field", () => {

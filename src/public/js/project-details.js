@@ -78,7 +78,8 @@
                 body: JSON.stringify({ isActive: nextActive }),
             });
             const payload = await response.json();
-            if (!response.ok) throw new Error(payload.message || "Unable to update project status.");
+            if (!response.ok)
+                throw new Error(payload.message || "Unable to update project status.");
 
             page.dataset.projectActive = String(nextActive);
             const status = page.querySelector(".project-detail-status");

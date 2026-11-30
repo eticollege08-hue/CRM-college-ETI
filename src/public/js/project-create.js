@@ -30,7 +30,8 @@
     };
 
     const updateTeamPreview = () => {
-        if (!(teamOptions instanceof HTMLElement) || !(teamSelectedList instanceof HTMLElement)) return;
+        if (!(teamOptions instanceof HTMLElement) || !(teamSelectedList instanceof HTMLElement))
+            return;
         const selected = [...teamOptions.querySelectorAll("[data-employee-id]")].filter(
             (checkbox) => checkbox instanceof HTMLInputElement && checkbox.checked,
         );

@@ -89,7 +89,10 @@
         currentPage = Math.min(Math.max(currentPage, 1), Math.max(pageCount, 1));
         rows.forEach((row) => {
             const index = filteredRows.indexOf(row);
-            row.hidden = index < 0 || index < (currentPage - 1) * pageSize || index >= currentPage * pageSize;
+            row.hidden =
+                index < 0 ||
+                index < (currentPage - 1) * pageSize ||
+                index >= currentPage * pageSize;
         });
         if (count) {
             const first = filteredRows.length ? (currentPage - 1) * pageSize + 1 : 0;
