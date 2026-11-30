@@ -45,8 +45,11 @@ model Employee {
   certifications  String[]          @default([])
   teamMemberships TeamMember[]
   memberships     EmployeeProject[]
-  photo           EmployeePhoto?
-  imageId         String?           @map("image_id")
+   photoFileId    String?           @map("photo_file_id")
+   photoFile   File?   @relation(fields: [photoFileId, companyId], references: [id, companyId])
+    photoFile   File?   @relation(fields: [photoFileId, companyId], references: [id, companyId])
+   photoFile   File?   @relation(fields: [photoFileId, companyId], references: [id, companyId])
+   photoFile   File?   @relation(fields: [photoFileId, companyId], references: [id, companyId])
   level           String?
   position        String?
   phoneNumber     String?           @map("phone_number")
@@ -212,7 +215,7 @@ model TeamMember {
   @@map("team_members")
 }
 
-model EmployeePhoto {
+/* model EmployeePhoto {
   employeeId String   @id @map("employee_id")
   companyId  String   @map("company_id")
   mimeType   String   @map("mime_type")
