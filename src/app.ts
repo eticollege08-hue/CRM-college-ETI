@@ -14,6 +14,8 @@ import ssrRoutes from "#routes/ssr/index.js";
 import { API_MESSAGES } from "#constants/api-messages.constants.js";
 import { ApiError } from "#utils/error.util.js";
 
+import { seedMockAccounts } from "./scripts/auth-seed.script.js";
+
 getJwtConfig();
 getAuthAllowedOrigins();
 getAuthCookieSecure();
@@ -38,6 +40,16 @@ app.use((_req, _res, next) => next(new ApiError(HttpStatus.NOT_FOUND, API_MESSAG
 app.use(errorHandler);
 
 const port = process.env.PORT || 3000;
-app.listen(port, () => {
-    console.log("Server is started on port " + port);
+
+async function start() {
+    // The seed refuses to run outside development, so it is only attempted there.
+    if (process.env.NODE_ENV === "development") await seedMockAccounts();
+    app.listen(port, () => {
+        console.log("Server is started on port " + port);
+    });
+}
+
+start().catch(() => {
+    console.error("Server failed to start. Check configuration and database availability.");
+    process.exitCode = 1;
 });

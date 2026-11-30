@@ -15,11 +15,7 @@ services:
         depends_on:
             db:
                 condition: service_healthy
-        # Mock accounts and projects are seeded on start, except when NODE_ENV is production.
-        command:
-            - sh
-            - -c
-            - 'if [ "$$NODE_ENV" != "production" ]; then npm run db:seed; fi; npm run start:dev'
+        command: npm run start:dev
 
     db:
         image: postgres:17-alpine
