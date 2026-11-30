@@ -15,6 +15,7 @@ const employee = {
     companyId: "550e8400-e29b-41d4-a716-4466554400c1",
     fullName: "Olena Kovalenko",
     imageId: null,
+    photoFileId: null,
     certifications: [],
     experience: null,
     deletedAt: null,
