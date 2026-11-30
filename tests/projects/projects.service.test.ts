@@ -11,6 +11,10 @@ const project = {
     title: "CRM",
     description: "Internal CRM project",
     isActive: true,
+    ownerId: null,
+    budget: null,
+    deadline: null,
+    memberships: [],
     companyId,
 };
 const ownerId = "550e8400-e29b-41d4-a716-446655440001";
