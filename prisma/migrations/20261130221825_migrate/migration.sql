@@ -1,31 +1,17 @@
-/*
-  Warnings:
+-- Removes legacy employee and project-member columns and tables. IF EXISTS keeps the migration
+-- safe on databases where an earlier migration already dropped them.
 
-  - You are about to drop the column `email` on the `employees` table. All the data in the column will be lost.
-  - You are about to drop the column `projects` on the `employees` table. All the data in the column will be lost.
-  - You are about to drop the column `salary` on the `employees` table. All the data in the column will be lost.
-  - You are about to drop the `project_members` table. If the table is not empty, all the data it contains will be lost.
+ALTER TABLE "project_members" DROP CONSTRAINT IF EXISTS "project_members_employee_id_fkey";
+ALTER TABLE "project_members" DROP CONSTRAINT IF EXISTS "project_members_project_id_fkey";
 
-*/
--- DropForeignKey
-ALTER TABLE "project_members" DROP CONSTRAINT "project_members_employee_id_fkey";
+DROP INDEX IF EXISTS "employees_email_key";
 
--- DropForeignKey
-ALTER TABLE "project_members" DROP CONSTRAINT "project_members_project_id_fkey";
+ALTER TABLE "employees"
+    DROP COLUMN IF EXISTS "email",
+    DROP COLUMN IF EXISTS "projects",
+    DROP COLUMN IF EXISTS "salary";
 
--- DropIndex
-DROP INDEX "employees_email_key";
+DROP TABLE IF EXISTS "project_members";
 
--- AlterTable
-ALTER TABLE "employees" DROP COLUMN "email",
-DROP COLUMN "projects",
-DROP COLUMN "salary";
-
--- DropTable
-DROP TABLE "project_members";
-
--- RenameForeignKey
 ALTER TABLE "project_links" RENAME CONSTRAINT "project_links_project_company_fkey" TO "project_links_project_id_company_id_fkey";
-
--- RenameForeignKey
 ALTER TABLE "projects" RENAME CONSTRAINT "projects_owner_company_fkey" TO "projects_owner_id_company_id_fkey";

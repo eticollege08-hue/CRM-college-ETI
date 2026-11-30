@@ -1940,7 +1940,10 @@
     text-transform: none;
 }
 
-.app-shell > .calendar-workspace .calendar-day.is-today .calendar-day-number.calendar-day-number:has(.calendar-day-month) {
+.app-shell
+    > .calendar-workspace
+    .calendar-day.is-today
+    .calendar-day-number.calendar-day-number:has(.calendar-day-month) {
     font-size: 12px !important;
     line-height: 12px !important;
 }
