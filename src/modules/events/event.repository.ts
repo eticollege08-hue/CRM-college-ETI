@@ -49,9 +49,22 @@ export class EventRepository {
         return await tx.event.findUnique({ where: { id, companyId }, include: eventInclude });
     }
 
-    async getRange(from: Date, to: Date, companyId: string) {
+    async getRange(
+        from: Date,
+        to: Date,
+        companyId: string,
+        person?: { accountId: string; employeeId: string | null },
+    ) {
+        const personal = person && {
+            OR: [
+                { ownerAccountId: person.accountId },
+                ...(person.employeeId
+                    ? [{ participants: { some: { employeeId: person.employeeId } } }]
+                    : []),
+            ],
+        };
         return await this.db.event.findMany({
-            where: { companyId, startsAt: { lt: to }, endsAt: { gt: from } },
+            where: { companyId, startsAt: { lt: to }, endsAt: { gt: from }, ...personal },
             orderBy: [{ startsAt: "asc" }, { id: "asc" }],
             include: eventInclude,
         });

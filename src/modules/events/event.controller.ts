@@ -35,7 +35,8 @@ export class EventController {
 
     async getAll(req: Request, res: Response) {
         const query = eventListSchema.parse(req.query);
-        const events = await this.service.getRange(query, this.actor(req).companyId);
+        const actor = this.actor(req);
+        const events = await this.service.getRange(query, actor.companyId, actor);
         res.status(HttpStatus.OK).json({ success: true, events });
     }
 

@@ -29,7 +29,6 @@ const employee = (id: string) => ({
     certifications: [],
     experience: null,
     deletedAt: null,
-    level: null,
     position: null,
     phoneNumber: null,
     slack: null,

@@ -15,14 +15,19 @@ export const calendarPageController = {
         const query = calendarQuerySchema.parse(req.query);
         const [profileData, calendarData] = await Promise.all([
             authPageService.getProfilePageData(accountId),
-            calendarPageService.getPageData({
-                ...query,
-                timeZone: req.query.timeZone === undefined ? "Europe/Kiev" : query.timeZone,
-            }, actor),
+            calendarPageService.getPageData(
+                {
+                    ...query,
+                    timeZone: req.query.timeZone === undefined ? "Europe/Kiev" : query.timeZone,
+                },
+                actor,
+            ),
         ]);
         const payload = {
             ...profileData,
             ...calendarData,
+            // The page compares it with event.ownerAccountId to offer edit/delete to the author.
+            accountId,
             css: "calendar",
             js: "calendar",
             activePage: "calendar",

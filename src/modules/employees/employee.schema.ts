@@ -15,7 +15,6 @@ export const employeeUpdateSchema = z
         experience: z.number().nonnegative().max(100).optional(),
         fullName: z.string().trim().min(1).max(150).optional(),
         position: optionalTextSchema.optional(),
-        level: optionalTextSchema.optional(),
     })
     .refine((data) => Object.keys(data).length > 0);
 
@@ -41,7 +40,6 @@ export const employeeCreateSchema = z.strictObject({
     role: z.enum(["OWNER", "WORKER", "HR", "MANAGER", "RECRUITER"]).default("WORKER"),
     fullName: z.string().trim().min(1).max(150).optional(),
     phoneNumber: z.string().trim().max(40).optional(),
-    level: optionalTextSchema.optional(),
     position: optionalTextSchema.optional(),
     managerId: z.uuid().optional(),
     experience: z.number().nonnegative().max(100).optional(),
@@ -51,7 +49,7 @@ export const employeeListSchema = z.strictObject({
     page: z.coerce.number().int().min(1).max(1000000).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(25),
     position: z.string().trim().min(1).max(100).optional(),
-    level: z.string().trim().min(1).max(100).optional(),
+    teamId: z.uuid().optional(),
     projectId: z.uuid().optional(),
 });
 export const dismissalSchema = z.strictObject({

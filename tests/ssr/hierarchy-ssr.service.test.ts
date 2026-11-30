@@ -24,7 +24,6 @@ const employee = (id: string) => ({
     id,
     fullName: "Employee",
     imageId: null,
-    level: null,
     position: null,
 });
 const relationship = (employeeId: string, subordinateId: string) => ({
@@ -150,7 +149,6 @@ describe("hierarchyPageService", () => {
                 {
                     ...employee("manager"),
                     initials: "E",
-                    levelLabel: "",
                     subordinates: [
                         {
                             id: "subordinate",

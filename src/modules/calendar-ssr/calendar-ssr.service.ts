@@ -15,13 +15,16 @@ export const calendarPageService = {
         const month = query.month ?? today.toPlainYearMonth().toString();
         const { from, to } = monthBounds(month, query.timeZone);
         const [events, employees] = await Promise.all([
+            // The calendar is personal: only events the viewer authored or takes part in.
             eventService.getRange(
                 {
                     from: from.toISOString(),
                     to: to.toISOString(),
                     timeZone: query.timeZone,
+                    scope: "mine",
                 },
                 companyId,
+                typeof actor === "string" ? undefined : { accountId: actor.userId, companyId },
             ),
             employeeService.getAll(actor),
         ]);

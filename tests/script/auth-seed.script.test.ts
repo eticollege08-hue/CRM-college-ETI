@@ -1,6 +1,7 @@
 import { Role } from "@prisma/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import prisma from "../../src/config/prisma.config.js";
 import {
     MOCK_SEED_ACCOUNTS,
     MOCK_SEED_COMPANY_NAME,
@@ -11,7 +12,14 @@ import { userAccountService } from "../../src/modules/user-accounts/user-account
 import { seedMockAccounts } from "../../src/scripts/auth-seed.script.js";
 import { hashPassword } from "../../src/utils/password.util.js";
 
-vi.mock("#config/prisma.config.js", () => ({ default: { $disconnect: vi.fn() } }));
+vi.mock("#config/prisma.config.js", () => ({
+    default: {
+        $disconnect: vi.fn(),
+        employeeCompensation: { findUnique: vi.fn(), create: vi.fn() },
+        employee: { findUnique: vi.fn(), update: vi.fn() },
+        userAccount: { findUnique: vi.fn(), update: vi.fn() },
+    },
+}));
 vi.mock("#modules/hierarchy/hierarchy.service.js", () => ({
     hierarchyService: { getAll: vi.fn(), create: vi.fn() },
 }));
@@ -50,6 +58,22 @@ function makeAccount(
     };
 }
 
+function emptyEmployee(overrides: Record<string, unknown> = {}) {
+    return {
+        fullName: null,
+        position: null,
+        phoneNumber: null,
+        slack: null,
+        telegram: null,
+        viber: null,
+        whatsapp: null,
+        discord: null,
+        experience: null,
+        certifications: [],
+        ...overrides,
+    };
+}
+
 describe("seedMockAccounts", () => {
     beforeEach(() => {
         vi.stubEnv("NODE_ENV", "development");
@@ -60,7 +84,12 @@ describe("seedMockAccounts", () => {
         });
         vi.mocked(userAccountService.createSeedAccount).mockImplementation(
             async (data, _name, companyName) => {
-                const account = makeAccount(data.email, data.passwordHash, data.roleKey, companyName);
+                const account = makeAccount(
+                    data.email,
+                    data.passwordHash,
+                    data.roleKey,
+                    companyName,
+                );
                 accounts.set(data.email, account);
                 return account;
             },
@@ -78,6 +107,13 @@ describe("seedMockAccounts", () => {
             return relationship;
         });
         vi.mocked(hashPassword).mockResolvedValue("bcrypt-hash");
+        vi.mocked(prisma.employee.findUnique).mockImplementation((async () =>
+            emptyEmployee()) as unknown as typeof prisma.employee.findUnique);
+        vi.mocked(prisma.userAccount.findUnique).mockImplementation(
+            (async (args: { where: { email: string } }) =>
+                accounts.get(args.where.email) ??
+                null) as unknown as typeof prisma.userAccount.findUnique,
+        );
     });
 
     afterEach(() => {
@@ -100,7 +136,7 @@ describe("seedMockAccounts", () => {
         }
     });
 
-    it("seeds twenty employees and four accounts per role in each company", () => {
+    it("seeds twenty employees with a single owner in each company", () => {
         const companies = new Set(MOCK_SEED_ACCOUNTS.map((account) => account.companyName));
         const emails = new Set(MOCK_SEED_ACCOUNTS.map((account) => account.email));
 
@@ -115,7 +151,13 @@ describe("seedMockAccounts", () => {
             for (const account of companyAccounts) {
                 roleCounts.set(account.roleKey, (roleCounts.get(account.roleKey) ?? 0) + 1);
             }
-            expect(Object.values(Role).every((role) => roleCounts.get(role) === 4)).toBe(true);
+            expect(Object.fromEntries(roleCounts)).toEqual({
+                [Role.OWNER]: 1,
+                [Role.MANAGER]: 7,
+                [Role.RECRUITER]: 4,
+                [Role.HR]: 4,
+                [Role.WORKER]: 4,
+            });
         }
         expect(MOCK_SEED_ACCOUNTS.filter((account) => account.managerEmail)).toHaveLength(38);
         expect(
@@ -126,6 +168,27 @@ describe("seedMockAccounts", () => {
                         ?.companyName !== account.companyName,
             ),
         ).toHaveLength(0);
+    });
+
+    it("creates a compensation for each seeded employee without one", async () => {
+        vi.mocked(prisma.employeeCompensation.findUnique).mockImplementation((async (args: {
+            where: { employeeId: string };
+        }) =>
+            args.where.employeeId === accounts.get("example1@example.com")?.employeeId
+                ? { employeeId: args.where.employeeId, salary: 9999 }
+                : null) as never);
+
+        await seedMockAccounts();
+
+        expect(prisma.employeeCompensation.create).toHaveBeenCalledTimes(
+            MOCK_SEED_ACCOUNTS.length - 1,
+        );
+        expect(prisma.employeeCompensation.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ salary: 6000, currency: "USD" }),
+        });
+        expect(prisma.employeeCompensation.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ salary: 2500 }),
+        });
     });
 
     it("does not change existing credentials or add duplicate hierarchy links on reruns", async () => {
@@ -140,10 +203,15 @@ describe("seedMockAccounts", () => {
         expect(hierarchyService.create).toHaveBeenCalledTimes(38);
         expect(accounts.get("example6@example.com")).toBe(firstAccount);
         expect(hashPassword).toHaveBeenCalledTimes(MOCK_SEED_ACCOUNTS.length);
-        expect(relationships.filter((relationship) => relationship.companyId === "company-Default company"))
-            .toHaveLength(19);
         expect(
-            relationships.filter((relationship) => relationship.companyId === "company-Second company"),
+            relationships.filter(
+                (relationship) => relationship.companyId === "company-Default company",
+            ),
+        ).toHaveLength(19);
+        expect(
+            relationships.filter(
+                (relationship) => relationship.companyId === "company-Second company",
+            ),
         ).toHaveLength(19);
     });
 
@@ -166,6 +234,87 @@ describe("seedMockAccounts", () => {
             MOCK_SEED_ACCOUNTS.length - 1,
         );
         expect(accounts.get(existingConfig.email)?.passwordHash).toBe("existing-password-hash");
+    });
+
+    it("gives every account a position matching its name and filled contacts", () => {
+        const positions: Record<string, string> = {
+            "Senior Manager": "Senior Project Manager",
+            Owner: "Chief Executive Officer",
+            Manager: "Project Manager",
+            Recruiter: "Recruiter",
+            HR: "HR Specialist",
+            Worker: "Software Engineer",
+        };
+        for (const account of MOCK_SEED_ACCOUNTS) {
+            const word = Object.keys(positions).find((key) => account.name.includes(key));
+            expect(word).toBeDefined();
+            expect(account.profile.position).toBe(positions[word ?? ""]);
+            expect(account.profile.phoneNumber).toMatch(/^\+380 67 555 \d{2} \d{2}$/);
+            for (const field of ["slack", "telegram", "viber", "whatsapp", "discord"] as const)
+                expect(account.profile[field]).not.toBe("");
+            expect(account.profile.experience).toBeGreaterThan(0);
+            expect(account.profile.certifications.length).toBeGreaterThan(0);
+        }
+        expect(new Set(MOCK_SEED_ACCOUNTS.map((account) => account.profile.phoneNumber)).size).toBe(
+            MOCK_SEED_ACCOUNTS.length,
+        );
+    });
+
+    it("fills only empty profile fields of seeded employees", async () => {
+        const owner = MOCK_SEED_ACCOUNTS[0];
+        vi.mocked(prisma.employee.findUnique).mockImplementation((async (args: {
+            where: { id: string };
+        }) =>
+            args.where.id === `employee-${owner.email}`
+                ? emptyEmployee({ fullName: owner.name, position: "Founder", slack: "@me" })
+                : emptyEmployee()) as unknown as typeof prisma.employee.findUnique);
+
+        await seedMockAccounts();
+
+        expect(prisma.employee.update).toHaveBeenCalledWith({
+            where: { id: `employee-${owner.email}` },
+            data: {
+                phoneNumber: owner.profile.phoneNumber,
+                telegram: owner.profile.telegram,
+                viber: owner.profile.viber,
+                whatsapp: owner.profile.whatsapp,
+                discord: owner.profile.discord,
+                experience: owner.profile.experience,
+                certifications: owner.profile.certifications,
+            },
+        });
+        expect(prisma.userAccount.update).not.toHaveBeenCalled();
+    });
+
+    it("turns an extra owner from an earlier seed into the configured role and name", async () => {
+        const lead = MOCK_SEED_ACCOUNTS.find(
+            (account) => account.name === "Example Senior Manager 2",
+        );
+        if (!lead) throw new Error("missing seed account");
+        accounts.set(lead.email, makeAccount(lead.email, "old-hash", Role.OWNER, lead.companyName));
+        vi.mocked(prisma.employee.findUnique).mockImplementation((async (args: {
+            where: { id: string };
+        }) =>
+            args.where.id === `employee-${lead.email}`
+                ? emptyEmployee({ fullName: "Example Owner 2", position: "Owner" })
+                : emptyEmployee()) as unknown as typeof prisma.employee.findUnique);
+
+        await seedMockAccounts();
+
+        expect(prisma.userAccount.update).toHaveBeenCalledExactlyOnceWith({
+            where: { id: `account-${lead.email}` },
+            data: { roleKey: Role.MANAGER },
+        });
+        expect(prisma.employee.update).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: { id: `employee-${lead.email}` },
+                data: expect.objectContaining({
+                    fullName: "Example Senior Manager 2",
+                    position: "Senior Project Manager",
+                }),
+            }),
+        );
+        expect(accounts.get(lead.email)?.passwordHash).toBe("old-hash");
     });
 
     it("refuses to run outside development", async () => {

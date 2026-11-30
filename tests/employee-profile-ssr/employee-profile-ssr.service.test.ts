@@ -16,7 +16,6 @@ const employee = {
     id: "550e8400-e29b-41d4-a716-446655440001",
     fullName: "Olena Kovalenko",
     imageId: null,
-    level: "Senior",
     position: "HR",
 };
 

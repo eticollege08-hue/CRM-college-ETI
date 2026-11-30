@@ -8,7 +8,6 @@ type Employee = Awaited<ReturnType<typeof employeeService.getAll>>[number];
 
 interface HierarchyNode extends Employee {
     initials: string;
-    levelLabel: string;
     subordinates: HierarchyNode[];
     managerNames: string[];
     managerIds: string[];
@@ -36,11 +35,6 @@ export const hierarchyPageService = {
                         .slice(0, 2)
                         .map((part) => part[0]?.toLocaleUpperCase() ?? "")
                         .join(""),
-                    levelLabel: employee.level
-                        ? /^level\s/i.test(employee.level)
-                            ? employee.level
-                            : `Level ${employee.level}`
-                        : "",
                     subordinates: [],
                     managerNames: [],
                     managerIds: [],

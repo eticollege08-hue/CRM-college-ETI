@@ -4,9 +4,9 @@ import { HttpStatus } from "#constants/http-status.constants.js";
 import { userAccountRepository } from "#modules/user-accounts/user-account.repository.js";
 import { googleCalendarService } from "#services/google-calendar.service.js";
 import { ApiError } from "#utils/error.util.js";
-import { dayBounds, validEventRange } from "#utils/event-time.util.js";
+import { dayBounds, localDate, validEventRange } from "#utils/event-time.util.js";
 
-import { EVENT_MESSAGES } from "./event.constants.js";
+import { ABSENCE_EVENT_TYPES, EVENT_MAX_RANGE_DAYS, EVENT_MESSAGES } from "./event.constants.js";
 import { eventRepository } from "./event.repository.js";
 
 import type { Prisma } from "@prisma/client";
@@ -37,12 +37,22 @@ export class EventService {
         private readonly repository: EventRepository = eventRepository,
         private readonly accounts: UserAccountRepository = userAccountRepository,
         private readonly calendar: GoogleCalendarService = googleCalendarService,
+        private readonly now: () => Date = () => new Date(),
     ) {}
 
-    async getRange(query: EventListInput, companyId: string) {
+    // The actor is only needed for scope "mine"; the SSR page lists the whole company.
+    async getRange(query: EventListInput, companyId: string, actor?: EventActor) {
+        const person =
+            query.scope === "mine" && actor
+                ? {
+                      accountId: actor.accountId,
+                      employeeId:
+                          (await this.accounts.getById(actor.accountId))?.employeeId ?? null,
+                  }
+                : undefined;
         if (query.date) {
             const { from, to } = dayBounds(query.date, query.timeZone);
-            return await this.repository.getRange(from, to, companyId);
+            return await this.repository.getRange(from, to, companyId, person);
         }
         // HTTP and SSR validate the query before reaching this service.
         if (!query.from || !query.to)
@@ -50,7 +60,12 @@ export class EventService {
                 HttpStatus.UNPROCESSABLE_ENTITY,
                 "Provide date or both from and to.",
             );
-        return await this.repository.getRange(new Date(query.from), new Date(query.to), companyId);
+        return await this.repository.getRange(
+            new Date(query.from),
+            new Date(query.to),
+            companyId,
+            person,
+        );
     }
 
     async getParticipantEventsToday(employeeId: string, now = new Date()) {
@@ -76,6 +91,7 @@ export class EventService {
 
         const { participantIds, startsAt, endsAt, ...fields } = input;
         const data = { ...fields, startsAt: new Date(startsAt), endsAt: new Date(endsAt) };
+        this.assertNotBackdated(data);
 
         const id = randomUUID();
         const googleEventId = this.calendar.isEnabled() ? toGoogleEventId(id) : null;
@@ -105,6 +121,9 @@ export class EventService {
         return await this.mutate(async (tx, setUndo) => {
             const event = await this.ownedEvent(id, actor, tx);
             const data = this.updatedFields(event, input);
+            // An ongoing event keeps its past start; a moved start must not be backdated.
+            if (data.startsAt.getTime() !== event.startsAt.getTime()) this.assertNotBackdated(data);
+            if (this.hasEnded(data)) this.throwPastDate("endsAt");
             const ids = input.participantIds ?? this.participantIds(event);
             return await this.save(event, data, ids, tx, setUndo);
         });
@@ -240,6 +259,7 @@ export class EventService {
         const event = await this.getById(id, actor.companyId, tx);
         if (event.ownerAccountId !== actor.accountId)
             throw new ApiError(HttpStatus.NOT_FOUND, EVENT_MESSAGES.NOT_FOUND);
+        this.assertNotEnded(event);
         return event;
     }
 
@@ -258,6 +278,31 @@ export class EventService {
         };
     }
 
+    // Backdating is judged by calendar date in the event's zone, so earlier today is still allowed.
+    private assertNotBackdated(data: Pick<EventWrite, "startsAt" | "timeZone">) {
+        if (localDate(data.startsAt, data.timeZone) < localDate(this.now(), data.timeZone))
+            this.throwPastDate("startsAt");
+    }
+
+    // An event has ended when its last local day (the end is exclusive) is before today.
+    private hasEnded(data: Pick<EventWrite, "endsAt" | "timeZone">) {
+        const lastMoment = new Date(data.endsAt.getTime() - 1);
+        return localDate(lastMoment, data.timeZone) < localDate(this.now(), data.timeZone);
+    }
+
+    private throwPastDate(field: "startsAt" | "endsAt"): never {
+        throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, EVENT_MESSAGES.PAST_DATE, [
+            { field, message: EVENT_MESSAGES.PAST_DATE },
+        ]);
+    }
+
+    // Finished events are history: they can no longer be edited, deleted or re-staffed.
+    private assertNotEnded(event: StoredEvent) {
+        if (this.hasEnded(event)) {
+            throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, EVENT_MESSAGES.PAST_EVENT_LOCKED);
+        }
+    }
+
     private async checkSchedule(
         data: EventWrite,
         ids: string[],
@@ -265,7 +310,10 @@ export class EventService {
         tx: Prisma.TransactionClient,
         excludeId?: string,
     ) {
-        if (!validEventRange(data.startsAt, data.endsAt, data.timeZone)) {
+        const multiDay = ABSENCE_EVENT_TYPES.has(data.type)
+            ? { maxDays: EVENT_MAX_RANGE_DAYS }
+            : undefined;
+        if (!validEventRange(data.startsAt, data.endsAt, data.timeZone, multiDay)) {
             throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, EVENT_MESSAGES.DATE_RANGE, [
                 { field: "endsAt", message: EVENT_MESSAGES.DATE_RANGE },
             ]);

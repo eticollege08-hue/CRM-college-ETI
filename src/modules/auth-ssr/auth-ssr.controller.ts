@@ -1,11 +1,32 @@
+import { z } from "zod";
+
 import { PAGE_PATH } from "./auth-ssr.constants.js";
 import { authPageService } from "./auth-ssr.service.js";
 
 import type { Request, Response } from "express";
 
+// Only same-site page paths are accepted, so a crafted link cannot send users to another site.
+const returnPathSchema = z
+    .string()
+    .max(2000)
+    .refine(
+        (value) =>
+            value.startsWith("/") &&
+            !value.startsWith("//") &&
+            !value.includes("\\") &&
+            !value.startsWith("/api/") &&
+            !value.startsWith("/login"),
+    );
+// Bad values are ignored rather than rejected: the sign-in page must always render.
+const loginQuerySchema = z.object({
+    next: returnPathSchema.optional().catch(undefined),
+    reason: z.enum(["expired"]).optional().catch(undefined),
+});
+
 export const authPageController = {
-    async login(_req: Request, res: Response) {
-        const data = await authPageService.getLoginPageData();
+    async login(req: Request, res: Response) {
+        const { next, reason } = loginQuerySchema.parse(req.query);
+        const data = await authPageService.getLoginPageData({ next, reason });
         res.render(PAGE_PATH.LOGIN, data);
     },
     async home(req: Request, res: Response) {

@@ -44,7 +44,6 @@
           <header class="section-heading"><div><h2>Account information</h2><p>Additional information (view only)</p></div></header>
           <dl>
             <dt><img class="detail-icon" src="/icons/position-icon.svg" alt="">Position</dt><dd>{{ profile.employee.position or 'Sales Specialist' }} <span class="role-badge">CRM {{ profile.roleKey | title }}</span></dd>
-            <dt><img class="detail-icon" src="/icons/level-icon.svg" alt="">Level</dt><dd>{{ profile.employee.level or 'Level 3' }}</dd>
             <dt><img class="detail-icon" src="/icons/team-icon.svg" alt="">Team</dt><dd>Team name</dd>
             <dt><img class="detail-icon" src="/icons/experience-icon.svg" alt="">Experience</dt><dd>5 years</dd>
             <dt><img class="detail-icon" src="/icons/certifications-icon.svg" alt="">Certifications</dt><dd><a href="/hierarchy">{{ profile.employee.position or 'Sales Specialist' }}</a></dd>

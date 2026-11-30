@@ -19,7 +19,6 @@ const profile = {
         imageId: null,
         fullName: "Alex Employee",
         position: "Employee",
-        level: null,
         phoneNumber: null,
         slack: null,
         telegram: null,
@@ -84,5 +83,19 @@ describe("authPageService home page data", () => {
         expect(pageData.todayEvents).toEqual([]);
         expect(userAccountService.getProfileById).not.toHaveBeenCalled();
         expect(eventService.getParticipantEventsToday).not.toHaveBeenCalled();
+    });
+});
+
+describe("authPageService login page", () => {
+    it("explains why a guest was sent to sign in", async () => {
+        expect((await authPageService.getLoginPageData()).notice).toBeUndefined();
+        expect(await authPageService.getLoginPageData({ next: "/calendar" })).toMatchObject({
+            next: "/calendar",
+            notice: "Please sign in to continue.",
+        });
+        expect(
+            (await authPageService.getLoginPageData({ next: "/calendar", reason: "expired" }))
+                .notice,
+        ).toBe("Your session has expired. Please sign in again.");
     });
 });

@@ -34,4 +34,15 @@ describe("calendar time zones", () => {
         expect(validEventRange(new Date("2026-10-26T23:00:00Z"), day.to, "UTC")).toBe(true);
         expect(validEventRange(day.from, new Date("2026-10-27T01:00:00Z"), "UTC")).toBe(false);
     });
+    it("allows full-day and multi-day ranges up to the limit when multi-day is enabled", () => {
+        const multiDay = { maxDays: 366 };
+        const day = dayBounds("2026-10-26", "UTC");
+        const week = dayBounds("2026-11-01", "UTC");
+        expect(validEventRange(day.from, day.to, "UTC", multiDay)).toBe(true);
+        expect(validEventRange(day.from, week.to, "UTC", multiDay)).toBe(true);
+        expect(validEventRange(day.to, day.from, "UTC", multiDay)).toBe(false);
+        expect(validEventRange(day.from, new Date("2027-10-28T00:00:00Z"), "UTC", multiDay)).toBe(
+            false,
+        );
+    });
 });

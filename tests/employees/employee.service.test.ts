@@ -22,7 +22,6 @@ const employee = (id: string, employeeCompanyId = companyId) => ({
     companyId: employeeCompanyId,
     fullName: null,
     imageId: null,
-    level: null,
     position: null,
     phoneNumber: null,
     slack: null,

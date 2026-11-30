@@ -87,6 +87,49 @@ describe("isAuth (CRM-102.2)", () => {
         expect(next).toHaveBeenCalledExactlyOnceWith();
         expect(res.clearCookie).not.toHaveBeenCalled();
     });
+    it("sends a guest from a page to sign in and remembers the page", () => {
+        const req = { cookies: {}, method: "GET", originalUrl: "/calendar?month=2026-12" };
+        const res = {
+            clearCookie: vi.fn().mockReturnThis(),
+            setHeader: vi.fn().mockReturnThis(),
+            redirect: vi.fn(),
+        };
+        const next = vi.fn();
+        isAuth(req as unknown as Request, res as unknown as Response, next);
+        expect(res.redirect).toHaveBeenCalledWith("/login?next=%2Fcalendar%3Fmonth%3D2026-12");
+        expect(next).not.toHaveBeenCalled();
+    });
+    it("tells a page visitor whose session expired why they must sign in again", () => {
+        vi.mocked(verifyToken).mockImplementationOnce(() => {
+            throw new jwt.TokenExpiredError("expired", new Date());
+        });
+        const req = {
+            cookies: { crm_access_token: "expired" },
+            method: "GET",
+            originalUrl: "/hierarchy",
+        };
+        const res = {
+            clearCookie: vi.fn().mockReturnThis(),
+            setHeader: vi.fn().mockReturnThis(),
+            redirect: vi.fn(),
+        };
+        isAuth(req as unknown as Request, res as unknown as Response, vi.fn());
+        expect(res.redirect).toHaveBeenCalledWith("/login?next=%2Fhierarchy&reason=expired");
+    });
+    it("does not remember non-GET page requests or the root page", () => {
+        const res = {
+            clearCookie: vi.fn().mockReturnThis(),
+            setHeader: vi.fn().mockReturnThis(),
+            redirect: vi.fn(),
+        };
+        for (const req of [
+            { cookies: {}, method: "POST", originalUrl: "/logout" },
+            { cookies: {}, method: "GET", originalUrl: "/" },
+        ])
+            isAuth(req as unknown as Request, res as unknown as Response, vi.fn());
+        expect(res.redirect).toHaveBeenNthCalledWith(1, "/login");
+        expect(res.redirect).toHaveBeenNthCalledWith(2, "/login");
+    });
     it("forwards unexpected failures to the common error handler", () => {
         const error = new Error("Unexpected failure");
         vi.mocked(verifyToken).mockImplementationOnce(() => {
