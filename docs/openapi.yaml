@@ -2314,7 +2314,7 @@ components:
                 clients cannot send it, and records of other companies respond as not found.
         Project:
             type: object
-            required: [id, title, description]
+            required: [id, title, description, companyId, ownerId, budget, deadline, isActive]
             properties:
                 id:
                     type: string
@@ -2325,20 +2325,63 @@ components:
                 title:
                     type: string
                     minLength: 1
+                    maxLength: 120
                 description:
                     type: string
                     minLength: 1
+                    maxLength: 1000
+                ownerId:
+                    type: string
+                    nullable: true
+                    format: uuid
+                budget:
+                    type: string
+                    nullable: true
+                    pattern: "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$"
+                    example: "50000.00"
+                deadline:
+                    type: string
+                    nullable: true
+                    format: date-time
+                isActive:
+                    type: boolean
+                    description: Whether the project is enabled.
         ProjectInput:
             type: object
             additionalProperties: false
-            required: [title, description]
+            required: [title, description, ownerId, budget, links, teamIds]
             properties:
                 title:
                     type: string
                     minLength: 1
+                    maxLength: 120
                 description:
                     type: string
                     minLength: 1
+                    maxLength: 1000
+                ownerId:
+                    type: string
+                    format: uuid
+                budget:
+                    type: string
+                    pattern: "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$"
+                deadline:
+                    type: string
+                    format: date
+                links:
+                    type: array
+                    maxItems: 20
+                    items:
+                        type: string
+                        format: uri
+                        pattern: "^https?://"
+                teamIds:
+                    type: array
+                    maxItems: 200
+                    uniqueItems: true
+                    items:
+                        type: string
+                        format: uuid
         ProjectUpdateInput:
             type: object
             additionalProperties: false
@@ -2347,9 +2390,39 @@ components:
                 title:
                     type: string
                     minLength: 1
+                    maxLength: 120
                 description:
                     type: string
                     minLength: 1
+                    maxLength: 1000
+                ownerId:
+                    type: string
+                    nullable: true
+                    format: uuid
+                budget:
+                    type: string
+                    nullable: true
+                    pattern: "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$"
+                deadline:
+                    type: string
+                    nullable: true
+                    format: date
+                links:
+                    type: array
+                    maxItems: 20
+                    items:
+                        type: string
+                        format: uri
+                        pattern: "^https?://"
+                teamIds:
+                    type: array
+                    maxItems: 200
+                    uniqueItems: true
+                    items:
+                        type: string
+                        format: uuid
+                isActive:
+                    type: boolean
         ProjectDeleteInput:
             type: object
             additionalProperties: false

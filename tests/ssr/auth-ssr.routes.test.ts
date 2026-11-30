@@ -34,4 +34,24 @@ describe("auth SSR routes", () => {
         expect(authPageController.comingSoon).not.toHaveBeenCalled();
         expect(next).not.toHaveBeenCalled();
     });
+
+    it("serves the protected /estimates coming soon page", async () => {
+        vi.mocked(authPageController.comingSoon).mockResolvedValue(undefined);
+        const layer = router.stack.find((entry) => entry.route?.path === "/estimates");
+        const handlers = (layer?.route?.stack ?? []).map((entry) => entry.handle as RequestHandler);
+        const req = {} as Request;
+        const res = {} as Response;
+        const next = vi.fn() as NextFunction;
+
+        await handlers[2]?.(req, res, next);
+
+        expect(handlers).toHaveLength(3);
+        expect(handlers[0]).toBe(isAuth);
+        expect(authPageController.comingSoon).toHaveBeenCalledExactlyOnceWith(
+            req,
+            res,
+            "Estimates",
+            "estimates",
+        );
+    });
 });

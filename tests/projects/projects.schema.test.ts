@@ -8,17 +8,27 @@ import {
 
 describe("project schemas", () => {
     it("requires a non-empty title and description when creating a project", () => {
+        const validProject = {
+            title: "CRM",
+            description: "Internal CRM",
+            ownerId: "550e8400-e29b-41d4-a716-446655440000",
+            budget: "100",
+            links: [],
+            teamIds: [],
+        };
+
+        expect(projectCreateSchema.safeParse(validProject).success).toBe(true);
+        expect(projectCreateSchema.safeParse({ ...validProject, description: undefined }).success).toBe(
+            false,
+        );
         expect(
-            projectCreateSchema.safeParse({ title: "CRM", description: "Internal CRM" }).success,
-        ).toBe(true);
-        expect(projectCreateSchema.safeParse({ title: "CRM" }).success).toBe(false);
-        expect(
-            projectCreateSchema.safeParse({ title: " ", description: "Description" }).success,
+            projectCreateSchema.safeParse({ ...validProject, title: " " }).success,
         ).toBe(false);
     });
 
     it("accepts a partial update with at least one non-empty field", () => {
         expect(projectUpdateSchema.safeParse({ title: "Updated title" }).success).toBe(true);
+        expect(projectUpdateSchema.safeParse({ isActive: false }).success).toBe(true);
         expect(projectUpdateSchema.safeParse({ description: "Updated description" }).success).toBe(
             true,
         );

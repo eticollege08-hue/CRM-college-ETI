@@ -21,6 +21,7 @@
     const title = editForm.elements.namedItem("title");
     const description = editForm.elements.namedItem("description");
     const openEdit = document.querySelector("[data-project-edit]");
+    const toggleProject = document.querySelector("[data-project-toggle]");
     const openDelete = document.querySelector("[data-project-delete]");
     const confirmDelete = document.querySelector("[data-delete-confirm]");
     const deleteName = document.querySelector("[data-delete-name]");
@@ -31,6 +32,10 @@
         if (feedbackContent instanceof HTMLElement) feedbackContent.dataset.feedbackKind = kind;
         if (feedbackTitle instanceof HTMLElement) feedbackTitle.textContent = titleText;
         if (feedbackMessage instanceof HTMLElement) feedbackMessage.textContent = message;
+        const feedbackButton = feedbackDialog.querySelector(".project-feedback-button");
+        if (feedbackButton instanceof HTMLButtonElement) {
+            feedbackButton.textContent = kind === "success" ? "OK" : "Close";
+        }
         nextAction = action;
         feedbackDialog.showModal();
     };
@@ -52,7 +57,7 @@
         copy.append(titleNode, messageNode);
         item.append(icon, copy);
         notifications.hidden = false;
-        notifications.prepend(item);
+        notifications.append(item);
         window.setTimeout(() => {
             item.remove();
             if (!notifications.childElementCount) notifications.hidden = true;
@@ -60,6 +65,45 @@
     };
 
     openEdit?.addEventListener("click", () => editDialog.showModal());
+    toggleProject?.addEventListener("click", async () => {
+        if (!projectId || !(toggleProject instanceof HTMLButtonElement)) return;
+        const nextActive = page.dataset.projectActive !== "true";
+        toggleProject.disabled = true;
+        try {
+            const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                credentials: "include",
+                cache: "no-store",
+                body: JSON.stringify({ isActive: nextActive }),
+            });
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload.message || "Unable to update project status.");
+
+            page.dataset.projectActive = String(nextActive);
+            const status = page.querySelector(".project-detail-status");
+            if (status instanceof HTMLElement) {
+                status.textContent = nextActive ? "Active" : "Disabled";
+                status.classList.toggle("is-inactive", !nextActive);
+            }
+            toggleProject.textContent = nextActive ? "Disable" : "Enable";
+            showFeedback(
+                "success",
+                "Project status updated",
+                payload.message || `Project has been ${nextActive ? "enabled" : "disabled"}.`,
+                "reload",
+            );
+        } catch (requestError) {
+            const message =
+                requestError instanceof Error
+                    ? requestError.message
+                    : "Unable to update project status.";
+            addNotification("error", "Failed to update project status.", "Please try again.");
+            showFeedback("error", "Error", message);
+        } finally {
+            toggleProject.disabled = false;
+        }
+    });
     document.querySelectorAll("[data-project-close]").forEach((button) => {
         button.addEventListener("click", () => editDialog.close());
     });

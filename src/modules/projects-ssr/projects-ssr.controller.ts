@@ -38,11 +38,23 @@ export const projectsPageController = {
     async createPage(req: Request, res: Response) {
         const accountId = req.user?.userId;
         if (!accountId) return res.redirect("/login");
+        const { companyId } = getAuthUser(req);
         const [profileData, pageData] = await Promise.all([
             authPageService.getProfilePageData(accountId),
-            projectsPageService.getCreatePageData(),
+            projectsPageService.getCreatePageData(companyId),
         ]);
-        const payload = { ...profileData, ...pageData, hideBrand: true };
+        const currentEmployee = profileData.profile.employee;
+        const employees = pageData.employees.some(({ id }) => id === currentEmployee.id)
+            ? pageData.employees
+            : [
+                  {
+                      id: currentEmployee.id,
+                      fullName: currentEmployee.fullName,
+                      position: currentEmployee.position,
+                  },
+                  ...pageData.employees,
+              ];
+        const payload = { ...profileData, ...pageData, employees, hideBrand: true };
         res.setHeader("Cache-Control", "no-store");
         res.render(PROJECT_CREATE_PAGE.path, { ...payload, ...PROJECT_CREATE_PAGE.data });
     },
