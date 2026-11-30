@@ -10,15 +10,30 @@ const project = {
     id: "550e8400-e29b-41d4-a716-446655440000",
     title: "CRM",
     description: "Internal CRM project",
+    isActive: true,
+    ownerId: null,
+    budget: null,
+    deadline: null,
+    memberships: [],
     companyId,
 };
-const input = { title: project.title, description: project.description };
+const ownerId = "550e8400-e29b-41d4-a716-446655440001";
+const teamId = "550e8400-e29b-41d4-a716-446655440002";
+const input = {
+    title: project.title,
+    description: project.description,
+    ownerId,
+    budget: "100",
+    links: [],
+    teamIds: [teamId],
+};
 
 describe("ProjectsService", () => {
     const repository = {
         create: vi.fn<ProjectsRepository["create"]>(),
         getAll: vi.fn<ProjectsRepository["getAll"]>(),
         getById: vi.fn<ProjectsRepository["getById"]>(),
+        getAssignableEmployeeIds: vi.fn<ProjectsRepository["getAssignableEmployeeIds"]>(),
         update: vi.fn<ProjectsRepository["update"]>(),
         delete: vi.fn<ProjectsRepository["delete"]>(),
         transaction: vi.fn<ProjectsRepository["transaction"]>(),
@@ -28,6 +43,7 @@ describe("ProjectsService", () => {
     beforeEach(() => {
         vi.resetAllMocks();
         repository.getById.mockResolvedValue(project);
+        repository.getAssignableEmployeeIds.mockResolvedValue([]);
         repository.transaction.mockImplementation(async (cb) =>
             cb(repository as unknown as Parameters<typeof cb>[0]),
         );
@@ -36,6 +52,7 @@ describe("ProjectsService", () => {
     it("delegates create and list operations to the repository with the company", async () => {
         repository.create.mockResolvedValue(project);
         repository.getAll.mockResolvedValue([project]);
+        repository.getAssignableEmployeeIds.mockResolvedValue([{ id: ownerId }, { id: teamId }]);
 
         await expect(service.create(input, companyId)).resolves.toEqual(project);
         await expect(service.getAll(companyId)).resolves.toEqual([project]);
@@ -59,6 +76,19 @@ describe("ProjectsService", () => {
         });
 
         expect(repository.getById).toHaveBeenCalledWith(project.id, companyId);
+        expect(repository.update).toHaveBeenCalledWith(project.id, companyId, data);
+    });
+
+    it("toggles project status without employee lookups", async () => {
+        const data = { isActive: false };
+        repository.update.mockResolvedValue({ ...project, isActive: false });
+
+        await expect(service.update(project.id, companyId, data)).resolves.toEqual({
+            ...project,
+            isActive: false,
+        });
+
+        expect(repository.getAssignableEmployeeIds).not.toHaveBeenCalled();
         expect(repository.update).toHaveBeenCalledWith(project.id, companyId, data);
     });
 

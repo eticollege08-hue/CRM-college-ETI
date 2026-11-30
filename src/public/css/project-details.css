@@ -39,7 +39,10 @@
     gap: 8px;
 }
 .project-action-button {
+    display: inline-flex;
     min-height: 42px;
+    align-items: center;
+    justify-content: center;
     padding: 0 16px;
     border: 1px solid var(--color-border);
     border-radius: 24px;
@@ -47,6 +50,7 @@
     color: var(--color-primary-700);
     font: inherit;
     cursor: pointer;
+    text-decoration: none;
 }
 .project-action-button:hover {
     background: var(--color-surface-soft);
@@ -54,6 +58,24 @@
 .project-action-button.project-delete-trigger {
     border-color: #ff5c61;
     color: #ef3f49;
+}
+.project-action-button.project-delete-trigger svg {
+    width: 16px;
+    height: 16px;
+    margin-right: 7px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+}
+.project-estimate-link {
+    border-color: var(--color-primary-700);
+    background: var(--color-primary-700);
+    color: #fff;
+}
+.project-estimate-link:hover {
+    background: #0a3f6a;
 }
 
 .project-detail-hero {
@@ -573,6 +595,295 @@
 .project-notification-copy span {
     color: #858585;
     font-size: 0.72rem;
+}
+
+/* Compact project overview layout based on the supplied reference. */
+.project-details-workspace {
+    gap: 18px;
+    padding: 12px 24px 28px 14px;
+}
+.project-back-link {
+    gap: 12px;
+}
+.project-back-icon {
+    width: 44px;
+    height: 44px;
+    font-size: 1.25rem;
+}
+.project-action-button {
+    min-height: 44px;
+    padding: 0 14px;
+}
+.project-detail-hero {
+    gap: 12px;
+    margin-top: 0;
+}
+.project-detail-mark {
+    width: 70px;
+    height: 70px;
+    flex-basis: 70px;
+    border-radius: 16px;
+}
+.project-detail-mark svg {
+    width: 42px;
+    height: 42px;
+}
+.app-shell > .project-details-workspace .project-detail-title h1 {
+    font-size: 1.5rem !important;
+    line-height: 1.25 !important;
+}
+.app-shell > .project-details-workspace .project-detail-title p {
+    max-width: 720px;
+    margin-top: 5px;
+    font-size: 0.88rem !important;
+    line-height: 1.45 !important;
+}
+.project-detail-status {
+    padding: 4px 11px;
+}
+.project-detail-status.is-inactive {
+    background: #eef2f6;
+    color: #748194;
+}
+.project-facts {
+    max-width: 700px;
+    gap: 14px;
+}
+.project-fact-card {
+    min-height: 100px;
+    padding: 10px;
+    border-radius: 11px;
+}
+.app-shell > .project-details-workspace .project-fact-card h2,
+.app-shell > .project-details-workspace .project-detail-panel h2,
+.app-shell > .project-details-workspace .project-detail-links-section h2 {
+    font-size: 0.95rem !important;
+    line-height: 1.4 !important;
+}
+.project-fact-card p {
+    gap: 10px;
+    margin: 14px 0 0;
+}
+.project-person-placeholder {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+    font-size: 1rem;
+}
+.project-fact-card .project-unset strong {
+    font-size: 0.9rem;
+}
+.project-fact-card .project-unset small {
+    font-size: 0.72rem;
+}
+.project-detail-panels {
+    max-width: 700px;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 14px;
+}
+.project-detail-panel {
+    min-height: 140px;
+    padding: 10px;
+    border-radius: 11px;
+}
+.app-shell > .project-details-workspace .project-description-panel p {
+    margin-top: 13px;
+    font-size: 1rem !important;
+    line-height: 1.55 !important;
+}
+.project-panel-heading > span {
+    font-size: 0.75rem;
+}
+.project-detail-members {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+}
+.project-team-avatar {
+    display: grid;
+    width: 52px;
+    height: 52px;
+    flex: 0 0 52px;
+    place-items: center;
+    border-radius: 50%;
+    background: #e8eef5;
+    color: #7d91a7;
+    font-size: 1.1rem;
+}
+.project-team-empty {
+    margin-top: 20px;
+}
+.project-team-empty p,
+.project-panel-empty {
+    font-size: 0.85rem;
+}
+.project-detail-links-section {
+    max-width: 700px;
+}
+.project-detail-links-section h2 {
+    margin: 0;
+    color: var(--color-primary-700);
+}
+.project-detail-links-section .project-panel-empty {
+    margin-top: 6px;
+}
+.project-additional-info {
+    gap: 14px;
+    margin-top: auto;
+    padding: 18px 22px;
+    font-size: 1rem;
+}
+.project-additional-info > span:first-child {
+    width: 19px;
+    height: 19px;
+    border-width: 2px;
+    font-size: 0.75rem;
+}
+.project-detail-status.is-inactive {
+    background: #eef2f6;
+    color: #748194;
+}
+
+.project-delete-dialog {
+    width: min(440px, calc(100% - 32px));
+    border-radius: 12px;
+}
+.project-delete-dialog form {
+    gap: 14px;
+    padding: 22px;
+}
+.project-delete-dialog h2 {
+    font-size: 1.15rem !important;
+    line-height: 1.35 !important;
+}
+.project-delete-dialog .project-dialog-heading {
+    align-items: center;
+}
+.project-delete-dialog .project-dialog-close {
+    width: 32px;
+    height: 32px;
+    font-size: 1.3rem;
+}
+.project-delete-warning {
+    gap: 10px;
+    margin: 0;
+    padding: 12px;
+    border-radius: 8px;
+}
+.project-delete-warning > span {
+    font-size: 1.1rem;
+}
+.project-delete-warning p {
+    font-size: 0.9rem !important;
+    line-height: 1.45 !important;
+}
+.project-delete-label {
+    margin: 0;
+    font-size: 0.9rem !important;
+    line-height: 1.4 !important;
+}
+.project-delete-input {
+    height: 42px;
+    padding: 0 12px;
+    font-size: 0.9rem !important;
+}
+.project-delete-dialog .project-dialog-actions {
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 0;
+}
+.project-delete-dialog .secondary-button,
+.project-delete-confirm {
+    min-height: 40px;
+    padding: 0 18px;
+    font-size: 0.9rem !important;
+    line-height: 1.35 !important;
+}
+.project-feedback-dialog {
+    width: min(420px, calc(100% - 32px));
+    border-radius: 12px;
+}
+.project-feedback-content {
+    display: grid;
+    gap: 14px;
+    padding: 22px;
+}
+.project-feedback-heading {
+    gap: 10px;
+}
+.project-feedback-heading h2 {
+    font-size: 1.1rem !important;
+    line-height: 1.35 !important;
+}
+.project-feedback-icon {
+    width: 24px;
+    height: 24px;
+    flex-basis: 24px;
+    font-size: 0.9rem;
+}
+.project-feedback-close {
+    width: 30px;
+    height: 30px;
+    font-size: 1.2rem;
+}
+.project-feedback-content > p {
+    min-height: 1.4em;
+    margin: 0;
+    font-size: 0.9rem !important;
+    line-height: 1.45 !important;
+}
+.project-feedback-button {
+    width: 100%;
+    min-height: 40px;
+    font-size: 0.9rem !important;
+    line-height: 1.35 !important;
+}
+.project-feedback-content[data-feedback-kind="error"] .project-feedback-button {
+    width: 100%;
+    justify-self: center;
+    padding: 0 16px;
+    border: 1px solid var(--color-border);
+    background: #fff;
+    color: var(--color-primary-700);
+}
+.project-notifications {
+    top: 20px;
+    right: 20px;
+    width: min(320px, calc(100% - 40px));
+    gap: 8px;
+    padding: 16px 18px;
+    border: 1px solid #e3ebf3;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 3px 12px #14365312;
+}
+.project-notifications h2 {
+    margin: 0;
+    color: var(--color-primary-700);
+    font-size: 1rem !important;
+    line-height: 1.35 !important;
+}
+.project-notification {
+    gap: 10px;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 8px 12px;
+    border-radius: 24px;
+}
+.project-notification-icon {
+    width: 22px;
+    height: 22px;
+    flex-basis: 22px;
+    font-size: 0.85rem;
+}
+.project-notification-copy strong {
+    font-size: 0.85rem !important;
+    line-height: 1.35 !important;
+}
+.project-notification-copy span {
+    font-size: 0.78rem !important;
+    line-height: 1.4 !important;
 }
 
 @media (max-width: 760px) {

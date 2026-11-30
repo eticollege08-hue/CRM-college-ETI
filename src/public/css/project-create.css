@@ -424,6 +424,285 @@
     color: white;
 }
 
+.project-create-workspace {
+    padding: 18px;
+}
+.project-create-card {
+    width: min(100%, 606px);
+    gap: 10px;
+    padding: 12px 14px 16px;
+}
+.project-create-back {
+    gap: 10px;
+}
+.project-create-back > span {
+    width: 40px;
+    height: 40px;
+}
+.app-shell > .project-create-workspace .project-create-heading h1 {
+    font-size: 1.45rem !important;
+    line-height: 1.3 !important;
+}
+.project-create-heading {
+    margin-bottom: 12px;
+}
+.project-create-fields {
+    row-gap: 9px;
+}
+.project-create-field > span:first-child,
+.project-create-section h2 {
+    font-size: 0.8rem !important;
+    line-height: 1.3 !important;
+}
+.app-shell > .project-create-workspace .project-create-field input,
+.app-shell > .project-create-workspace .project-create-field select {
+    height: 38px;
+}
+.app-shell > .project-create-workspace .project-date-input svg {
+    display: none;
+}
+.app-shell > .project-create-workspace .project-date-input input {
+    padding-left: 13px;
+}
+.app-shell > .project-create-workspace .project-create-field textarea {
+    min-height: 96px;
+}
+.project-create-section {
+    gap: 5px;
+}
+.project-link-input {
+    height: 36px;
+}
+.project-create-outline-button {
+    min-height: 32px;
+}
+.project-team-selection {
+    min-height: 72px;
+}
+.project-create-actions {
+    gap: 42px;
+    margin: 1px 50px 0;
+}
+.project-create-cancel,
+.project-create-actions .primary-button {
+    min-height: 46px;
+}
+.project-team-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.project-team-chip-remove {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-primary-700);
+    cursor: pointer;
+}
+.project-dialog-close {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-size: 1.1rem;
+    cursor: pointer;
+}
+.project-team-options [hidden] {
+    display: none;
+}
+
+/* Spacious employee picker layout with a live selection summary. */
+.project-team-dialog {
+    width: min(860px, calc(100% - 32px));
+    height: min(575px, calc(100dvh - 32px));
+    max-height: calc(100dvh - 32px);
+    box-sizing: border-box;
+    padding: 28px;
+    border-radius: 12px;
+}
+.project-team-dialog[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 22px;
+}
+.project-team-dialog-heading h2 {
+    font-size: 1.2rem;
+}
+.project-team-dialog-heading p {
+    font-size: 0.88rem;
+}
+.project-team-dialog-body {
+    display: grid;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1.35fr) minmax(230px, 0.9fr);
+    gap: 28px;
+}
+.project-team-employee-pane {
+    display: grid;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
+}
+.project-team-search {
+    gap: 8px;
+    margin: 0 0 12px;
+    font-size: 0.84rem;
+}
+.project-team-search input {
+    height: 42px;
+    font-size: 0.9rem;
+}
+.project-team-options {
+    max-height: none;
+    align-content: start;
+    gap: 6px;
+    padding-right: 4px;
+}
+.project-team-option {
+    min-height: 58px;
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 28px;
+}
+.project-team-option input {
+    width: 18px;
+    height: 18px;
+}
+.project-team-option-avatar {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    place-items: center;
+    border-radius: 50%;
+    background: #e4ebf3;
+    color: #718198;
+    font-size: 0.95rem;
+}
+.project-team-option strong {
+    font-size: 0.9rem;
+}
+.project-team-option small {
+    margin-top: 2px;
+    font-size: 0.78rem;
+}
+.project-team-selected-pane {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 2px;
+}
+.project-team-selected-pane h3 {
+    margin: 0;
+    color: var(--color-primary-700);
+    font-size: 0.95rem;
+    font-weight: 500;
+}
+.project-team-selected-list {
+    display: grid;
+    max-height: 100%;
+    align-content: start;
+    gap: 8px;
+    overflow: auto;
+}
+.project-team-selected-list > p {
+    margin: 0;
+    color: var(--color-muted);
+    font-size: 0.85rem;
+}
+.project-team-selected-item {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 10px;
+    border-radius: 24px;
+    background: #edf4fa;
+    color: var(--color-primary-700);
+    font-size: 0.82rem;
+}
+.project-team-selected-item > span:nth-child(2) {
+    overflow: hidden;
+    flex: 1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.project-team-selected-item .project-team-option-avatar {
+    width: 28px;
+    height: 28px;
+    flex-basis: 28px;
+    font-size: 0.75rem;
+}
+.project-team-selected-item button {
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: #718198;
+    font-size: 1.1rem;
+    cursor: pointer;
+}
+.project-team-selected-summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: auto;
+    padding: 13px;
+    border-radius: 8px;
+    background: #eaf3fb;
+    color: var(--color-primary-700);
+    font-size: 0.82rem;
+}
+.project-team-selected-summary > span:first-child {
+    display: grid;
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    place-items: center;
+    border: 1.5px solid #347cff;
+    border-radius: 50%;
+    color: #347cff;
+    font-size: 0.7rem;
+}
+.project-team-dialog .project-dialog-actions {
+    justify-content: flex-end;
+    margin: 0 -28px -28px;
+    padding: 18px 28px;
+    border-top: 1px solid #e5edf5;
+}
+.project-team-dialog .project-dialog-actions button {
+    min-height: 40px;
+    padding: 0 20px;
+    font-size: 0.88rem;
+}
+
+@media (max-width: 650px) {
+    .project-team-dialog {
+        height: min(680px, calc(100dvh - 24px));
+        max-height: calc(100dvh - 24px);
+        padding: 20px;
+    }
+    .project-team-dialog[open] {
+        gap: 16px;
+    }
+    .project-team-dialog-body {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) auto;
+        gap: 14px;
+    }
+    .project-team-selected-pane {
+        max-height: 150px;
+    }
+    .project-team-selected-summary {
+        margin-top: 0;
+    }
+    .project-team-dialog .project-dialog-actions {
+        margin: 0 -20px -20px;
+        padding: 14px 20px;
+    }
+}
+
 @media (max-width: 600px) {
     .project-create-workspace {
         padding: 10px;

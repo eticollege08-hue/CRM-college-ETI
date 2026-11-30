@@ -145,6 +145,14 @@
     font-size: 0.8rem;
     text-align: center;
 }
+.project-status:not(.is-inactive) {
+    background: #d3f8e8;
+    color: #00835e;
+}
+.project-status.is-inactive {
+    background: #eef2f6;
+    color: #748194;
+}
 .project-team {
     display: flex;
     min-height: 31px;
@@ -369,6 +377,148 @@
     opacity: 1;
     transform: translateY(0);
 }
+/* Keep the list density close to the supplied project overview reference. */
+.projects-workspace {
+    padding-top: 22px;
+}
+.projects-heading {
+    margin-bottom: 16px;
+}
+.app-shell > .projects-workspace .projects-heading h1 {
+    font-size: 1.25rem !important;
+    line-height: 1.3 !important;
+}
+.app-shell > .projects-workspace .project-copy h2 {
+    font-size: 0.95rem !important;
+    line-height: 1.25 !important;
+}
+.projects-create-button {
+    min-height: 36px;
+    padding: 0 14px;
+}
+.projects-tabs {
+    min-height: 32px;
+    margin-bottom: 12px;
+}
+.projects-tabs button {
+    padding: 0 8px 8px;
+}
+.projects-list {
+    gap: 8px;
+}
+.project-row {
+    grid-template-columns: 42px minmax(150px, 1fr) 80px 145px 120px 26px;
+    gap: 10px;
+    min-height: 44px;
+    padding: 4px 8px;
+}
+.project-mark {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+}
+.project-row[hidden] {
+    display: none;
+}
+.project-mark svg {
+    width: 22px;
+    height: 22px;
+}
+.projects-footer {
+    min-height: 48px;
+    margin-top: 12px;
+}
+.projects-pagination {
+    gap: 6px;
+}
+.projects-pagination button {
+    width: 28px;
+    height: 28px;
+    font-size: 0.9rem;
+}
+
+/* Match the full project list proportions in the supplied reference. */
+.projects-workspace {
+    padding: 28px 22px 40px 12px;
+}
+.projects-heading {
+    position: relative;
+    display: block;
+    margin-bottom: 22px;
+}
+.app-shell > .projects-workspace .projects-heading h1 {
+    font-size: 1.4rem !important;
+    line-height: 1.3 !important;
+}
+.projects-heading p {
+    margin-top: 1px;
+    font-size: 0.82rem;
+}
+.projects-create-button {
+    position: absolute;
+    top: 48px;
+    right: 0;
+    min-height: 44px;
+    padding: 0 16px;
+}
+.projects-tabs {
+    min-height: 40px;
+    margin-bottom: 24px;
+}
+.projects-tabs button {
+    padding: 0 11px 11px;
+    font-size: 0.9rem;
+}
+.projects-list {
+    gap: 13px;
+}
+.project-row {
+    grid-template-columns: 56px minmax(180px, 1fr) 105px 175px 145px 30px;
+    gap: 12px;
+    min-height: 63px;
+    padding: 6px 12px;
+    border-radius: 10px;
+}
+.project-mark {
+    width: 50px;
+    height: 50px;
+    border-radius: 15px;
+}
+.project-copy h2 {
+    font-size: 0.95rem;
+}
+.project-copy p {
+    margin-top: 3px;
+    font-size: 0.82rem;
+}
+.project-status {
+    min-width: 58px;
+    padding: 6px 12px;
+}
+.project-team {
+    justify-content: flex-start;
+    padding-left: 1px;
+}
+.project-team i:nth-of-type(n + 4) {
+    display: none;
+}
+.project-deadline {
+    font-size: 0.78rem;
+}
+.projects-footer {
+    min-height: 70px;
+    margin-top: 20px;
+    font-size: 0.8rem;
+}
+.projects-pagination {
+    gap: 8px;
+}
+.projects-pagination button {
+    width: 44px;
+    height: 44px;
+    font-size: 1rem;
+}
+
 @media (max-width: 900px) {
     .project-row {
         grid-template-columns: 50px minmax(0, 1fr) 72px 30px;
@@ -384,11 +534,14 @@
         padding: 22px 14px;
     }
     .projects-heading {
+        display: flex;
         align-items: flex-start;
         gap: 12px;
     }
     .projects-create-button {
+        position: static;
         min-height: 40px;
+        margin-top: 12px;
         padding: 0 12px;
         white-space: nowrap;
     }
