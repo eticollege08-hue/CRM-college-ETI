@@ -40,10 +40,19 @@ export class EventService {
         private readonly now: () => Date = () => new Date(),
     ) {}
 
-    async getRange(query: EventListInput, companyId: string) {
+    // The actor is only needed for scope "mine"; the SSR page lists the whole company.
+    async getRange(query: EventListInput, companyId: string, actor?: EventActor) {
+        const person =
+            query.scope === "mine" && actor
+                ? {
+                      accountId: actor.accountId,
+                      employeeId:
+                          (await this.accounts.getById(actor.accountId))?.employeeId ?? null,
+                  }
+                : undefined;
         if (query.date) {
             const { from, to } = dayBounds(query.date, query.timeZone);
-            return await this.repository.getRange(from, to, companyId);
+            return await this.repository.getRange(from, to, companyId, person);
         }
         // HTTP and SSR validate the query before reaching this service.
         if (!query.from || !query.to)
@@ -51,7 +60,12 @@ export class EventService {
                 HttpStatus.UNPROCESSABLE_ENTITY,
                 "Provide date or both from and to.",
             );
-        return await this.repository.getRange(new Date(query.from), new Date(query.to), companyId);
+        return await this.repository.getRange(
+            new Date(query.from),
+            new Date(query.to),
+            companyId,
+            person,
+        );
     }
 
     async getParticipantEventsToday(employeeId: string, now = new Date()) {

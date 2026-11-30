@@ -4,8 +4,15 @@ import { eventService } from "#modules/events/event.service.js";
 import { PAGE_DATA } from "./auth-ssr.constants.js";
 
 export const authPageService = {
-    async getLoginPageData() {
-        return { ...PAGE_DATA.LOGIN };
+    async getLoginPageData({ next, reason }: { next?: string; reason?: "expired" } = {}) {
+        // A guest bounced from a protected page gets told why, then is sent back after sign-in.
+        const notice =
+            reason === "expired"
+                ? "Your session has expired. Please sign in again."
+                : next
+                  ? "Please sign in to continue."
+                  : undefined;
+        return { ...PAGE_DATA.LOGIN, next, notice };
     },
     async getHomePageData(accountId?: string) {
         const pageData = { ...PAGE_DATA.HOME, todayEvents: [] };

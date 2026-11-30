@@ -145,6 +145,15 @@ if (root) {
             ...options,
         });
         const result = await response.json().catch(() => ({}));
+        // The session ended while the page was open: sign in again and come back here.
+        if (response.status === 401) {
+            const params = new URLSearchParams({
+                next: `${window.location.pathname}${window.location.search}`,
+                reason: "expired",
+            });
+            window.location.assign(`/login?${params}`);
+            return new Promise(() => {});
+        }
         if (!response.ok) {
             const error = new Error(result.message || "Could not complete the request.");
             error.status = response.status;
@@ -289,10 +298,9 @@ if (root) {
                 openCreate(date);
             });
             if (loading) {
-                if (!outside) {
-                    add(cell, "span", "calendar-skeleton");
-                    add(cell, "span", "calendar-skeleton short");
-                }
+                // Neighbouring months' days also show events, so they get a placeholder too.
+                add(cell, "span", "calendar-skeleton");
+                add(cell, "span", "calendar-skeleton short");
                 continue;
             }
             const dayEvents = visibleEvents
@@ -381,7 +389,8 @@ if (root) {
             const days = visibleDates();
             const from = inputToIso(`${cellKey(days[0])}T00:00`, timeZone);
             const to = inputToIso(`${cellKey(dayAt(days[days.length - 1], 1))}T00:00`, timeZone);
-            const query = new URLSearchParams({ from, to, timeZone });
+            // The calendar is personal: only events the viewer authored or takes part in.
+            const query = new URLSearchParams({ from, to, timeZone, scope: "mine" });
             const [result] = await Promise.all([
                 request(`/api/events?${query}`),
                 wait(MIN_LOADING_MS),

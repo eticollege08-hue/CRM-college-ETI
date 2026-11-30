@@ -950,6 +950,17 @@ paths:
                       example: Europe/Kyiv
                       description: IANA time zone identifier or UTC; fixed-offset zone identifiers are rejected.
                       default: UTC
+                - in: query
+                  name: scope
+                  schema:
+                      type: string
+                      enum:
+                          - all
+                          - mine
+                      default: all
+                      description:
+                          all returns every event of the company; mine returns only events the caller
+                          authored or takes part in.
             responses:
                 "200":
                     description: Events returned.
@@ -1634,7 +1645,6 @@ paths:
                       schema: { type: integer, minimum: 1, maximum: 100, default: 25 },
                   }
                 - { in: query, name: position, schema: { type: string } }
-                - { in: query, name: level, schema: { type: string } }
                 - { in: query, name: teamId, schema: { type: string, format: uuid } }
                 - { in: query, name: projectId, schema: { type: string, format: uuid } }
             responses:
@@ -1852,10 +1862,10 @@ paths:
             security:
                 - cookieAuth: []
             operationId: updateEmployeeProfile
-            summary: Update an employee name, position, or level
+            summary: Update an employee name or position
             description: Available to OWNER, HR, and MANAGER accounts. A MANAGER may update only
                 their direct subordinates. Mutation Origin must match AUTH_ALLOWED_ORIGINS. Empty
-                position or level values clear those fields.
+                position values clear that field.
             requestBody:
                 required: true
                 content:
@@ -1865,7 +1875,6 @@ paths:
                         example:
                             fullName: Alex Johnson
                             position: HR Manager
-                            level: "3"
             responses:
                 "200":
                     description: Employee profile updated.
@@ -2896,7 +2905,6 @@ components:
                 - id
                 - fullName
                 - imageId
-                - level
                 - position
             properties:
                 id:
@@ -2933,9 +2941,6 @@ components:
                 imageId:
                     type: string
                     nullable: true
-                level:
-                    type: string
-                    nullable: true
                 position:
                     type: string
                     nullable: true
@@ -2953,7 +2958,6 @@ components:
                     { type: string, enum: [WORKER, MANAGER, HR, RECRUITER, OWNER], default: WORKER }
                 fullName: { type: string }
                 phoneNumber: { type: string }
-                level: { type: string }
                 position: { type: string }
                 salary: { type: number, minimum: 0 }
                 experience: { type: number, minimum: 0, maximum: 100 }
@@ -2975,10 +2979,6 @@ components:
                     type: string
                     maxLength: 100
                     description: Send an empty string to clear the position.
-                level:
-                    type: string
-                    maxLength: 100
-                    description: Send an empty string to clear the level.
         AuthSuccess:
             type: object
             additionalProperties: false

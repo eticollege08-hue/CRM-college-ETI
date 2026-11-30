@@ -73,6 +73,13 @@ describe("calendar queries", () => {
     it("accepts a local day and defaults to UTC", () => {
         expect(eventListSchema.parse({ date: "2026-10-26" }).timeZone).toBe("UTC");
     });
+    it("defaults the list scope to all and accepts only all or mine", () => {
+        expect(eventListSchema.parse({ date: "2026-10-26" }).scope).toBe("all");
+        expect(eventListSchema.parse({ date: "2026-10-26", scope: "mine" }).scope).toBe("mine");
+        expect(eventListSchema.safeParse({ date: "2026-10-26", scope: "team" }).success).toBe(
+            false,
+        );
+    });
     it("accepts an explicit half-open UTC range", () => {
         expect(
             eventListSchema.safeParse({ from: "2026-10-01T00:00:00Z", to: "2026-11-01T00:00:00Z" })

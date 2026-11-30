@@ -479,11 +479,29 @@ describe("EventService", () => {
         expect(calendar.updateEvent).not.toHaveBeenCalled();
     });
     it("translates a local day into the correct UTC query interval", async () => {
-        await service.getRange({ date: "2026-10-26", timeZone: "Europe/Kyiv" }, companyId);
+        await service.getRange(
+            { date: "2026-10-26", timeZone: "Europe/Kyiv", scope: "all" },
+            companyId,
+            actor,
+        );
         expect(repository.getRange).toHaveBeenCalledWith(
             new Date("2026-10-25T22:00:00Z"),
             new Date("2026-10-26T22:00:00Z"),
             companyId,
+            undefined,
+        );
+    });
+    it("limits scope mine to the caller's account and employee", async () => {
+        await service.getRange(
+            { date: "2026-10-26", timeZone: "UTC", scope: "mine" },
+            companyId,
+            actor,
+        );
+        expect(repository.getRange).toHaveBeenCalledWith(
+            expect.any(Date),
+            expect.any(Date),
+            companyId,
+            { accountId: actorId, employeeId: anotherId },
         );
     });
 });
