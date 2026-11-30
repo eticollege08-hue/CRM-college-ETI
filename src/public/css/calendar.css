@@ -11,7 +11,7 @@
     --cal-header-bg: #f8fafc;
     --cal-weekend-bg: #fafbfc;
     --cal-past-bg: #f3f5f8;
-    --cal-day-height: 107px;
+    --cal-day-height: 112.35px;
 
     min-height: calc(100vh - 44px);
     padding: 27px 16px 24px;
@@ -29,7 +29,7 @@
 
 /* Page head */
 .calendar-head {
-    margin-bottom: 11px;
+    margin-bottom: 3px;
 }
 
 .calendar-head h1 {
@@ -288,8 +288,11 @@
 .calendar-day.is-today .calendar-day-number {
     display: grid;
     place-items: center;
-    width: 25px;
-    height: 25px;
+    box-sizing: border-box;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    white-space: nowrap;
     margin: -6px 0 -1px -5px;
     border-radius: 50%;
     background: var(--cal-primary);
@@ -1244,6 +1247,41 @@
     white-space: nowrap;
 }
 
+.member-chip-remove {
+    margin-left: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+/* Removal is final: the chip flashes red and fades out before the member leaves the list. */
+.member-chip.is-removing {
+    pointer-events: none;
+    border-color: #fca5a5;
+    background: #fef2f2;
+    color: #b91c1c;
+    animation: cal-chip-out 260ms ease-in forwards;
+}
+
+@keyframes cal-chip-out {
+    0% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    40% {
+        opacity: 0.9;
+        transform: scale(1.02);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(0.8) translateY(-6px);
+    }
+}
+
 .member-chip-add {
     color: #3b82f6;
     cursor: pointer;
@@ -1884,4 +1922,28 @@
         width: auto;
         flex: 1;
     }
+}
+
+/* First day of a month: month name above the day number, stacked inside the marker. */
+.calendar-day-number:has(.calendar-day-month) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+
+.app-shell > .calendar-workspace .calendar-day-number .calendar-day-month {
+    font-size: 12px !important;
+    line-height: 12px !important;
+    font-weight: 600;
+    text-transform: none;
+}
+
+.app-shell
+    > .calendar-workspace
+    .calendar-day.is-today
+    .calendar-day-number.calendar-day-number:has(.calendar-day-month) {
+    font-size: 12px !important;
+    line-height: 12px !important;
 }

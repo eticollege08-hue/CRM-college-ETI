@@ -15,6 +15,9 @@ const projects = [
         title: "CRM",
         description: "Internal CRM project",
         companyId,
+        isActive: true,
+        deadline: new Date("2026-12-31T00:00:00.000Z"),
+        employeeProjects: [{ employee: { id: "employee-1", fullName: "Alex Johnson" } }],
     },
 ];
 
@@ -29,7 +32,10 @@ describe("projectsPageService", () => {
         const result = await projectsPageService.getPageData(companyId);
 
         expect(getAll).toHaveBeenCalledExactlyOnceWith(companyId);
-        expect(result).toEqual({ projects });
+        expect(result).toEqual({
+            projects: [{ ...projects[0], deadlineLabel: "Dec 31, 2026" }],
+            projectCounts: { all: 1, active: 1, disabled: 0 },
+        });
     });
 
     it("forwards errors from the projects service", async () => {

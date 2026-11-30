@@ -11,6 +11,7 @@ export class ProjectsService {
     constructor(private readonly repository: ProjectsRepository = projectsRepository) {}
 
     async create(data: ProjectCreateInput, companyId: string) {
+        await this.assertAssignableEmployees(companyId, [data.ownerId, ...data.teamIds]);
         return await this.repository.create(data, companyId);
     }
 
@@ -27,9 +28,37 @@ export class ProjectsService {
         return project;
     }
 
+    async getTeamMembers(projectId: string, companyId: string) {
+        return await this.repository.getTeamMembers(projectId, companyId);
+    }
+
+    async getProjectLinks(projectId: string, companyId: string) {
+        return await this.repository.getProjectLinks(projectId, companyId);
+    }
+
+    async getProjectOwner(projectId: string, companyId: string) {
+        return await this.repository.getProjectOwner(projectId, companyId);
+    }
+
+    async getAssignableEmployees(companyId: string) {
+        return await this.repository.getAssignableEmployees(companyId);
+    }
+
     async update(id: string, companyId: string, data: ProjectUpdateInput) {
         await this.getById(id, companyId);
+        const employeeIds = [...(data.ownerId ? [data.ownerId] : []), ...(data.teamIds ?? [])];
+        if (employeeIds.length > 0) await this.assertAssignableEmployees(companyId, employeeIds);
         return await this.repository.update(id, companyId, data);
+    }
+
+    private async assertAssignableEmployees(companyId: string, employeeIds: string[]) {
+        const uniqueIds = [...new Set(employeeIds)];
+        if (
+            (await this.repository.getAssignableEmployeeIds(companyId, uniqueIds)).length !==
+            uniqueIds.length
+        ) {
+            throw new ApiError(HttpStatus.NOT_FOUND, PROJECT_MESSAGES.NOT_FOUND);
+        }
     }
 
     async delete(id: string, companyId: string, confirmName: string) {

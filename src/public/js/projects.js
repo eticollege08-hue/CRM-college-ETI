@@ -13,6 +13,7 @@
     let editingId = null;
     let toastTimer;
     let currentPage = 1;
+    let currentFilter = "all";
     const pageSize = 5;
     const title = form.elements.namedItem("title");
     const description = form.elements.namedItem("description");
@@ -80,15 +81,23 @@
     });
 
     const renderPage = () => {
-        const pageCount = Math.ceil(rows.length / pageSize);
+        const filteredRows = rows.filter((row) => {
+            if (currentFilter === "all") return true;
+            return row.dataset.active === String(currentFilter === "active");
+        });
+        const pageCount = Math.ceil(filteredRows.length / pageSize);
         currentPage = Math.min(Math.max(currentPage, 1), Math.max(pageCount, 1));
-        rows.forEach((row, index) => {
-            row.hidden = index < (currentPage - 1) * pageSize || index >= currentPage * pageSize;
+        rows.forEach((row) => {
+            const index = filteredRows.indexOf(row);
+            row.hidden =
+                index < 0 ||
+                index < (currentPage - 1) * pageSize ||
+                index >= currentPage * pageSize;
         });
         if (count) {
-            const first = rows.length ? (currentPage - 1) * pageSize + 1 : 0;
-            const last = Math.min(currentPage * pageSize, rows.length);
-            count.textContent = `Showing ${first}-${last} of ${rows.length}`;
+            const first = filteredRows.length ? (currentPage - 1) * pageSize + 1 : 0;
+            const last = Math.min(currentPage * pageSize, filteredRows.length);
+            count.textContent = `Showing ${first}-${last} of ${filteredRows.length}`;
         }
         if (!(pagination instanceof HTMLElement)) return;
         pagination.replaceChildren();
@@ -119,5 +128,19 @@
         }
         addButton("›", currentPage + 1, "Next page", currentPage >= pageCount);
     };
+    document.querySelectorAll("[data-project-filter]").forEach((button) => {
+        button.addEventListener("click", () => {
+            if (!(button instanceof HTMLButtonElement)) return;
+            currentFilter = button.dataset.projectFilter || "all";
+            currentPage = 1;
+            document.querySelectorAll("[data-project-filter]").forEach((tab) => {
+                const selected = tab === button;
+                tab.classList.toggle("is-active", selected);
+                if (selected) tab.setAttribute("aria-current", "page");
+                else tab.removeAttribute("aria-current");
+            });
+            renderPage();
+        });
+    });
     renderPage();
 })();

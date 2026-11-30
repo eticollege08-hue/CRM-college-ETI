@@ -4,33 +4,101 @@
 {% include "partials/header.njk" %}
 <div class="app-shell project-details-shell">
   {% include "partials/sidebar.njk" %}
-  <main class="workspace project-details-workspace" data-project-id="{{ project.id }}" data-project-title="{{ project.title }}" data-project-description="{{ project.description }}">
+  <main class="workspace project-details-workspace" data-project-id="{{ project.id }}" data-project-title="{{ project.title }}" data-project-description="{{ project.description }}" data-project-active="{{ 'true' if project.isActive else 'false' }}">
     <div class="project-details-toolbar">
       <a class="project-back-link" href="/projects"><span class="project-back-icon" aria-hidden="true">←</span><span>Back to projects</span></a>
       <div class="project-actions">
         <button type="button" class="project-action-button" data-project-edit>Edit project</button>
-        <button type="button" class="project-action-button project-delete-trigger" data-project-delete>Delete</button>
+        <button type="button" class="project-action-button" data-project-toggle>{{ "Disable" if project.isActive else "Enable" }}</button>
+        <button type="button" class="project-action-button project-delete-trigger" data-project-delete><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3"/></svg>Delete</button>
+        <a class="project-action-button project-estimate-link" href="/estimates">Go to estimate <span aria-hidden="true">→</span></a>
       </div>
     </div>
 
     <header class="project-detail-hero">
       <span class="project-detail-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg></span>
-      <div class="project-detail-title"><div><h1>{{ project.title }}</h1><span class="project-detail-status">Status not set</span></div><p>{{ project.description }}</p></div>
+      <div class="project-detail-title"><div><h1>{{ project.title }}</h1><span class="project-detail-status{% if not project.isActive %} is-inactive{% endif %}">{{ "Active" if project.isActive else "Disabled" }}</span></div><p>{{ project.description }}</p></div>
     </header>
+
+    <section class="project-facts" aria-label="Project details">
+      <article class="project-fact-card">
+        <h2>Owner</h2>
+        <p class="project-unset"><span class="project-person-placeholder" aria-hidden="true">{% if projectOwner and projectOwner.fullName %}{{ projectOwner.fullName | first | upper }}{% else %}?{% endif %}</span><span><strong>{% if projectOwner %}{{ projectOwner.fullName or "Employee" }}{% else %}Not assigned{% endif %}</strong><small>{% if projectOwner %}{{ projectOwner.position or "Project owner" }}{% else %}Owner is not set{% endif %}</small></span></p>
+      </article>
+      <article class="project-fact-card">
+        <h2>Deadline</h2>
+        <p class="project-unset"><span aria-hidden="true">▦</span><span><strong>{{ deadlineLabel or "Not set" }}</strong></span></p>
+      </article>
+      <article class="project-fact-card">
+        <h2>Budget</h2>
+        <p class="project-unset"><span class="project-currency" aria-hidden="true">$</span><span><strong>{{ budgetLabel or "Not set" }}</strong></span></p>
+      </article>
+    </section>
 
     <section class="project-detail-panels">
       <article class="project-detail-panel project-description-panel"><h2>Description</h2><p>{{ project.description }}</p></article>
+      <article class="project-detail-panel project-team-panel">
+        <div class="project-panel-heading"><h2>Team</h2><span>{{ teamMembers.length }} members</span></div>
+        {% if teamMembers.length %}
+          <div class="project-detail-members">
+            {% for member in teamMembers %}
+              <span class="project-team-avatar" title="{{ member.fullName or 'Employee' }} · {{ member.position or 'Team member' }}" aria-label="{{ member.fullName or 'Employee' }}">{% if member.fullName %}{{ member.fullName | first | upper }}{% else %}?{% endif %}</span>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="project-team-empty"><p>No team members assigned.</p></div>
+        {% endif %}
+      </article>
     </section>
 
-    <div class="project-additional-info"><span aria-hidden="true">i</span><span>No additional information</span></div>
+    <section class="project-detail-links-section" aria-labelledby="project-links-title">
+      <h2 id="project-links-title">Links</h2>
+      {% if projectLinks.length %}
+        <ul class="project-detail-links">
+          {% for link in projectLinks %}<li><a href="{{ link.url }}" target="_blank" rel="noopener noreferrer">{{ link.url }}</a></li>{% endfor %}
+        </ul>
+      {% else %}
+        <p class="project-panel-empty">No links have been added.</p>
+      {% endif %}
+    </section>
+
   </main>
 </div>
 
-<dialog class="project-dialog" data-project-dialog>
+<dialog class="project-dialog project-edit-dialog" data-project-dialog>
   <form data-project-form>
-    <div class="project-dialog-heading"><div><h2>Edit project</h2><p>Update the project name and description.</p></div><button type="button" class="project-dialog-close" aria-label="Close" data-project-close>×</button></div>
+    <div class="project-dialog-heading"><div><h2>Edit project</h2><p>Update project details, links and team.</p></div><button type="button" class="project-dialog-close" aria-label="Close" data-project-close>×</button></div>
     <label>Project name<input name="title" required maxlength="120" value="{{ project.title }}"></label>
+    <label>Owner<select name="ownerId"><option value="">Not assigned</option>{% for employee in employees %}<option value="{{ employee.id }}"{% if employee.id == ownerId %} selected{% endif %}>{{ employee.fullName or "Employee" }}{% if employee.position %} · {{ employee.position }}{% endif %}</option>{% endfor %}</select></label>
+    <label>Price <span class="project-edit-optional">(optional)</span><input name="budget" type="text" inputmode="decimal" maxlength="13" pattern="^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$" value="{{ budgetValue }}" placeholder="Enter amount"></label>
+    <label>Deadline <span class="project-edit-optional">(optional)</span><input name="deadline" type="date" value="{{ deadlineValue }}"></label>
     <label>Description<textarea name="description" required maxlength="1000" rows="4">{{ project.description }}</textarea></label>
+
+    <section class="project-edit-section" aria-labelledby="project-edit-links-title">
+      <h3 id="project-edit-links-title">Links</h3>
+      <div class="project-edit-link-fields" data-edit-link-fields>
+        {% for url in linkUrls %}
+          <div class="project-edit-link-row"><input type="url" maxlength="2048" value="{{ url }}" aria-label="Project link"><button type="button" class="project-edit-remove" aria-label="Remove link">×</button></div>
+        {% endfor %}
+      </div>
+      <button type="button" class="secondary-button" data-edit-add-link>+ Add link</button>
+    </section>
+
+    <section class="project-edit-section" aria-labelledby="project-edit-team-title">
+      <h3 id="project-edit-team-title">Team</h3>
+      <input type="search" placeholder="Search by name or position" aria-label="Search employees" data-edit-team-search>
+      <div class="project-edit-team-list" data-edit-team-list>
+        {% for employee in employees %}
+          <label class="project-edit-team-option" data-edit-team-option data-search-terms="{{ (employee.fullName or '') | lower }} {{ (employee.position or '') | lower }}">
+            <input type="checkbox" value="{{ employee.id }}"{% if employee.id in teamIds %} checked{% endif %}>
+            <span><strong>{{ employee.fullName or "Employee" }}</strong><small>{{ employee.position or "Team member" }}</small></span>
+          </label>
+        {% else %}
+          <p class="project-edit-empty">No active employees available.</p>
+        {% endfor %}
+      </div>
+    </section>
+
     <p class="project-form-error" role="alert" data-project-error></p>
     <div class="project-dialog-actions"><button type="button" class="secondary-button" data-project-close>Cancel</button><button class="primary-button" type="submit" data-project-submit>Save changes</button></div>
   </form>
@@ -51,5 +119,7 @@
     <button type="button" class="project-feedback-button" data-feedback-close>OK</button>
   </div>
 </dialog>
-<aside class="project-notifications" aria-label="Notifications" aria-live="polite" data-notifications hidden></aside>
+<aside class="project-notifications" aria-label="Notifications" aria-live="polite" data-notifications hidden>
+  <h2>Notification</h2>
+</aside>
 {% endblock %}

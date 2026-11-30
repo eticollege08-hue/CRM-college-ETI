@@ -21,6 +21,7 @@
     const title = editForm.elements.namedItem("title");
     const description = editForm.elements.namedItem("description");
     const openEdit = document.querySelector("[data-project-edit]");
+    const toggleProject = document.querySelector("[data-project-toggle]");
     const openDelete = document.querySelector("[data-project-delete]");
     const confirmDelete = document.querySelector("[data-delete-confirm]");
     const deleteName = document.querySelector("[data-delete-name]");
@@ -31,6 +32,10 @@
         if (feedbackContent instanceof HTMLElement) feedbackContent.dataset.feedbackKind = kind;
         if (feedbackTitle instanceof HTMLElement) feedbackTitle.textContent = titleText;
         if (feedbackMessage instanceof HTMLElement) feedbackMessage.textContent = message;
+        const feedbackButton = feedbackDialog.querySelector(".project-feedback-button");
+        if (feedbackButton instanceof HTMLButtonElement) {
+            feedbackButton.textContent = kind === "success" ? "OK" : "Close";
+        }
         nextAction = action;
         feedbackDialog.showModal();
     };
@@ -52,7 +57,7 @@
         copy.append(titleNode, messageNode);
         item.append(icon, copy);
         notifications.hidden = false;
-        notifications.prepend(item);
+        notifications.append(item);
         window.setTimeout(() => {
             item.remove();
             if (!notifications.childElementCount) notifications.hidden = true;
@@ -60,6 +65,46 @@
     };
 
     openEdit?.addEventListener("click", () => editDialog.showModal());
+    toggleProject?.addEventListener("click", async () => {
+        if (!projectId || !(toggleProject instanceof HTMLButtonElement)) return;
+        const nextActive = page.dataset.projectActive !== "true";
+        toggleProject.disabled = true;
+        try {
+            const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                credentials: "include",
+                cache: "no-store",
+                body: JSON.stringify({ isActive: nextActive }),
+            });
+            const payload = await response.json();
+            if (!response.ok)
+                throw new Error(payload.message || "Unable to update project status.");
+
+            page.dataset.projectActive = String(nextActive);
+            const status = page.querySelector(".project-detail-status");
+            if (status instanceof HTMLElement) {
+                status.textContent = nextActive ? "Active" : "Disabled";
+                status.classList.toggle("is-inactive", !nextActive);
+            }
+            toggleProject.textContent = nextActive ? "Disable" : "Enable";
+            showFeedback(
+                "success",
+                "Project status updated",
+                payload.message || `Project has been ${nextActive ? "enabled" : "disabled"}.`,
+                "reload",
+            );
+        } catch (requestError) {
+            const message =
+                requestError instanceof Error
+                    ? requestError.message
+                    : "Unable to update project status.";
+            addNotification("error", "Failed to update project status.", "Please try again.");
+            showFeedback("error", "Error", message);
+        } finally {
+            toggleProject.disabled = false;
+        }
+    });
     document.querySelectorAll("[data-project-close]").forEach((button) => {
         button.addEventListener("click", () => editDialog.close());
     });
@@ -87,6 +132,68 @@
         nextAction = "";
     });
 
+    const editLinkFields = editForm.querySelector("[data-edit-link-fields]");
+    const editTeamSearch = editForm.querySelector("[data-edit-team-search]");
+    const editTeamOptions = editForm.querySelectorAll("[data-edit-team-option]");
+
+    const createLinkRow = (value = "") => {
+        const row = document.createElement("div");
+        row.className = "project-edit-link-row";
+        const input = document.createElement("input");
+        input.type = "url";
+        input.maxLength = 2048;
+        input.value = value;
+        input.placeholder = "https://";
+        input.setAttribute("aria-label", "Project link");
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "project-edit-remove";
+        remove.setAttribute("aria-label", "Remove link");
+        remove.textContent = "×";
+        row.append(input, remove);
+        return row;
+    };
+
+    document.querySelector("[data-edit-add-link]")?.addEventListener("click", () => {
+        if (!(editLinkFields instanceof HTMLElement) || editLinkFields.children.length >= 20)
+            return;
+        editLinkFields.append(createLinkRow());
+    });
+    editLinkFields?.addEventListener("click", (event) => {
+        if (!(event.target instanceof Element)) return;
+        event.target.closest(".project-edit-link-row")?.remove();
+    });
+
+    editTeamSearch?.addEventListener("input", () => {
+        if (!(editTeamSearch instanceof HTMLInputElement)) return;
+        const query = editTeamSearch.value.trim().toLocaleLowerCase();
+        editTeamOptions.forEach((option) => {
+            if (!(option instanceof HTMLElement)) return;
+            option.hidden = !(option.dataset.searchTerms || "").includes(query);
+        });
+    });
+
+    const collectEditPayload = () => {
+        const owner = editForm.querySelector("select[name='ownerId']")?.value || null;
+        const budget = editForm.querySelector("input[name='budget']")?.value.trim() || null;
+        const deadline = editForm.querySelector("input[name='deadline']")?.value || null;
+        const links = [...editForm.querySelectorAll("[data-edit-link-fields] input[type='url']")]
+            .map((input) => input.value.trim())
+            .filter(Boolean);
+        const teamIds = [
+            ...editForm.querySelectorAll("[data-edit-team-list] input[type='checkbox']:checked"),
+        ].map((input) => input.value);
+        return {
+            title: title.value.trim(),
+            description: description.value.trim(),
+            ownerId: owner,
+            budget,
+            deadline,
+            links,
+            teamIds,
+        };
+    };
+
     editForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         if (
@@ -95,7 +202,7 @@
             !projectId
         )
             return;
-        const updatedTitle = title.value;
+        const updatedTitle = title.value.trim();
         if (submit instanceof HTMLButtonElement) submit.disabled = true;
         if (error) error.textContent = "";
         try {
@@ -104,7 +211,7 @@
                 headers: { "Content-Type": "application/json", Accept: "application/json" },
                 credentials: "include",
                 cache: "no-store",
-                body: JSON.stringify({ title: title.value, description: description.value }),
+                body: JSON.stringify(collectEditPayload()),
             });
             const payload = await response.json();
             if (!response.ok) throw new Error(payload.message || "Unable to update project.");
