@@ -23,15 +23,22 @@ export const projectsPageService = {
         };
     },
     async getProject(id: string, companyId: string) {
-        const [project, teamMembers, links, owner] = await Promise.all([
+        const [project, teamMembers, links, owner, employees] = await Promise.all([
             projectsService.getById(id, companyId),
             projectsService.getTeamMembers(id, companyId),
             projectsService.getProjectLinks(id, companyId),
             projectsService.getProjectOwner(id, companyId),
+            projectsService.getAssignableEmployees(companyId),
         ]);
         return {
             project,
             teamMembers: teamMembers.map(({ employee }) => employee),
+            teamIds: teamMembers.map(({ employee }) => employee.id),
+            employees,
+            ownerId: owner?.id ?? "",
+            budgetValue: project.budget === null ? "" : project.budget.toString(),
+            deadlineValue: project.deadline ? project.deadline.toISOString().slice(0, 10) : "",
+            linkUrls: links.map(({ url }) => url),
             projectLinks: links,
             projectOwner: owner,
             deadlineLabel: project.deadline

@@ -283,6 +283,15 @@ if (root) {
             const past = isPastKey(key);
             if (past) cell.classList.add("is-past");
             const dayNumber = add(cell, "button", "calendar-day-number", label);
+            if (date.getDate() === 1) {
+                // The month sits above the day so the first day of a month fits the round marker.
+                const month = document.createElement("span");
+                month.className = "calendar-day-month";
+                month.textContent = new Intl.DateTimeFormat("en-US", { month: "short" }).format(date);
+                const dayOfMonth = document.createElement("span");
+                dayOfMonth.textContent = "1";
+                dayNumber.replaceChildren(month, dayOfMonth);
+            }
             dayNumber.type = "button";
             dayNumber.disabled = past;
             dayNumber.setAttribute(
@@ -478,10 +487,29 @@ if (root) {
         for (const id of selectedMembers.keys()) {
             const chip = document.createElement("span");
             chip.className = "member-chip";
-            chip.textContent = memberName(id);
+            chip.dataset.memberId = id;
+            const name = document.createElement("span");
+            name.textContent = memberName(id);
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "member-chip-remove";
+            remove.setAttribute("aria-label", `Remove ${memberName(id)}`);
+            remove.textContent = "×";
+            remove.addEventListener("click", () => removeMember(id, chip));
+            chip.append(name, remove);
             memberChips.insertBefore(chip, addButton);
         }
         syncAddYourself();
+    }
+    // Removal is final: the chip flashes red and fades out, then the member leaves the list.
+    const CHIP_REMOVE_MS = 260;
+    function removeMember(id, chip) {
+        if (chip.classList.contains("is-removing")) return;
+        chip.classList.add("is-removing");
+        window.setTimeout(() => {
+            selectedMembers.delete(id);
+            renderChips();
+        }, CHIP_REMOVE_MS);
     }
     // "Add yourself" is offered only while the author is not a member yet.
     function syncAddYourself() {
@@ -493,10 +521,11 @@ if (root) {
         if (!ownEmployeeId) return;
         selectedMembers.set(ownEmployeeId, memberName(ownEmployeeId));
         setFieldError("members", "");
-        const chip = document.createElement("span");
-        chip.className = "member-chip member-chip-new";
-        chip.textContent = memberName(ownEmployeeId);
-        memberChips.insertBefore(chip, document.querySelector("#open-members"));
+        renderChips();
+        const addedChip = [...memberChips.querySelectorAll("[data-member-id]")].find(
+            (chip) => chip.dataset.memberId === ownEmployeeId,
+        );
+        addedChip?.classList.add("member-chip-new");
         addYourselfButton.classList.add("is-leaving");
         addYourselfButton.addEventListener(
             "transitionend",

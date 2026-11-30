@@ -7,7 +7,8 @@ export const projectCreateSchema = z.strictObject({
     budget: z
         .string()
         .trim()
-        .regex(/^(0|[1-9]\d{0,9})(\.\d{1,2})?$/),
+        .regex(/^(0|[1-9]\d{0,9})(\.\d{1,2})?$/)
+        .optional(),
     deadline: z.iso.date().optional(),
     links: z
         .array(

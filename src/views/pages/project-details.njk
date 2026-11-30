@@ -62,15 +62,43 @@
       {% endif %}
     </section>
 
-    <div class="project-additional-info"><span aria-hidden="true">i</span><span>No additional information</span></div>
   </main>
 </div>
 
-<dialog class="project-dialog" data-project-dialog>
+<dialog class="project-dialog project-edit-dialog" data-project-dialog>
   <form data-project-form>
-    <div class="project-dialog-heading"><div><h2>Edit project</h2><p>Update the project name and description.</p></div><button type="button" class="project-dialog-close" aria-label="Close" data-project-close>×</button></div>
+    <div class="project-dialog-heading"><div><h2>Edit project</h2><p>Update project details, links and team.</p></div><button type="button" class="project-dialog-close" aria-label="Close" data-project-close>×</button></div>
     <label>Project name<input name="title" required maxlength="120" value="{{ project.title }}"></label>
+    <label>Owner<select name="ownerId"><option value="">Not assigned</option>{% for employee in employees %}<option value="{{ employee.id }}"{% if employee.id == ownerId %} selected{% endif %}>{{ employee.fullName or "Employee" }}{% if employee.position %} · {{ employee.position }}{% endif %}</option>{% endfor %}</select></label>
+    <label>Price <span class="project-edit-optional">(optional)</span><input name="budget" type="text" inputmode="decimal" maxlength="13" pattern="^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$" value="{{ budgetValue }}" placeholder="Enter amount"></label>
+    <label>Deadline <span class="project-edit-optional">(optional)</span><input name="deadline" type="date" value="{{ deadlineValue }}"></label>
     <label>Description<textarea name="description" required maxlength="1000" rows="4">{{ project.description }}</textarea></label>
+
+    <section class="project-edit-section" aria-labelledby="project-edit-links-title">
+      <h3 id="project-edit-links-title">Links</h3>
+      <div class="project-edit-link-fields" data-edit-link-fields>
+        {% for url in linkUrls %}
+          <div class="project-edit-link-row"><input type="url" maxlength="2048" value="{{ url }}" aria-label="Project link"><button type="button" class="project-edit-remove" aria-label="Remove link">×</button></div>
+        {% endfor %}
+      </div>
+      <button type="button" class="secondary-button" data-edit-add-link>+ Add link</button>
+    </section>
+
+    <section class="project-edit-section" aria-labelledby="project-edit-team-title">
+      <h3 id="project-edit-team-title">Team</h3>
+      <input type="search" placeholder="Search by name or position" aria-label="Search employees" data-edit-team-search>
+      <div class="project-edit-team-list" data-edit-team-list>
+        {% for employee in employees %}
+          <label class="project-edit-team-option" data-edit-team-option data-search-terms="{{ (employee.fullName or '') | lower }} {{ (employee.position or '') | lower }}">
+            <input type="checkbox" value="{{ employee.id }}"{% if employee.id in teamIds %} checked{% endif %}>
+            <span><strong>{{ employee.fullName or "Employee" }}</strong><small>{{ employee.position or "Team member" }}</small></span>
+          </label>
+        {% else %}
+          <p class="project-edit-empty">No active employees available.</p>
+        {% endfor %}
+      </div>
+    </section>
+
     <p class="project-form-error" role="alert" data-project-error></p>
     <div class="project-dialog-actions"><button type="button" class="secondary-button" data-project-close>Cancel</button><button class="primary-button" type="submit" data-project-submit>Save changes</button></div>
   </form>
