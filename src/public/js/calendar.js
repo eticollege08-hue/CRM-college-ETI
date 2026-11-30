@@ -287,7 +287,9 @@ if (root) {
                 // The month sits above the day so the first day of a month fits the round marker.
                 const month = document.createElement("span");
                 month.className = "calendar-day-month";
-                month.textContent = new Intl.DateTimeFormat("en-US", { month: "short" }).format(date);
+                month.textContent = new Intl.DateTimeFormat("en-US", { month: "short" }).format(
+                    date,
+                );
                 const dayOfMonth = document.createElement("span");
                 dayOfMonth.textContent = "1";
                 dayNumber.replaceChildren(month, dayOfMonth);
