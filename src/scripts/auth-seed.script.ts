@@ -9,6 +9,9 @@ import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
 import { userAccountService } from "#modules/user-accounts/user-account.service.js";
 import { hashPassword } from "#utils/password.util.js";
 
+import type { Prisma } from "@prisma/client";
+import type { MockSeedAccount } from "#config/seed.config.js";
+
 // Monthly salaries for local checks; they are written only when an employee has no compensation yet.
 const SEED_SALARY_BY_ROLE: Record<Role, number> = {
     [Role.OWNER]: 6000,
@@ -17,6 +20,50 @@ const SEED_SALARY_BY_ROLE: Record<Role, number> = {
     [Role.RECRUITER]: 3200,
     [Role.WORKER]: 2500,
 };
+
+const isBlank = (value: string | null) => value === null || value.trim() === "";
+
+/*
+ * Fills only empty profile fields, so manual edits survive reruns. The role is the exception:
+ * earlier seeds created several owners per company, so a seed account whose role differs from
+ * the config takes the configured role and name (credentials are never touched).
+ */
+async function syncSeedProfile(config: MockSeedAccount, employeeId: string) {
+    const [employee, account] = await Promise.all([
+        prisma.employee.findUnique({ where: { id: employeeId } }),
+        prisma.userAccount.findUnique({ where: { email: config.email } }),
+    ]);
+    if (!employee || !account) return;
+
+    const roleChanged = account.roleKey !== config.roleKey;
+    if (roleChanged) {
+        await prisma.userAccount.update({
+            where: { id: account.id },
+            data: { roleKey: config.roleKey },
+        });
+    }
+
+    const { profile } = config;
+    const textFields = [
+        "position",
+        "phoneNumber",
+        "slack",
+        "telegram",
+        "viber",
+        "whatsapp",
+        "discord",
+    ] as const;
+    const data: Prisma.EmployeeUpdateInput = {};
+    if (roleChanged) {
+        data.fullName = config.name;
+        data.position = profile.position;
+    }
+    for (const field of textFields) if (isBlank(employee[field])) data[field] = profile[field];
+    if (employee.experience === null) data.experience = profile.experience;
+    if (employee.certifications.length === 0) data.certifications = profile.certifications;
+    if (Object.keys(data).length > 0)
+        await prisma.employee.update({ where: { id: employeeId }, data });
+}
 
 export async function seedMockAccounts() {
     if (process.env.NODE_ENV !== "development") {
@@ -52,6 +99,7 @@ export async function seedMockAccounts() {
     for (const config of MOCK_SEED_ACCOUNTS) {
         const account = accountsByEmail.get(config.email);
         if (!account) continue;
+        await syncSeedProfile(config, account.employeeId);
 
         const existing = await prisma.employeeCompensation.findUnique({
             where: { employeeId: account.employeeId },

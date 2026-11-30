@@ -25,7 +25,6 @@ describe("calendarPageService", () => {
                 experience: null,
                 deletedAt: null,
                 position: "HR",
-                level: null,
                 phoneNumber: null,
                 slack: null,
                 telegram: null,
@@ -48,12 +47,21 @@ describe("calendarPageService", () => {
                 from: "2026-09-30T21:00:00.000Z",
                 to: "2026-10-31T22:00:00.000Z",
                 timeZone: "Europe/Kyiv",
+                scope: "mine",
             },
             companyId,
+            undefined,
         );
         expect(employeeService.getAll).toHaveBeenCalledWith(companyId);
         expect(data.month).toBe("2026-10");
-        expect(data.eventTypes).toEqual(["LEAVE", "SICK_LEAVE", "VACATION", "TIME_OFF", "MEETING"]);
+        expect(data.eventTypes).toEqual([
+            "LEAVE",
+            "SICK_LEAVE",
+            "VACATION",
+            "TIME_OFF",
+            "MEETING",
+            "ROOM_BOOKING",
+        ]);
         expect(data.employees).toEqual([
             { id: "employee", fullName: "Employee", imageId: null, position: "HR" },
         ]);

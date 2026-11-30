@@ -23,7 +23,6 @@ const employee = {
     certifications: [],
     experience: null,
     deletedAt: null,
-    level: null,
     position: "HR",
     phoneNumber: null,
     slack: null,

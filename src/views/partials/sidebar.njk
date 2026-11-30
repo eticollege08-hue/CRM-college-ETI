@@ -18,6 +18,8 @@
     <a href="/projects"{% if activePage == "projects" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-projects" aria-hidden="true"></span><span>Projects</span>
     </a>
+    {# Only OWNER and RECRUITER may create employees, so only they get the submenu. #}
+    {% if profile and profile.roleKey in ["OWNER", "RECRUITER"] %}
     <div class="sidebar-group{% if activePage == 'hierarchy' or activePage == 'employees' %} is-open{% endif %}">
       <div class="sidebar-parent">
         <a href="/hierarchy"{% if activePage == "hierarchy" %} class="is-active" aria-current="page"{% endif %}>
@@ -33,6 +35,11 @@
         </a>
       </div>
     </div>
+    {% else %}
+    <a href="/hierarchy"{% if activePage == "hierarchy" %} class="is-active" aria-current="page"{% endif %}>
+      <span class="nav-icon nav-icon-employees" aria-hidden="true"></span><span>Employees</span>
+    </a>
+    {% endif %}
     <a href="/profile"{% if activePage == "profile" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-profile" aria-hidden="true"></span><span>Profile</span>
     </a>

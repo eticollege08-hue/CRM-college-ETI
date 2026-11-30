@@ -1,0 +1,25 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="32" height="34" viewBox="0 0 32 34" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Cropped avatar">
+<mask id="mask0_0_17" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="34">
+<ellipse id="Avatar circle crop" cx="16" cy="17" rx="16" ry="17" fill="white"/>
+</mask>
+<g mask="url(#mask0_0_17)">
+</g>
+<g id="Pfp" clip-path="url(#clip0_0_17)">
+<g id="Ellipse 1">
+<ellipse cx="16" cy="17.4534" rx="16" ry="16.5467" fill="#E2E8F0"/>
+<mask id="stroke0_0_17" fill="white">
+<path d="M32 17.4534C32 26.5918 24.8366 34 16 34C7.16344 34 0 26.5918 0 17.4534C0 8.31488 7.16344 0.906687 16 0.906687C24.8366 0.906687 32 8.31488 32 17.4534Z"/>
+</mask>
+<ellipse cx="16" cy="17.4534" rx="16" ry="16.5467" stroke-width="2" stroke="#E2E8F0" mask="url(#stroke0_0_17)"/>
+</g>
+<path id="Ellipse 3" d="M29.8667 27.4549C29.8667 31.4149 23.7755 34.6251 16.2616 34.6251C8.74778 34.6251 2.13333 31.4149 2.13333 27.4549C2.13333 23.4949 8.74778 20.2847 16.2616 20.2847C23.7755 20.2847 29.8667 23.4949 29.8667 27.4549Z" fill="white"/>
+<ellipse id="Ellipse 2" cx="16" cy="10.945" rx="6.4" ry="6.61867" fill="white"/>
+</g>
+</g>
+<defs>
+<clipPath id="clip0_0_17">
+<rect width="32" height="33.0933" fill="white" transform="translate(0 0.906687)"/>
+</clipPath>
+</defs>
+</svg>

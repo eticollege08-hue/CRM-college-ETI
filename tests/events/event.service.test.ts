@@ -66,10 +66,13 @@ describe("EventService", () => {
         updateEvent: vi.fn(),
         deleteEvent: vi.fn(),
     };
+    // Fixed "today" before the sample dates, so backdating checks are deterministic.
+    const today = new Date("2026-10-20T09:00:00Z");
     const service = new EventService(
         repository as unknown as EventRepository,
         accounts as unknown as UserAccountRepository,
         calendar as unknown as GoogleCalendarService,
+        () => today,
     );
 
     beforeEach(() => {
@@ -170,6 +173,93 @@ describe("EventService", () => {
         repository.hasConflict.mockResolvedValue(true);
         await expect(service.create(input, actor)).rejects.toMatchObject({ status: 409 });
         expect(repository.create).not.toHaveBeenCalled();
+    });
+    it.each(["LEAVE", "SICK_LEAVE", "VACATION", "TIME_OFF"] as const)(
+        "allows a multi-day %s",
+        async (type) => {
+            const range = { startsAt: "2026-10-26T00:00:00Z", endsAt: "2026-10-30T00:00:00Z" };
+            await service.create({ ...input, ...range, type }, actor);
+            expect(repository.create).toHaveBeenCalledWith(
+                expect.any(String),
+                actorId,
+                companyId,
+                expect.objectContaining({ type, endsAt: new Date(range.endsAt) }),
+                [employeeId],
+                tx,
+            );
+        },
+    );
+    it.each(["MEETING", "ROOM_BOOKING"] as const)("keeps a %s within one day", async (type) => {
+        const range = { startsAt: "2026-10-26T10:00:00Z", endsAt: "2026-10-27T10:00:00Z" };
+        await expect(service.create({ ...input, ...range, type }, actor)).rejects.toMatchObject({
+            status: 422,
+        });
+        expect(repository.create).not.toHaveBeenCalled();
+    });
+    it("rejects creating an event on a date before today", async () => {
+        const range = { startsAt: "2026-10-19T10:00:00Z", endsAt: "2026-10-19T11:00:00Z" };
+        await expect(service.create({ ...input, ...range }, actor)).rejects.toMatchObject({
+            status: 422,
+            details: [{ field: "startsAt" }],
+        });
+        expect(repository.create).not.toHaveBeenCalled();
+    });
+    it("allows an event earlier today, since backdating is judged by date", async () => {
+        const range = { startsAt: "2026-10-20T06:00:00Z", endsAt: "2026-10-20T07:00:00Z" };
+        await service.create({ ...input, ...range }, actor);
+        expect(repository.create).toHaveBeenCalled();
+    });
+    it("rejects moving an upcoming event to a past date", async () => {
+        await expect(
+            service.update(
+                eventId,
+                { startsAt: "2026-10-19T10:00:00Z", endsAt: "2026-10-19T11:00:00Z" },
+                actor,
+            ),
+        ).rejects.toMatchObject({ status: 422 });
+        expect(repository.update).not.toHaveBeenCalled();
+    });
+    it.each([
+        ["update", () => service.update(eventId, { title: "Renamed" }, actor)],
+        ["delete", () => service.delete(eventId, existing.title, actor)],
+        ["add participants to", () => service.addParticipants(eventId, [anotherId], actor)],
+        ["remove participants from", () => service.removeParticipant(eventId, employeeId, actor)],
+    ])("does not let the author %s a finished event", async (_name, operation) => {
+        repository.getById.mockResolvedValue({
+            ...structuredClone(existing),
+            startsAt: new Date("2026-10-01T10:00:00Z"),
+            endsAt: new Date("2026-10-01T11:00:00Z"),
+        });
+        await expect(operation()).rejects.toMatchObject({ status: 422 });
+        expect(repository.update).not.toHaveBeenCalled();
+        expect(repository.delete).not.toHaveBeenCalled();
+    });
+    it("lets the author shorten an ongoing absence that started before today", async () => {
+        repository.getById.mockResolvedValue({
+            ...structuredClone(existing),
+            type: "VACATION",
+            startsAt: new Date("2026-10-18T00:00:00Z"),
+            endsAt: new Date("2026-10-25T00:00:00Z"),
+        });
+        await service.update(eventId, { endsAt: "2026-10-22T00:00:00Z" }, actor);
+        expect(repository.update).toHaveBeenCalledWith(
+            eventId,
+            companyId,
+            expect.objectContaining({ endsAt: new Date("2026-10-22T00:00:00Z") }),
+            [employeeId],
+            tx,
+        );
+    });
+    it("rejects ending an ongoing absence before today", async () => {
+        repository.getById.mockResolvedValue({
+            ...structuredClone(existing),
+            type: "VACATION",
+            startsAt: new Date("2026-10-18T00:00:00Z"),
+            endsAt: new Date("2026-10-25T00:00:00Z"),
+        });
+        await expect(
+            service.update(eventId, { endsAt: "2026-10-19T00:00:00Z" }, actor),
+        ).rejects.toMatchObject({ status: 422, details: [{ field: "endsAt" }] });
     });
     it("validates the merged PATCH time range", async () => {
         await expect(
@@ -389,11 +479,29 @@ describe("EventService", () => {
         expect(calendar.updateEvent).not.toHaveBeenCalled();
     });
     it("translates a local day into the correct UTC query interval", async () => {
-        await service.getRange({ date: "2026-10-26", timeZone: "Europe/Kyiv" }, companyId);
+        await service.getRange(
+            { date: "2026-10-26", timeZone: "Europe/Kyiv", scope: "all" },
+            companyId,
+            actor,
+        );
         expect(repository.getRange).toHaveBeenCalledWith(
             new Date("2026-10-25T22:00:00Z"),
             new Date("2026-10-26T22:00:00Z"),
             companyId,
+            undefined,
+        );
+    });
+    it("limits scope mine to the caller's account and employee", async () => {
+        await service.getRange(
+            { date: "2026-10-26", timeZone: "UTC", scope: "mine" },
+            companyId,
+            actor,
+        );
+        expect(repository.getRange).toHaveBeenCalledWith(
+            expect.any(Date),
+            expect.any(Date),
+            companyId,
+            { accountId: actorId, employeeId: anotherId },
         );
     });
 });
