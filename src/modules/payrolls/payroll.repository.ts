@@ -62,6 +62,29 @@ export class PayrollRepository {
         });
     }
 
+    async findActiveAt(companyId: string, at: Date, tx: Prisma.TransactionClient) {
+        return await tx.employeePayroll.findFirst({
+            where: { companyId, isActive: true, periodStart: { lte: at }, periodEnd: { gt: at } },
+            select: payrollSelect,
+        });
+    }
+
+    async listActiveOverlapping(
+        companyId: string,
+        { periodStart, periodEnd }: PayrollCreateInput,
+        tx: Prisma.TransactionClient,
+    ) {
+        return await tx.employeePayroll.findMany({
+            where: {
+                companyId,
+                isActive: true,
+                periodStart: { lt: periodEnd },
+                periodEnd: { gt: periodStart },
+            },
+            select: { periodStart: true, periodEnd: true },
+        });
+    }
+
     // Half-open periods: a payroll ending when another starts does not overlap it.
     async findActiveOverlap(
         companyId: string,
@@ -122,10 +145,10 @@ export class PayrollRepository {
     ) {
         const outside = [{ lt: next.periodStart }, { gte: next.periodEnd }];
         const [time, adjustment] = await Promise.all([
-            tx.payrollEntryLineTime.findFirst({
+            tx.payrollEntryTime.findFirst({
                 where: {
                     companyId,
-                    line: { payrollEntry: { payrollId } },
+                    payrollEntry: { payrollId },
                     timeEntry: { OR: outside.map((startedAt) => ({ startedAt })) },
                 },
                 select: { timeEntryId: true },

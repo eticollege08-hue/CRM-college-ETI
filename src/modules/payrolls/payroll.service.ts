@@ -1,6 +1,8 @@
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
+import { payrollSettingsService } from "#modules/payroll-settings/payroll-settings.service.js";
 import { ApiError } from "#utils/error.util.js";
+import { payrollPeriodAt } from "#utils/payroll-period.util.js";
 import { countWorkingHours } from "#utils/working-hours.util.js";
 
 import { PAYROLL_MESSAGES } from "./payroll.constants.js";
@@ -8,6 +10,7 @@ import { payrollRepository } from "./payroll.repository.js";
 
 import type { PayrollStatus, Prisma } from "@prisma/client";
 import type { PayrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
+import type { PayrollSettingsService } from "#modules/payroll-settings/payroll-settings.service.js";
 import type { PayrollRepository } from "./payroll.repository.js";
 import type { PayrollCreateInput, PayrollUpdateInput } from "./payroll.types.js";
 
@@ -37,6 +40,7 @@ export class PayrollService {
     constructor(
         private readonly repository: PayrollRepository = payrollRepository,
         private readonly payrollEntries: PayrollEntryService = payrollEntryService,
+        private readonly settings: PayrollSettingsService = payrollSettingsService,
     ) {}
 
     async getAll(companyId: string) {
@@ -50,18 +54,29 @@ export class PayrollService {
         return payroll;
     }
 
-    // A transaction because the payroll and its employees' entries are created together.
-    async create(companyId: string, data: PayrollCreateInput) {
-        validatePeriod(data);
+    // Payrolls open themselves: called inside the transaction that first needs one (approving
+    // hours, adding an adjustment). The period comes from the company's start days and is
+    // clipped against existing payrolls, so a changed schedule only shapes later periods and
+    // never overlaps or leaves a gap next to a payroll that is already open.
+    async ensurePayrollAt(companyId: string, at: Date, tx: Prisma.TransactionClient) {
+        const existing = await this.repository.findActiveAt(companyId, at, tx);
+        if (existing) return existing;
 
-        return await this.repository.transaction(async (tx) => {
-            await this.assertNoOverlap(companyId, data, null, tx);
+        const startDays = await this.settings.getStartDays(companyId, tx);
+        const period = payrollPeriodAt(startDays, at);
+        for (const other of await this.repository.listActiveOverlapping(companyId, period, tx)) {
+            if (other.periodEnd <= at && other.periodEnd > period.periodStart) {
+                period.periodStart = other.periodEnd;
+            }
+            if (other.periodStart > at && other.periodStart < period.periodEnd) {
+                period.periodEnd = other.periodStart;
+            }
+        }
 
-            const payroll = await this.repository.create(companyId, withWorkingHours(data), tx);
-            await this.payrollEntries.createForPayroll(companyId, payroll, tx);
+        const payroll = await this.repository.create(companyId, withWorkingHours(period), tx);
+        await this.payrollEntries.createForPayroll(companyId, payroll, tx);
 
-            return payroll;
-        });
+        return payroll;
     }
 
     // Like time types: the old row is deactivated and a new one takes over its entries,
@@ -136,22 +151,6 @@ export class PayrollService {
             async (tx) => {
                 if (await this.payrollEntries.hasNonRejectedPayments(companyId, id, tx)) {
                     conflict(PAYROLL_MESSAGES.NOT_REOPENABLE);
-                }
-            },
-        );
-    }
-
-    // CLOSED -> PAID, only when PAID payments cover every entry total.
-    async markPaid(companyId: string, id: string) {
-        return await this.move(
-            companyId,
-            id,
-            "CLOSED",
-            "PAID",
-            PAYROLL_MESSAGES.NOT_PAYABLE,
-            async (tx) => {
-                if (!(await this.payrollEntries.isFullyPaid(companyId, id, tx))) {
-                    conflict(PAYROLL_MESSAGES.NOT_FULLY_PAID);
                 }
             },
         );

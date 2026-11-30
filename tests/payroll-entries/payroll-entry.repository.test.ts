@@ -29,12 +29,12 @@ function makeRepository() {
             findFirst: vi.fn().mockResolvedValue(null),
         },
         employeeFinancialAdjustment: { findMany: vi.fn().mockResolvedValue([]) },
-        payrollEntryLine: {
+        payrollEntryTime: {
             findMany: vi.fn().mockResolvedValue([]),
-            findUnique: vi.fn(),
-            create: vi.fn().mockResolvedValue({ id: "line-1" }),
+            findUnique: vi.fn().mockResolvedValue(null),
+            create: vi.fn(),
+            update: vi.fn(),
         },
-        payrollEntryLineTime: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() },
         employeePayment: { findFirst: vi.fn().mockResolvedValue(null) },
         payrollEntryAdjustment: {
             findMany: vi.fn().mockResolvedValue([]),
@@ -143,7 +143,7 @@ describe("PayrollEntryRepository", () => {
                     companyId: COMPANY_ID,
                     status: "APPROVED",
                     startedAt: { gte: from, lt: to },
-                    payrollLine: null,
+                    payrollTime: null,
                 },
             }),
         );
@@ -161,7 +161,7 @@ describe("PayrollEntryRepository", () => {
 
     it("counts only active linked adjustments towards the total", async () => {
         const { client, tx, repository } = makeRepository();
-        client.payrollEntryLine.findMany.mockResolvedValue([{ amount: new Prisma.Decimal(5) }]);
+        client.payrollEntryTime.findMany.mockResolvedValue([{ amount: new Prisma.Decimal(5) }]);
         client.payrollEntryAdjustment.findMany.mockResolvedValue([
             { adjustment: { type: "BONUS", amount: new Prisma.Decimal(2) } },
         ]);
@@ -178,7 +178,7 @@ describe("PayrollEntryRepository", () => {
             }),
         );
         expect(result).toEqual({
-            lineAmounts: [new Prisma.Decimal(5)],
+            timeAmounts: [new Prisma.Decimal(5)],
             adjustments: [{ type: "BONUS", amount: new Prisma.Decimal(2) }],
         });
     });
@@ -210,7 +210,7 @@ describe("PayrollEntryRepository", () => {
                 companyId: COMPANY_ID,
                 payrollId: PAYROLL_ID,
                 OR: [
-                    { lines: { some: {} } },
+                    { times: { some: {} } },
                     { adjustments: { some: {} } },
                     { payments: { some: {} } },
                 ],
@@ -262,38 +262,32 @@ describe("PayrollEntryRepository", () => {
         });
     });
 
-    it("creates a line returning its id and links time entries by their id", async () => {
+    it("counts a time entry by its id and updates its amount", async () => {
         const { client, tx, repository } = makeRepository();
-        const link = {
+        const data = {
             timeEntryId: "time-1",
-            lineId: "line-1",
+            payrollEntryId: ENTRY_ID,
+            timeTypeId: "type-1",
             companyId: COMPANY_ID,
+            typeName: "Work",
+            multiplier: new Prisma.Decimal(1),
             hours: new Prisma.Decimal("2.5"),
+            amount: new Prisma.Decimal(500),
         };
 
-        await expect(
-            repository.createLine(
-                {
-                    companyId: COMPANY_ID,
-                    payrollEntryId: ENTRY_ID,
-                    timeTypeId: "type-1",
-                    typeName: "Work",
-                    hours: 1,
-                    multiplier: 1,
-                    hourlyRate: 1,
-                    amount: 1,
-                },
-                tx,
-            ),
-        ).resolves.toEqual({ id: "line-1" });
-        await repository.findTimeLink("time-1", tx);
-        await repository.createTimeLink(link, tx);
+        await expect(repository.isTimeCounted("time-1", tx)).resolves.toBe(false);
+        await repository.createTime(data, tx);
+        await repository.updateTimeAmount("time-1", new Prisma.Decimal(600), tx);
 
-        expect(client.payrollEntryLineTime.findUnique).toHaveBeenCalledWith({
+        expect(client.payrollEntryTime.findUnique).toHaveBeenCalledWith({
             where: { timeEntryId: "time-1" },
-            select: { lineId: true },
+            select: { timeEntryId: true },
         });
-        expect(client.payrollEntryLineTime.create).toHaveBeenCalledWith({ data: link });
+        expect(client.payrollEntryTime.create).toHaveBeenCalledWith({ data });
+        expect(client.payrollEntryTime.update).toHaveBeenCalledWith({
+            where: { timeEntryId: "time-1" },
+            data: { amount: new Prisma.Decimal(600) },
+        });
     });
 
     it("deletes entries of the payroll only within the company", async () => {

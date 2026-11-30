@@ -23,7 +23,7 @@ function makeRepository() {
             updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         employeePayrollEntry: { findFirst: vi.fn(), updateMany: vi.fn() },
-        payrollEntryLineTime: { findFirst: vi.fn().mockResolvedValue(null) },
+        payrollEntryTime: { findFirst: vi.fn().mockResolvedValue(null) },
         employeeFinancialAdjustment: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(),
     };
@@ -140,10 +140,10 @@ describe("PayrollRepository", () => {
             repository.hasLinkedDataOutside(COMPANY_ID, ID, current, next, tx),
         ).resolves.toBe(false);
 
-        expect(client.payrollEntryLineTime.findFirst).toHaveBeenCalledWith({
+        expect(client.payrollEntryTime.findFirst).toHaveBeenCalledWith({
             where: {
                 companyId: COMPANY_ID,
-                line: { payrollEntry: { payrollId: ID } },
+                payrollEntry: { payrollId: ID },
                 timeEntry: { OR: outside.map((startedAt) => ({ startedAt })) },
             },
             select: { timeEntryId: true },
@@ -171,6 +171,38 @@ describe("PayrollRepository", () => {
                 tx,
             ),
         ).resolves.toBe(true);
+    });
+
+    it("finds the active payroll covering a moment and lists overlapping ones", async () => {
+        const { client, tx, repository } = makeRepository();
+        const at = day(5);
+
+        await repository.findActiveAt(COMPANY_ID, at, tx);
+        await repository.listActiveOverlapping(
+            COMPANY_ID,
+            { periodStart: day(1), periodEnd: day(16) },
+            tx,
+        );
+
+        expect(client.employeePayroll.findFirst).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: {
+                    companyId: COMPANY_ID,
+                    isActive: true,
+                    periodStart: { lte: at },
+                    periodEnd: { gt: at },
+                },
+            }),
+        );
+        expect(client.employeePayroll.findMany).toHaveBeenCalledWith({
+            where: {
+                companyId: COMPANY_ID,
+                isActive: true,
+                periodStart: { lt: day(16) },
+                periodEnd: { gt: day(1) },
+            },
+            select: { periodStart: true, periodEnd: true },
+        });
     });
 
     describe("transaction", () => {

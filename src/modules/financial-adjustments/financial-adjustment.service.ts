@@ -1,11 +1,13 @@
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
+import { payrollService } from "#modules/payrolls/payroll.service.js";
 import { ApiError } from "#utils/error.util.js";
 
 import { FINANCIAL_ADJUSTMENT_MESSAGES } from "./financial-adjustment.constants.js";
 import { financialAdjustmentRepository } from "./financial-adjustment.repository.js";
 
 import type { PayrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
+import type { PayrollService } from "#modules/payrolls/payroll.service.js";
 import type { FinancialAdjustmentRepository } from "./financial-adjustment.repository.js";
 import type {
     FinancialAdjustmentCreateInput,
@@ -33,6 +35,7 @@ export class FinancialAdjustmentService {
     constructor(
         private readonly repository: FinancialAdjustmentRepository = financialAdjustmentRepository,
         private readonly payrollEntries: PayrollEntryService = payrollEntryService,
+        private readonly payrolls: PayrollService = payrollService,
     ) {}
 
     async getAll(companyId: string, query: FinancialAdjustmentListQuery) {
@@ -73,6 +76,8 @@ export class FinancialAdjustmentService {
             }
 
             const created = await this.repository.create(companyId, { ...data, effectiveAt }, tx);
+            // The payroll of effectiveAt opens itself if it does not exist yet.
+            await this.payrolls.ensurePayrollAt(companyId, created.effectiveAt, tx);
             await this.payrollEntries.linkAdjustment(companyId, created, tx);
 
             const row = await this.repository.getActiveById(companyId, created.id, tx);

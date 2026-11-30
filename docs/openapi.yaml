@@ -511,7 +511,7 @@ paths:
             summary: Mark a payment as paid
             tags:
                 - Payments
-            description: OWNER and HR. Only from APPROVED; the target status is never taken from the body. paidAt is set from the server clock. A trusted Origin is required.
+            description: OWNER and HR. Only from APPROVED; the target status is never taken from the body. paidAt is set from the server clock. When PAID payments now equal the total of every entry of the payroll, the payroll becomes PAID too. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -664,30 +664,73 @@ paths:
                                 $ref: "#/components/schemas/ErrorResponse"
                 "422":
                     $ref: "#/components/responses/ValidationError"
-    /payrolls/{id}/pay:
-        patch:
-            operationId: markPayrollPaid
-            summary: Mark a payroll as paid
+    /payroll-settings:
+        get:
+            operationId: getPayrollSettings
+            summary: Get the payroll schedule
             tags:
                 - Payrolls
-            description: OWNER and HR. CLOSED to PAID, only when PAID payments equal the totalAmount of every entry (an entry with a negative total needs none). Final. A trusted Origin is required.
+            description: OWNER and HR. Days of the month on which payroll periods start; a company that never saved settings uses [1] (monthly from the 1st).
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Get the payroll schedule
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - payrollSettings
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    payrollSettings:
+                                        $ref: "#/components/schemas/PayrollSettings"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+        put:
+            operationId: updatePayrollSettings
+            summary: Change the payroll schedule
+            tags:
+                - Payrolls
+            description: OWNER and HR. Payrolls already opened keep their dates; the new start days shape payrolls opened afterwards, which also start no earlier than the end of the last existing one. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                      type: string
-                      format: uuid
                 - name: Origin
                   in: header
                   required: true
                   schema:
                       type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - startDays
+                            properties:
+                                startDays:
+                                    type: array
+                                    minItems: 1
+                                    maxItems: 4
+                                    uniqueItems: true
+                                    items:
+                                        type: integer
+                                        minimum: 1
+                                        maximum: 31
+                                    example: [1, 16]
+                            additionalProperties: false
             responses:
                 "200":
-                    description: Mark a payroll as paid
+                    description: Change the payroll schedule
                     content:
                         application/json:
                             schema:
@@ -695,7 +738,7 @@ paths:
                                 required:
                                     - success
                                     - message
-                                    - payroll
+                                    - payrollSettings
                                 properties:
                                     success:
                                         type: boolean
@@ -703,18 +746,14 @@ paths:
                                             - true
                                     message:
                                         type: string
-                                    payroll:
-                                        $ref: "#/components/schemas/Payroll"
+                                    payrollSettings:
+                                        $ref: "#/components/schemas/PayrollSettings"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
                 "401":
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
-                "409":
-                    description: The payroll is not CLOSED or some entry is not fully paid, or a concurrent change conflicted.
-                    content:
-                        application/json:
-                            schema:
-                                $ref: "#/components/schemas/ErrorResponse"
                 "422":
                     $ref: "#/components/responses/ValidationError"
     /payroll-entries:
@@ -829,72 +868,6 @@ paths:
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
-        post:
-            operationId: createPayroll
-            summary: Create a payroll
-            tags:
-                - Payrolls
-            description: OWNER and HR. The company is taken from the JWT. Periods are half-open [periodStart, periodEnd) and cannot overlap other active payrolls of the company; consecutive periods may share a boundary. In the same transaction an entry is created for every employee not dismissed before periodStart (hourlyRate = salary / workingHours), and approved time entries and unlinked adjustments whose effectiveAt is inside the period are added. A trusted Origin is required.
-            security:
-                - cookieAuth: []
-            parameters:
-                - name: Origin
-                  in: header
-                  required: true
-                  schema:
-                      type: string
-            requestBody:
-                required: true
-                content:
-                    application/json:
-                        schema:
-                            type: object
-                            required:
-                                - periodStart
-                                - periodEnd
-                            properties:
-                                periodStart:
-                                    type: string
-                                    format: date-time
-                                periodEnd:
-                                    type: string
-                                    format: date-time
-                                    description: Exclusive; must be later than periodStart.
-                            additionalProperties: false
-            responses:
-                "201":
-                    description: Create a payroll
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                    - payroll
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                                    payroll:
-                                        $ref: "#/components/schemas/Payroll"
-                "400":
-                    $ref: "#/components/responses/BadRequest"
-                "401":
-                    $ref: "#/components/responses/EmployeeUnauthorized"
-                "404":
-                    $ref: "#/components/responses/NotFound"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
-                "409":
-                    description: The period overlaps another active payroll of the company, or a concurrent change conflicted.
-                    content:
-                        application/json:
-                            schema:
-                                $ref: "#/components/schemas/ErrorResponse"
     /payrolls/{id}:
         get:
             operationId: getPayroll
@@ -1446,7 +1419,7 @@ paths:
             summary: Approve a time entry
             tags:
                 - Time Entries
-            description: PENDING to APPROVED. OWNER and HR for any employee, MANAGER for direct subordinates; nobody reviews their own entry. approvedAt and approvedById are set from the server clock and the authenticated account. In the same transaction the hours are added to the line of this time type in the active payroll covering startedAt, and the entry total is recalculated; if no payroll covers startedAt, or it is CLOSED or PAID, the approval responds 409, so approved hours always belong to a payroll. A trusted Origin is required.
+            description: PENDING to APPROVED. OWNER and HR for any employee, MANAGER for direct subordinates; nobody reviews their own entry. approvedAt and approvedById are set from the server clock and the authenticated account. In the same transaction the hours are added to the line of this time type in the active payroll covering startedAt, and the entry total is recalculated; if no payroll covers startedAt yet, it is opened from the company's payroll settings in the same transaction; if it is CLOSED or PAID the approval responds 409. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1613,7 +1586,7 @@ paths:
             summary: Create a bonus or deduction
             tags:
                 - Financial Adjustments
-            description: OWNER and HR. The company is taken from the JWT and the employee must belong to it. A dismissed employee may get adjustments only with effectiveAt before the dismissal (422). In the same transaction the adjustment is linked to the active company payroll whose period [periodStart, periodEnd) contains effectiveAt (defaults to now), creating the employee's payroll entry if needed; without such a payroll it stays unlinked. Records cannot be edited after creation. A trusted Origin is required.
+            description: OWNER and HR. The company is taken from the JWT and the employee must belong to it. A dismissed employee may get adjustments only with effectiveAt before the dismissal (422). In the same transaction the adjustment is linked to the company payroll whose period [periodStart, periodEnd) contains effectiveAt (defaults to now; the payroll is opened from the payroll settings if needed), creating the employee's payroll entry if needed; without such a payroll it stays unlinked. Records cannot be edited after creation. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -4468,6 +4441,20 @@ components:
                 used. Use credentials: include / withCredentials: true. Deploy same-origin, or
                 explicitly configure credentialed CORS for separate origins."
     schemas:
+        PayrollSettings:
+            type: object
+            required:
+                - startDays
+            properties:
+                startDays:
+                    type: array
+                    description: Sorted days of the month a payroll period starts on; 29–31 fall on a shorter month's last day.
+                    items:
+                        type: integer
+                        minimum: 1
+                        maximum: 31
+                    example: [1, 16]
+            additionalProperties: false
         Payment:
             type: object
             required:
@@ -4532,7 +4519,7 @@ components:
                     format: uuid
                 totalAmount:
                     type: number
-                    description: Sum of line amounts plus bonuses minus deductions.
+                    description: Sum of counted time amounts plus bonuses minus deductions.
                 currency:
                     type: string
                     enum: [UAH, USD, EUR]
@@ -4586,15 +4573,12 @@ components:
                     format: date-time
                 lines:
                     type: array
-                    description: One line per time type version; approved hours accumulate here.
+                    description: Totals per time type, grouped on read from the counted time entries, so they always match them.
                     items:
                         type: object
                         required:
-                            [id, timeTypeId, typeName, hours, multiplier, hourlyRate, amount, timeEntries]
+                            [timeTypeId, typeName, hours, multiplier, hourlyRate, amount, timeEntries]
                         properties:
-                            id:
-                                type: string
-                                format: uuid
                             timeTypeId:
                                 type: string
                                 format: uuid
@@ -4611,10 +4595,10 @@ components:
                                 description: hours × multiplier × hourlyRate.
                             timeEntries:
                                 type: array
-                                description: Approved time entries counted in this line; each is counted exactly once.
+                                description: Approved time entries of this type counted in the payroll entry; each is counted exactly once.
                                 items:
                                     type: object
-                                    required: [id, title, startedAt, endedAt, hours]
+                                    required: [id, title, startedAt, endedAt, hours, amount]
                                     properties:
                                         id:
                                             type: string
@@ -4629,7 +4613,9 @@ components:
                                             format: date-time
                                         hours:
                                             type: number
-                                            description: Hours this entry added to the line.
+                                        amount:
+                                            type: number
+                                            description: hours × multiplier × hourlyRate for this entry.
                                     additionalProperties: false
                         additionalProperties: false
                 adjustments:

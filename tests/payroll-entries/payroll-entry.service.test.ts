@@ -6,9 +6,10 @@ import { PAYROLL_ENTRY_MESSAGES } from "../../src/modules/payroll-entries/payrol
 import {
     PayrollEntryService,
     calculateHourlyRate,
-    calculateLineAmount,
+    calculateTimeAmount,
     calculateTotal,
     durationHours,
+    groupTimesByType,
 } from "../../src/modules/payroll-entries/payroll-entry.service.js";
 
 import type { Role } from "@prisma/client";
@@ -55,22 +56,19 @@ function makeService() {
         findEntry: vi.fn().mockResolvedValue(entry),
         createEntry: vi.fn().mockResolvedValue(entry),
         getTimeType: vi.fn().mockResolvedValue({ name: "Overtime", multiplier: D("1.50") }),
-        findLine: vi.fn().mockResolvedValue(null),
-        createLine: vi.fn().mockResolvedValue({ id: "line-new" }),
-        findTimeLink: vi.fn().mockResolvedValue(null),
-        createTimeLink: vi.fn(),
-        updateLine: vi.fn(),
+        isTimeCounted: vi.fn().mockResolvedValue(false),
+        createTime: vi.fn(),
+        updateTimeAmount: vi.fn(),
         listApprovedTime: vi.fn().mockResolvedValue([]),
         listUnlinkedAdjustments: vi.fn().mockResolvedValue([]),
         linkAdjustment: vi.fn(),
         findAdjustmentLink: vi.fn(),
         deleteAdjustmentLink: vi.fn(),
-        getTotalsInput: vi.fn().mockResolvedValue({ lineAmounts: [], adjustments: [] }),
+        getTotalsInput: vi.fn().mockResolvedValue({ timeAmounts: [], adjustments: [] }),
         updateTotal: vi.fn(),
-        listEntriesWithLines: vi.fn().mockResolvedValue([]),
+        listEntriesWithTimes: vi.fn().mockResolvedValue([]),
         listOpenEntriesForEmployee: vi.fn().mockResolvedValue([]),
         updateEntryRate: vi.fn(),
-        updateLineRate: vi.fn(),
         hasLinkedData: vi.fn(),
         deleteEntries: vi.fn(),
         hasNonRejectedPayments: vi.fn(),
@@ -99,11 +97,11 @@ describe("payroll formulas", () => {
         expect(calculateHourlyRate(D(30000), 0).toString()).toBe("0");
     });
 
-    it("line amount = hours × multiplier × rate, 2 decimals", () => {
-        expect(calculateLineAmount(D("2.5"), D("1.5"), D("178.5714")).toString()).toBe("669.64");
+    it("time amount = hours × multiplier × rate, 2 decimals", () => {
+        expect(calculateTimeAmount(D("2.5"), D("1.5"), D("178.5714")).toString()).toBe("669.64");
     });
 
-    it("total = lines + bonuses − deductions", () => {
+    it("total = counted times + bonuses − deductions", () => {
         const total = calculateTotal(
             [D("1000.10"), D("200")],
             [
@@ -126,10 +124,10 @@ describe("PayrollEntryService", () => {
     });
 
     describe("addApprovedTime", () => {
-        it("creates a line with the entry rate and the type multiplier, then recalculates", async () => {
+        it("counts the entry once with its own hours, type snapshot and amount", async () => {
             const { repository, service } = makeService();
             repository.getTotalsInput.mockResolvedValue({
-                lineAmounts: [D("750.00")],
+                timeAmounts: [D("750.00")],
                 adjustments: [],
             });
 
@@ -140,15 +138,16 @@ describe("PayrollEntryService", () => {
                 time.startedAt,
                 tx,
             );
-            expect(repository.createLine).toHaveBeenCalledWith(
+            expect(repository.isTimeCounted).toHaveBeenCalledWith(TIME_ID, tx);
+            expect(repository.createTime).toHaveBeenCalledWith(
                 {
-                    companyId: COMPANY_ID,
+                    timeEntryId: TIME_ID,
                     payrollEntryId: ENTRY_ID,
                     timeTypeId: TYPE_ID,
+                    companyId: COMPANY_ID,
                     typeName: "Overtime",
-                    hours: D("2.5"),
                     multiplier: D("1.50"),
-                    hourlyRate: D("200.0000"),
+                    hours: D("2.5"),
                     // 2.5 h × 1.5 × 200
                     amount: D("750"),
                 },
@@ -157,50 +156,13 @@ describe("PayrollEntryService", () => {
             expect(repository.updateTotal).toHaveBeenCalledWith(ENTRY_ID, D("750"), tx);
         });
 
-        it("records which line counted the entry and how many hours it added", async () => {
+        it("does not count an entry twice", async () => {
             const { repository, service } = makeService();
+            repository.isTimeCounted.mockResolvedValue(true);
 
             await service.addApprovedTime(COMPANY_ID, time, tx);
 
-            expect(repository.findTimeLink).toHaveBeenCalledWith(TIME_ID, tx);
-            expect(repository.createTimeLink).toHaveBeenCalledWith(
-                {
-                    timeEntryId: TIME_ID,
-                    lineId: "line-new",
-                    companyId: COMPANY_ID,
-                    hours: D("2.5"),
-                },
-                tx,
-            );
-        });
-
-        it("does not count an entry that is already linked to a line", async () => {
-            const { repository, service } = makeService();
-            repository.findTimeLink.mockResolvedValue({ lineId: "line-1" });
-
-            await service.addApprovedTime(COMPANY_ID, time, tx);
-
-            expect(repository.createLine).not.toHaveBeenCalled();
-            expect(repository.updateLine).not.toHaveBeenCalled();
-            expect(repository.createTimeLink).not.toHaveBeenCalled();
-        });
-
-        it("adds hours to the existing line of the same type", async () => {
-            const { repository, service } = makeService();
-            repository.findLine.mockResolvedValue({ id: "line-1", hours: D("4") });
-
-            await service.addApprovedTime(COMPANY_ID, time, tx);
-
-            expect(repository.updateLine).toHaveBeenCalledWith(
-                "line-1",
-                { hours: D("6.5"), amount: D("1950") },
-                tx,
-            );
-            expect(repository.createTimeLink).toHaveBeenCalledWith(
-                { timeEntryId: TIME_ID, lineId: "line-1", companyId: COMPANY_ID, hours: D("2.5") },
-                tx,
-            );
-            expect(repository.createLine).not.toHaveBeenCalled();
+            expect(repository.createTime).not.toHaveBeenCalled();
         });
 
         it("creates the entry for an employee hired after the payroll", async () => {
@@ -228,7 +190,7 @@ describe("PayrollEntryService", () => {
             repository.findActivePayrollAt.mockResolvedValue(null);
 
             await expect(service.addApprovedTime(COMPANY_ID, time, tx)).resolves.toBe(false);
-            expect(repository.createLine).not.toHaveBeenCalled();
+            expect(repository.createTime).not.toHaveBeenCalled();
             expect(repository.updateTotal).not.toHaveBeenCalled();
         });
     });
@@ -244,7 +206,7 @@ describe("PayrollEntryService", () => {
         it("links an adjustment to the employee entry and recalculates the total", async () => {
             const { repository, service } = makeService();
             repository.getTotalsInput.mockResolvedValue({
-                lineAmounts: [D(1000)],
+                timeAmounts: [D(1000)],
                 adjustments: [{ type: "DEDUCTION", amount: D(250) }],
             });
 
@@ -352,7 +314,10 @@ describe("PayrollEntryService", () => {
                 payroll.periodEnd,
                 tx,
             );
-            expect(repository.createLine).toHaveBeenCalled();
+            expect(repository.createTime).toHaveBeenCalledWith(
+                expect.objectContaining({ timeEntryId: TIME_ID, payrollEntryId: ENTRY_ID }),
+                tx,
+            );
             expect(repository.linkAdjustment).toHaveBeenCalledTimes(1);
             expect(repository.linkAdjustment).toHaveBeenCalledWith(
                 COMPANY_ID,
@@ -365,13 +330,13 @@ describe("PayrollEntryService", () => {
         });
     });
 
-    it("recalculates rates and line amounts after a period change", async () => {
+    it("recalculates rates and counted time amounts after a period change", async () => {
         const { repository, service } = makeService();
-        repository.listEntriesWithLines.mockResolvedValue([
+        repository.listEntriesWithTimes.mockResolvedValue([
             {
                 id: ENTRY_ID,
                 employeeId: EMPLOYEE_ID,
-                lines: [{ id: "line-1", hours: D(10), multiplier: D(2) }],
+                times: [{ timeEntryId: TIME_ID, hours: D(10), multiplier: D(2) }],
             },
         ]);
 
@@ -382,11 +347,7 @@ describe("PayrollEntryService", () => {
             { hourlyRate: D(250) },
             tx,
         );
-        expect(repository.updateLineRate).toHaveBeenCalledWith(
-            "line-1",
-            { hourlyRate: D(250), amount: D(5000) },
-            tx,
-        );
+        expect(repository.updateTimeAmount).toHaveBeenCalledWith(TIME_ID, D(5000), tx);
         expect(repository.updateTotal).toHaveBeenCalledWith(ENTRY_ID, D(0), tx);
     });
 
@@ -411,26 +372,32 @@ describe("PayrollEntryService", () => {
             hourlyRate: D("200.0000"),
             createdAt: at("09:00"),
             updatedAt: at("09:00"),
-            lines: [
+            times: [
                 {
-                    id: "line-1",
                     timeTypeId: TYPE_ID,
                     typeName: "Work",
-                    hours: D("2.5"),
+                    hours: D("1.5"),
                     multiplier: D("1.5"),
-                    hourlyRate: D("200.0000"),
-                    amount: D("750.00"),
-                    timeEntries: [
-                        {
-                            hours: D("2.5"),
-                            timeEntry: {
-                                id: TIME_ID,
-                                title: "Release",
-                                startedAt: at("09:00"),
-                                endedAt: at("11:30"),
-                            },
-                        },
-                    ],
+                    amount: D("450.00"),
+                    timeEntry: {
+                        id: TIME_ID,
+                        title: "Release",
+                        startedAt: at("09:00"),
+                        endedAt: at("10:30"),
+                    },
+                },
+                {
+                    timeTypeId: TYPE_ID,
+                    typeName: "Work",
+                    hours: D("1"),
+                    multiplier: D("1.5"),
+                    amount: D("300.00"),
+                    timeEntry: {
+                        id: "time-9",
+                        title: "Review",
+                        startedAt: at("11:00"),
+                        endedAt: at("12:00"),
+                    },
                 },
             ],
             adjustments: [
@@ -461,13 +428,19 @@ describe("PayrollEntryService", () => {
             expect(result).toMatchObject({
                 totalAmount: 750,
                 hourlyRate: 200,
+                // Grouped by type from the counted entries.
                 lines: [
                     {
+                        timeTypeId: TYPE_ID,
+                        typeName: "Work",
                         hours: 2.5,
                         multiplier: 1.5,
                         hourlyRate: 200,
                         amount: 750,
-                        timeEntries: [{ id: TIME_ID, title: "Release", hours: 2.5 }],
+                        timeEntries: [
+                            { id: TIME_ID, title: "Release", hours: 1.5, amount: 450 },
+                            { id: "time-9", title: "Review", hours: 1, amount: 300 },
+                        ],
                     },
                 ],
                 adjustments: [{ id: "adj-1", type: "BONUS", amount: 100 }],
@@ -493,7 +466,7 @@ describe("PayrollEntryService", () => {
                 includeSubordinates: true,
             });
             repository.listByPayroll.mockResolvedValue([
-                { ...details, lines: undefined, adjustments: undefined },
+                { ...details, times: undefined, adjustments: undefined },
             ]);
 
             const result = await service.listByPayroll(viewer("MANAGER"), PAYROLL_ID);
@@ -533,7 +506,7 @@ describe("PayrollEntryService.applySalaryChange", () => {
             id: ENTRY_ID,
             currency: overrides.currency ?? "UAH",
             payroll: { workingHours: 160 },
-            lines: [{ id: "line-1", hours: D(10), multiplier: D("1.5") }],
+            times: [{ timeEntryId: TIME_ID, hours: D(10), multiplier: D("1.5") }],
             _count: { adjustments: overrides.adjustments ?? 0 },
         };
     }
@@ -561,10 +534,10 @@ describe("PayrollEntryService.applySalaryChange", () => {
         );
     });
 
-    it("re-rates the whole open entry: rate, line amounts and total", async () => {
+    it("re-rates the whole open entry: rate, time amounts and total", async () => {
         const { repository, service } = makeService();
         repository.listOpenEntriesForEmployee.mockResolvedValue([openEntry()]);
-        repository.getTotalsInput.mockResolvedValue({ lineAmounts: [D(3000)], adjustments: [] });
+        repository.getTotalsInput.mockResolvedValue({ timeAmounts: [D(3000)], adjustments: [] });
 
         await service.applySalaryChange(
             COMPANY_ID,
@@ -580,11 +553,7 @@ describe("PayrollEntryService.applySalaryChange", () => {
             { hourlyRate: D(200) },
             tx,
         );
-        expect(repository.updateLineRate).toHaveBeenCalledWith(
-            "line-1",
-            { hourlyRate: D(200), amount: D(3000) },
-            tx,
-        );
+        expect(repository.updateTimeAmount).toHaveBeenCalledWith(TIME_ID, D(3000), tx);
         expect(repository.updateTotal).toHaveBeenCalledWith(ENTRY_ID, D(3000), tx);
     });
 
@@ -691,7 +660,7 @@ describe("PayrollEntryService with a closed payroll", () => {
                 status: HttpStatus.CONFLICT,
                 message: PAYROLL_ENTRY_MESSAGES.PAYROLL_NOT_OPEN,
             });
-            expect(repository.createLine).not.toHaveBeenCalled();
+            expect(repository.createTime).not.toHaveBeenCalled();
             expect(repository.updateTotal).not.toHaveBeenCalled();
         },
     );
@@ -755,5 +724,53 @@ describe("PayrollEntryService with a closed payroll", () => {
         await expect(service.isPeriodOpen(COMPANY_ID, time.startedAt, tx)).resolves.toBe(false);
         await expect(service.isPeriodOpen(COMPANY_ID, time.startedAt, tx)).resolves.toBe(true);
         await expect(service.isPeriodOpen(COMPANY_ID, time.startedAt, tx)).resolves.toBe(true);
+    });
+});
+
+describe("groupTimesByType", () => {
+    const counted = (typeId: string, name: string, hours: string, amount: string, id: string) => ({
+        timeTypeId: typeId,
+        typeName: name,
+        hours: D(hours),
+        multiplier: D(typeId === "t2" ? 2 : 1),
+        amount: D(amount),
+        timeEntry: { id, title: id, startedAt: at("09:00"), endedAt: at("10:00") },
+    });
+
+    it("sums hours and amounts per type and keeps each entry", () => {
+        const groups = groupTimesByType(
+            [
+                counted("t1", "Робота", "4", "800", "a"),
+                counted("t2", "Понаднормові", "2", "800", "b"),
+                counted("t1", "Робота", "3.5", "700", "c"),
+            ],
+            D(200),
+        );
+
+        expect(groups).toEqual([
+            expect.objectContaining({
+                timeTypeId: "t2",
+                typeName: "Понаднормові",
+                hours: 2,
+                amount: 800,
+                multiplier: 2,
+                hourlyRate: 200,
+                timeEntries: [expect.objectContaining({ id: "b", hours: 2, amount: 800 })],
+            }),
+            expect.objectContaining({
+                timeTypeId: "t1",
+                typeName: "Робота",
+                hours: 7.5,
+                amount: 1500,
+                timeEntries: [
+                    expect.objectContaining({ id: "a", hours: 4 }),
+                    expect.objectContaining({ id: "c", hours: 3.5 }),
+                ],
+            }),
+        ]);
+    });
+
+    it("returns no lines when nothing is counted yet", () => {
+        expect(groupTimesByType([], D(200))).toEqual([]);
     });
 });

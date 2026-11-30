@@ -6,6 +6,7 @@ import { FinancialAdjustmentService } from "../../src/modules/financial-adjustme
 
 import type { Prisma } from "@prisma/client";
 import type { PayrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
+import type { PayrollService } from "../../src/modules/payrolls/payroll.service.js";
 import type { FinancialAdjustmentRepository } from "../../src/modules/financial-adjustments/financial-adjustment.repository.js";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
@@ -76,12 +77,14 @@ function makeService() {
         linkAdjustment: vi.fn().mockResolvedValue(null),
         unlinkAdjustment: vi.fn(),
     };
+    const payrolls = { ensurePayrollAt: vi.fn().mockResolvedValue({ id: PAYROLL_ID }) };
     const service = new FinancialAdjustmentService(
         repository as unknown as FinancialAdjustmentRepository,
         payrollEntries as unknown as PayrollEntryService,
+        payrolls as unknown as PayrollService,
     );
 
-    return { repository, payrollEntries, service };
+    return { repository, payrollEntries, payrolls, service };
 }
 
 describe("FinancialAdjustmentService", () => {
@@ -119,8 +122,8 @@ describe("FinancialAdjustmentService", () => {
         });
     });
 
-    it("hands the new adjustment to payroll entries inside the same transaction", async () => {
-        const { repository, payrollEntries, service } = makeService();
+    it("opens the payroll of effectiveAt and links the adjustment in one transaction", async () => {
+        const { repository, payrollEntries, payrolls, service } = makeService();
         payrollEntries.linkAdjustment.mockResolvedValue(PAYROLL_ID);
         repository.getActiveById.mockResolvedValue(row(PAYROLL_ID));
 
@@ -131,6 +134,7 @@ describe("FinancialAdjustmentService", () => {
             { ...input, effectiveAt: expect.any(Date) },
             tx,
         );
+        expect(payrolls.ensurePayrollAt).toHaveBeenCalledWith(COMPANY_ID, created.effectiveAt, tx);
         expect(payrollEntries.linkAdjustment).toHaveBeenCalledWith(COMPANY_ID, created, tx);
         expect(repository.getActiveById).toHaveBeenCalledWith(COMPANY_ID, ID, tx);
     });

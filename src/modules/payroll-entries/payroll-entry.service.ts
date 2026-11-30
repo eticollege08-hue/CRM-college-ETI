@@ -50,7 +50,8 @@ export function calculateHourlyRate(salary: Prisma.Decimal | null, workingHours:
     return salary.div(workingHours).toDecimalPlaces(4);
 }
 
-export function calculateLineAmount(
+// Amount of one counted time entry: hours × multiplier × rate.
+export function calculateTimeAmount(
     hours: Prisma.Decimal,
     multiplier: Prisma.Decimal,
     hourlyRate: Prisma.Decimal,
@@ -58,15 +59,68 @@ export function calculateLineAmount(
     return hours.mul(multiplier).mul(hourlyRate).toDecimalPlaces(2);
 }
 
-// total = Σ line amounts + Σ bonuses − Σ deductions.
-export function calculateTotal(lineAmounts: Prisma.Decimal[], adjustments: LinkedAdjustment[]) {
-    const lines = lineAmounts.reduce((sum, amount) => sum.add(amount), ZERO);
+// total = Σ counted time amounts + Σ bonuses − Σ deductions.
+export function calculateTotal(timeAmounts: Prisma.Decimal[], adjustments: LinkedAdjustment[]) {
+    const times = timeAmounts.reduce((sum, amount) => sum.add(amount), ZERO);
     const total = adjustments.reduce(
         (sum, { type, amount }) => (type === "BONUS" ? sum.add(amount) : sum.sub(amount)),
-        lines,
+        times,
     );
 
     return total.toDecimalPlaces(2);
+}
+
+type CountedTime = {
+    timeTypeId: string;
+    typeName: string;
+    hours: DecimalLike;
+    multiplier: DecimalLike;
+    amount: DecimalLike;
+    timeEntry: { id: string; title: string; startedAt: Date; endedAt: Date };
+};
+
+// Per-type totals for display, built from the counted entries so they can never disagree.
+export function groupTimesByType(times: CountedTime[], hourlyRate: DecimalLike) {
+    const groups = new Map<
+        string,
+        {
+            timeTypeId: string;
+            typeName: string;
+            multiplier: number;
+            hourlyRate: number;
+            hours: Prisma.Decimal;
+            amount: Prisma.Decimal;
+            timeEntries: (CountedTime["timeEntry"] & { hours: number; amount: number })[];
+        }
+    >();
+
+    for (const time of times) {
+        const group = groups.get(time.timeTypeId) ?? {
+            timeTypeId: time.timeTypeId,
+            typeName: time.typeName,
+            multiplier: toNumber(time.multiplier),
+            hourlyRate: toNumber(hourlyRate),
+            hours: ZERO,
+            amount: ZERO,
+            timeEntries: [],
+        };
+        group.hours = group.hours.add(time.hours.toString());
+        group.amount = group.amount.add(time.amount.toString());
+        group.timeEntries.push({
+            ...time.timeEntry,
+            hours: toNumber(time.hours),
+            amount: toNumber(time.amount),
+        });
+        groups.set(time.timeTypeId, group);
+    }
+
+    return [...groups.values()]
+        .map((group) => ({
+            ...group,
+            hours: toNumber(group.hours),
+            amount: toNumber(group.amount),
+        }))
+        .sort((a, b) => a.typeName.localeCompare(b.typeName));
 }
 
 export function durationHours({ startedAt, endedAt }: Pick<ApprovedTime, "startedAt" | "endedAt">) {
@@ -123,20 +177,12 @@ export class PayrollEntryService {
         const employee = { id: entry.employeeId, companyId: actor.companyId };
         if (!(await this.personalData.mayAccess(actor, employee, "salary", "view"))) notFound();
 
+        const { times, adjustments, ...rest } = entry;
+
         return {
-            ...serializeEntry(entry),
-            lines: entry.lines.map(({ timeEntries, ...line }) => ({
-                ...line,
-                hours: toNumber(line.hours),
-                multiplier: toNumber(line.multiplier),
-                hourlyRate: toNumber(line.hourlyRate),
-                amount: toNumber(line.amount),
-                timeEntries: timeEntries.map(({ hours, timeEntry }) => ({
-                    ...timeEntry,
-                    hours: toNumber(hours),
-                })),
-            })),
-            adjustments: entry.adjustments.map(({ adjustment }) => ({
+            ...serializeEntry(rest),
+            lines: groupTimesByType(times, entry.hourlyRate),
+            adjustments: adjustments.map(({ adjustment }) => ({
                 ...adjustment,
                 amount: toNumber(adjustment.amount),
             })),
@@ -168,7 +214,7 @@ export class PayrollEntryService {
             tx,
         );
         for (const time of times) {
-            touched.add(await this.addHours(companyId, payroll, time, tx));
+            touched.add(await this.countTime(companyId, payroll, time, tx));
         }
 
         const adjustments = await this.repository.listUnlinkedAdjustments(
@@ -194,7 +240,7 @@ export class PayrollEntryService {
         if (!payroll) return false;
         assertOpen(payroll.status);
 
-        const entryId = await this.addHours(companyId, payroll, time, tx);
+        const entryId = await this.countTime(companyId, payroll, time, tx);
         await this.recalculateTotal(companyId, entryId, tx);
 
         return true;
@@ -229,9 +275,9 @@ export class PayrollEntryService {
         await this.recalculateTotal(companyId, link.payrollEntryId, tx);
     }
 
-    // After a period change the working hours differ, so rates, line amounts and totals follow.
+    // After a period change the working hours differ, so rates, time amounts and totals follow.
     async recalculateForPeriod(companyId: string, payroll: PayrollPeriod, tx: Client) {
-        const entries = await this.repository.listEntriesWithLines(companyId, payroll.id, tx);
+        const entries = await this.repository.listEntriesWithTimes(companyId, payroll.id, tx);
         for (const entry of entries) {
             const salary = await this.repository.getEmployeeSalary(companyId, entry.employeeId, tx);
             const hourlyRate = calculateHourlyRate(salary?.salary ?? null, payroll.workingHours);
@@ -312,14 +358,14 @@ export class PayrollEntryService {
     }
 
     async recalculateTotal(companyId: string, payrollEntryId: string, tx: Client) {
-        const { lineAmounts, adjustments } = await this.repository.getTotalsInput(
+        const { timeAmounts, adjustments } = await this.repository.getTotalsInput(
             companyId,
             payrollEntryId,
             tx,
         );
         await this.repository.updateTotal(
             payrollEntryId,
-            calculateTotal(lineAmounts, adjustments),
+            calculateTotal(timeAmounts, adjustments),
             tx,
         );
     }
@@ -330,19 +376,16 @@ export class PayrollEntryService {
         companyId: string,
         entry: {
             id: string;
-            lines: { id: string; hours: Prisma.Decimal; multiplier: Prisma.Decimal }[];
+            times: { timeEntryId: string; hours: Prisma.Decimal; multiplier: Prisma.Decimal }[];
         },
         data: { hourlyRate: Prisma.Decimal; currency?: Currency },
         tx: Client,
     ) {
         await this.repository.updateEntryRate(entry.id, data, tx);
-        for (const line of entry.lines) {
-            await this.repository.updateLineRate(
-                line.id,
-                {
-                    hourlyRate: data.hourlyRate,
-                    amount: calculateLineAmount(line.hours, line.multiplier, data.hourlyRate),
-                },
+        for (const time of entry.times) {
+            await this.repository.updateTimeAmount(
+                time.timeEntryId,
+                calculateTimeAmount(time.hours, time.multiplier, data.hourlyRate),
                 tx,
             );
         }
@@ -366,46 +409,32 @@ export class PayrollEntryService {
         );
     }
 
-    private async addHours(
+    // Records one approved time entry in the employee's payroll entry, at most once: the
+    // PayrollEntryTime primary key is the time entry id.
+    private async countTime(
         companyId: string,
         payroll: PayrollPeriod,
         time: ApprovedTime,
         tx: Client,
     ) {
         const entry = await this.ensureEntry(companyId, time.employeeId, payroll, tx);
-        // A time entry is counted at most once: its link row has timeEntryId as primary key.
-        if (await this.repository.findTimeLink(time.id, tx)) return entry.id;
+        if (await this.repository.isTimeCounted(time.id, tx)) return entry.id;
 
         const type = await this.repository.getTimeType(companyId, time.typeId, tx);
         if (!type) throw new ApiError(HttpStatus.NOT_FOUND, PAYROLL_ENTRY_MESSAGES.NOT_FOUND);
 
-        const added = durationHours(time).toDecimalPlaces(2);
-        const line = await this.repository.findLine(entry.id, time.typeId, tx);
-        const hours = line ? line.hours.add(added) : added;
-        const amount = calculateLineAmount(hours, type.multiplier, entry.hourlyRate);
-
-        let lineId: string;
-        if (line) {
-            await this.repository.updateLine(line.id, { hours, amount }, tx);
-            lineId = line.id;
-        } else {
-            const created = await this.repository.createLine(
-                {
-                    companyId,
-                    payrollEntryId: entry.id,
-                    timeTypeId: time.typeId,
-                    typeName: type.name,
-                    hours,
-                    multiplier: type.multiplier,
-                    hourlyRate: entry.hourlyRate,
-                    amount,
-                },
-                tx,
-            );
-            lineId = created.id;
-        }
-        await this.repository.createTimeLink(
-            { timeEntryId: time.id, lineId, companyId, hours: added },
+        const hours = durationHours(time).toDecimalPlaces(2);
+        await this.repository.createTime(
+            {
+                timeEntryId: time.id,
+                payrollEntryId: entry.id,
+                timeTypeId: time.typeId,
+                companyId,
+                typeName: type.name,
+                multiplier: type.multiplier,
+                hours,
+                amount: calculateTimeAmount(hours, type.multiplier, entry.hourlyRate),
+            },
             tx,
         );
 

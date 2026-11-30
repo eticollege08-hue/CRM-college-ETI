@@ -125,6 +125,13 @@ export class PaymentRepository {
         return count > 0;
     }
 
+    async markPayrollPaid(companyId: string, payrollId: string, tx: Client) {
+        await tx.employeePayroll.updateMany({
+            where: { id: payrollId, companyId, isActive: true, status: "CLOSED" },
+            data: { status: "PAID" },
+        });
+    }
+
     // Conditional on the expected status, so concurrent transitions cannot overwrite each other.
     async transition(
         companyId: string,

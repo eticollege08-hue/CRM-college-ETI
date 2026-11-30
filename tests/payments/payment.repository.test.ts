@@ -24,6 +24,7 @@ function makeRepository() {
             updateMany: vi.fn().mockResolvedValue({ count: 1 }),
             deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
+        employeePayroll: { updateMany: vi.fn() },
         $transaction: vi.fn(),
     };
     const repository = new PaymentRepository(client as unknown as PrismaClient);
@@ -156,6 +157,17 @@ describe("PaymentRepository", () => {
         expect(client.employeePayment.updateMany).toHaveBeenCalledWith({
             where: { id: ID, companyId: COMPANY_ID, status: "PENDING" },
             data: { status: "APPROVED" },
+        });
+    });
+
+    it("marks only a CLOSED active payroll of the company as PAID", async () => {
+        const { client, tx, repository } = makeRepository();
+
+        await repository.markPayrollPaid(COMPANY_ID, "payroll-1", tx);
+
+        expect(client.employeePayroll.updateMany).toHaveBeenCalledWith({
+            where: { id: "payroll-1", companyId: COMPANY_ID, isActive: true, status: "CLOSED" },
+            data: { status: "PAID" },
         });
     });
 

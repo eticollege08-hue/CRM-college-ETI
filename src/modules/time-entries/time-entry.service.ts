@@ -1,6 +1,7 @@
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
 import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
+import { payrollService } from "#modules/payrolls/payroll.service.js";
 import { TIME_TYPE_MESSAGES } from "#modules/time-types/time-type.constants.js";
 import { ApiError } from "#utils/error.util.js";
 
@@ -15,6 +16,7 @@ import { timeEntryRepository } from "./time-entry.repository.js";
 import type { Prisma, TimeEntryStatus } from "@prisma/client";
 import type { HierarchyService } from "#modules/hierarchy/hierarchy.service.js";
 import type { PayrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
+import type { PayrollService } from "#modules/payrolls/payroll.service.js";
 import type { JWT } from "#types/common.types.js";
 import type { TimeEntryRepository } from "./time-entry.repository.js";
 import type {
@@ -61,6 +63,7 @@ export class TimeEntryService {
         private readonly repository: TimeEntryRepository = timeEntryRepository,
         private readonly hierarchy: HierarchyService = hierarchyService,
         private readonly payrollEntries: PayrollEntryService = payrollEntryService,
+        private readonly payrolls: PayrollService = payrollService,
     ) {}
 
     async getById(actor: Actor, id: string) {
@@ -187,7 +190,9 @@ export class TimeEntryService {
                 tx,
             );
             if (!changed) conflict(TIME_ENTRY_MESSAGES.NOT_REVIEWABLE);
-            // Approved hours always belong to a payroll: the one covering startedAt.
+            // Approved hours always belong to a payroll: the one covering startedAt, opened
+            // from the company's payroll settings if it does not exist yet.
+            await this.payrolls.ensurePayrollAt(actor.companyId, entry.startedAt, tx);
             if (!(await this.payrollEntries.addApprovedTime(actor.companyId, entry, tx))) {
                 conflict(TIME_ENTRY_MESSAGES.NO_PAYROLL);
             }

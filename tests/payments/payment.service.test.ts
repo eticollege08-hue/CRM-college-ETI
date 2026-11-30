@@ -7,6 +7,7 @@ import { PaymentService } from "../../src/modules/payments/payment.service.js";
 
 import type { PaymentStatus, Role } from "@prisma/client";
 import type { EmployeePersonalDataService } from "../../src/modules/employees/employee-personal-data.service.js";
+import type { PayrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
 import type { PaymentRepository } from "../../src/modules/payments/payment.repository.js";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
@@ -69,17 +70,20 @@ function makeService() {
         transition: vi.fn().mockResolvedValue(true),
         updateDraftAmount: vi.fn().mockResolvedValue(true),
         deleteDraft: vi.fn().mockResolvedValue(true),
+        markPayrollPaid: vi.fn(),
     };
     const personalData = {
         mayAccess: vi.fn().mockResolvedValue(true),
         getSalaryViewScope: vi.fn().mockResolvedValue({ all: true }),
     };
+    const payrollEntries = { isFullyPaid: vi.fn().mockResolvedValue(false) };
     const service = new PaymentService(
         repository as unknown as PaymentRepository,
         personalData as unknown as EmployeePersonalDataService,
+        payrollEntries as unknown as PayrollEntryService,
     );
 
-    return { repository, personalData, service };
+    return { repository, personalData, payrollEntries, service };
 }
 
 describe("PaymentService", () => {
@@ -152,6 +156,43 @@ describe("PaymentService", () => {
                 message: PAYMENT_MESSAGES.PAYROLL_ENTRY_NOT_FOUND,
             });
             expect(repository.create).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("payroll becomes PAID by itself", () => {
+        it("marks the payroll PAID when this payment settles the last open amount", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(payment("APPROVED"))
+                .mockResolvedValueOnce(payment("PAID", NOW));
+            payrollEntries.isFullyPaid.mockResolvedValue(true);
+
+            await service.pay(COMPANY_ID, ID);
+
+            expect(payrollEntries.isFullyPaid).toHaveBeenCalledWith(COMPANY_ID, PAYROLL_ID, tx);
+            expect(repository.markPayrollPaid).toHaveBeenCalledWith(COMPANY_ID, PAYROLL_ID, tx);
+        });
+
+        it("leaves the payroll CLOSED while something is still unpaid", async () => {
+            const { repository, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(payment("APPROVED"))
+                .mockResolvedValueOnce(payment("PAID", NOW));
+
+            await service.pay(COMPANY_ID, ID);
+
+            expect(repository.markPayrollPaid).not.toHaveBeenCalled();
+        });
+
+        it("does not check the payroll on other transitions", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(payment("PENDING"))
+                .mockResolvedValueOnce(payment("APPROVED"));
+
+            await service.approve(COMPANY_ID, ID);
+
+            expect(payrollEntries.isFullyPaid).not.toHaveBeenCalled();
         });
     });
 

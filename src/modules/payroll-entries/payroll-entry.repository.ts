@@ -2,23 +2,15 @@ import prisma from "#config/prisma.config.js";
 
 import type { Currency, Prisma, PrismaClient } from "@prisma/client";
 
-const lineSelect = {
-    id: true,
+// Each approved time entry counted in the payroll entry; grouped by type in the service.
+const timeSelect = {
     timeTypeId: true,
     typeName: true,
     hours: true,
     multiplier: true,
-    hourlyRate: true,
     amount: true,
-    // The approved time entries this line is made of.
-    timeEntries: {
-        select: {
-            hours: true,
-            timeEntry: { select: { id: true, title: true, startedAt: true, endedAt: true } },
-        },
-        orderBy: { timeEntry: { startedAt: "asc" } },
-    },
-} satisfies Prisma.PayrollEntryLineSelect;
+    timeEntry: { select: { id: true, title: true, startedAt: true, endedAt: true } },
+} satisfies Prisma.PayrollEntryTimeSelect;
 
 const entrySelect = {
     id: true,
@@ -33,7 +25,7 @@ const entrySelect = {
 
 const entryDetailsSelect = {
     ...entrySelect,
-    lines: { select: lineSelect, orderBy: { typeName: "asc" } },
+    times: { select: timeSelect, orderBy: { timeEntry: { startedAt: "asc" } } },
     adjustments: {
         select: {
             adjustment: {
@@ -122,44 +114,31 @@ export class PayrollEntryRepository {
         });
     }
 
-    async findLine(payrollEntryId: string, timeTypeId: string, tx: Client) {
-        return await tx.payrollEntryLine.findUnique({
-            where: { payrollEntryId_timeTypeId: { payrollEntryId, timeTypeId } },
-            select: { id: true, hours: true },
-        });
-    }
-
-    async createLine(data: Prisma.PayrollEntryLineCreateManyInput, tx: Client) {
-        return await tx.payrollEntryLine.create({ data, select: { id: true } });
-    }
-
-    async findTimeLink(timeEntryId: string, tx: Client) {
-        return await tx.payrollEntryLineTime.findUnique({
+    async isTimeCounted(timeEntryId: string, tx: Client) {
+        const counted = await tx.payrollEntryTime.findUnique({
             where: { timeEntryId },
-            select: { lineId: true },
+            select: { timeEntryId: true },
         });
+
+        return counted !== null;
     }
 
-    async createTimeLink(data: Prisma.PayrollEntryLineTimeCreateManyInput, tx: Client) {
-        await tx.payrollEntryLineTime.create({ data });
+    async createTime(data: Prisma.PayrollEntryTimeCreateManyInput, tx: Client) {
+        await tx.payrollEntryTime.create({ data });
     }
 
-    async updateLine(
-        id: string,
-        data: { hours: Prisma.Decimal; amount: Prisma.Decimal },
-        tx: Client,
-    ) {
-        await tx.payrollEntryLine.update({ where: { id }, data });
+    async updateTimeAmount(timeEntryId: string, amount: Prisma.Decimal, tx: Client) {
+        await tx.payrollEntryTime.update({ where: { timeEntryId }, data: { amount } });
     }
 
     async listApprovedTime(companyId: string, from: Date, to: Date, tx: Client) {
         return await tx.employeeTimeEntry.findMany({
-            // Only entries not counted in any payroll line yet.
+            // Only entries not counted in any payroll entry yet.
             where: {
                 companyId,
                 status: "APPROVED",
                 startedAt: { gte: from, lt: to },
-                payrollLine: null,
+                payrollTime: null,
             },
             select: { id: true, employeeId: true, typeId: true, startedAt: true, endedAt: true },
             orderBy: { startedAt: "asc" },
@@ -205,8 +184,8 @@ export class PayrollEntryRepository {
     }
 
     async getTotalsInput(companyId: string, payrollEntryId: string, tx: Client) {
-        const [lines, links] = await Promise.all([
-            tx.payrollEntryLine.findMany({
+        const [times, links] = await Promise.all([
+            tx.payrollEntryTime.findMany({
                 where: { companyId, payrollEntryId },
                 select: { amount: true },
             }),
@@ -217,7 +196,7 @@ export class PayrollEntryRepository {
         ]);
 
         return {
-            lineAmounts: lines.map((line) => line.amount),
+            timeAmounts: times.map((time) => time.amount),
             adjustments: links.map((link) => link.adjustment),
         };
     }
@@ -226,13 +205,13 @@ export class PayrollEntryRepository {
         await tx.employeePayrollEntry.update({ where: { id }, data: { totalAmount } });
     }
 
-    async listEntriesWithLines(companyId: string, payrollId: string, tx: Client) {
+    async listEntriesWithTimes(companyId: string, payrollId: string, tx: Client) {
         return await tx.employeePayrollEntry.findMany({
             where: { companyId, payrollId },
             select: {
                 id: true,
                 employeeId: true,
-                lines: { select: { id: true, hours: true, multiplier: true } },
+                times: { select: { timeEntryId: true, hours: true, multiplier: true } },
             },
         });
     }
@@ -259,18 +238,10 @@ export class PayrollEntryRepository {
                 id: true,
                 currency: true,
                 payroll: { select: { workingHours: true } },
-                lines: { select: { id: true, hours: true, multiplier: true } },
+                times: { select: { timeEntryId: true, hours: true, multiplier: true } },
                 _count: { select: { adjustments: true } },
             },
         });
-    }
-
-    async updateLineRate(
-        id: string,
-        data: { hourlyRate: Prisma.Decimal; amount: Prisma.Decimal },
-        tx: Client,
-    ) {
-        await tx.payrollEntryLine.update({ where: { id }, data });
     }
 
     async hasLinkedData(companyId: string, payrollId: string, tx: Client) {
@@ -279,7 +250,7 @@ export class PayrollEntryRepository {
                 companyId,
                 payrollId,
                 OR: [
-                    { lines: { some: {} } },
+                    { times: { some: {} } },
                     { adjustments: { some: {} } },
                     { payments: { some: {} } },
                 ],

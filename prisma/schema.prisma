@@ -44,12 +44,26 @@ model Company {
   employeeTimeEntries          EmployeeTimeEntry[]
   employeeFinancialAdjustments EmployeeFinancialAdjustment[]
   employeePayrollEntries       EmployeePayrollEntry[]
-  payrollEntryLines            PayrollEntryLine[]
-  payrollEntryLineTimes        PayrollEntryLineTime[]
+  payrollEntryTimes            PayrollEntryTime[]
   payrollEntryAdjustments      PayrollEntryAdjustment[]
   employeePayments             EmployeePayment[]
+  payrollSettings              CompanyPayrollSettings?
 
   @@map("companies")
+}
+
+// Days of the month on which a payroll period starts, e.g. [1] monthly, [25] from the 25th,
+// [1, 16] twice a month. Payrolls are opened from this automatically; a company without a row
+// uses [1]. Days past a month's end fall on its last day.
+model CompanyPayrollSettings {
+  companyId String @id @map("company_id")
+  startDays Int[]  @default([1]) @map("start_days")
+
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@map("company_payroll_settings")
 }
 
 model Employee {
@@ -119,7 +133,7 @@ model EmployeeTimeType {
 
   company             Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeTimeEntries EmployeeTimeEntry[]
-  payrollEntryLines   PayrollEntryLine[]
+  payrollEntryTimes   PayrollEntryTime[]
 
   @@unique([id, companyId])
   @@unique([companyId, activeName])
@@ -159,8 +173,8 @@ model EmployeeTimeEntry {
   company    Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   approvedBy Employee?        @relation("TimeEntryApprover", fields: [approvedById], references: [id], onDelete: Restrict)
 
-  // Set once the entry is approved and its hours are counted in a payroll line.
-  payrollLine PayrollEntryLineTime?
+  // Set once the entry is approved and counted in a payroll entry.
+  payrollTime PayrollEntryTime?
 
   @@unique([id, companyId])
   @@index([employeeId, startedAt])
@@ -248,7 +262,7 @@ model EmployeePayrollEntry {
   payroll  EmployeePayroll @relation(fields: [payrollId, companyId], references: [id, companyId], onDelete: Restrict)
   company  Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
-  lines       PayrollEntryLine[]
+  times       PayrollEntryTime[]
   adjustments PayrollEntryAdjustment[]
   payments    EmployeePayment[]
 
@@ -260,53 +274,34 @@ model EmployeePayrollEntry {
   @@map("employee_payroll_entry")
 }
 
-model PayrollEntryLine {
-  id             String @id @default(dbgenerated("gen_random_uuid()"))
+// One approved time entry counted in an employee's payroll entry. The primary key on
+// timeEntryId makes counting it twice impossible; per-type totals are grouped on read.
+model PayrollEntryTime {
+  timeEntryId    String @id @map("time_entry_id")
   payrollEntryId String @map("payroll_entry_id")
   timeTypeId     String @map("time_type_id")
   companyId      String @map("company_id")
 
-  typeName String @map("type_name")
-
-  hours      Decimal @db.Decimal(10, 2)
+  // Snapshots, so renaming or re-versioning the type never changes counted money.
+  typeName   String  @map("type_name")
   multiplier Decimal @db.Decimal(5, 2)
-  hourlyRate Decimal @map("hourly_rate") @db.Decimal(14, 4)
-  amount     Decimal @db.Decimal(12, 2)
 
+  hours  Decimal @db.Decimal(10, 2)
+  // hours × multiplier × payroll entry hourlyRate; recalculated when that rate changes.
+  amount Decimal @db.Decimal(12, 2)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  timeEntry    EmployeeTimeEntry    @relation(fields: [timeEntryId, companyId], references: [id, companyId], onDelete: Restrict)
   payrollEntry EmployeePayrollEntry @relation(fields: [payrollEntryId, companyId], references: [id, companyId], onDelete: Restrict)
   timeType     EmployeeTimeType     @relation(fields: [timeTypeId, companyId], references: [id, companyId], onDelete: Restrict)
   company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
-  timeEntries PayrollEntryLineTime[]
-
-  @@unique([id, companyId])
-  @@unique([payrollEntryId, timeTypeId])
+  @@unique([timeEntryId, companyId])
   @@index([payrollEntryId])
   @@index([timeTypeId])
   @@index([companyId])
-  @@map("payroll_entry_line")
-}
-
-// Which approved time entry is counted in which payroll line. The primary key on timeEntryId
-// makes counting an entry twice impossible; composite FKs keep both sides in one company.
-model PayrollEntryLineTime {
-  timeEntryId String @id @map("time_entry_id")
-  lineId      String @map("line_id")
-  companyId   String @map("company_id")
-
-  // Hours this entry added to the line, so they can be subtracted again.
-  hours Decimal @db.Decimal(10, 2)
-
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  timeEntry EmployeeTimeEntry @relation(fields: [timeEntryId, companyId], references: [id, companyId], onDelete: Restrict)
-  line      PayrollEntryLine  @relation(fields: [lineId, companyId], references: [id, companyId], onDelete: Restrict)
-  company   Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
-
-  @@unique([timeEntryId, companyId])
-  @@index([lineId])
-  @@index([companyId])
-  @@map("payroll_entry_line_time")
+  @@map("payroll_entry_time")
 }
 
 model PayrollEntryAdjustment {

@@ -3,13 +3,15 @@ import {
     employeePersonalDataService,
     salaryScopeWhere,
 } from "#modules/employees/employee-personal-data.service.js";
+import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
 import { ApiError } from "#utils/error.util.js";
 
 import { PAYMENT_MESSAGES } from "./payment.constants.js";
 import { paymentRepository } from "./payment.repository.js";
 
-import type { Currency, PaymentStatus } from "@prisma/client";
+import type { Currency, PaymentStatus, Prisma } from "@prisma/client";
 import type { EmployeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
+import type { PayrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
 import type { JWT } from "#types/common.types.js";
 import type { PaymentRepository } from "./payment.repository.js";
 import type { PaymentCreateInput, PaymentListQuery, PaymentUpdateInput } from "./payment.types.js";
@@ -36,6 +38,7 @@ export class PaymentService {
     constructor(
         private readonly repository: PaymentRepository = paymentRepository,
         private readonly personalData: EmployeePersonalDataService = employeePersonalDataService,
+        private readonly payrollEntries: PayrollEntryService = payrollEntryService,
     ) {}
 
     // Payments reveal pay, so reading follows the salary rule of employeePersonalDataService.
@@ -159,6 +162,7 @@ export class PaymentService {
         );
     }
 
+    // The payment that settles the last open amount also marks its payroll PAID.
     async pay(companyId: string, id: string) {
         return await this.move(
             companyId,
@@ -166,6 +170,11 @@ export class PaymentService {
             "APPROVED",
             { status: "PAID", paidAt: new Date() },
             PAYMENT_MESSAGES.NOT_PAYABLE,
+            async (tx, payrollId) => {
+                if (await this.payrollEntries.isFullyPaid(companyId, payrollId, tx)) {
+                    await this.repository.markPayrollPaid(companyId, payrollId, tx);
+                }
+            },
         );
     }
 
@@ -184,6 +193,7 @@ export class PaymentService {
         from: PaymentStatus,
         data: { status: PaymentStatus; paidAt?: Date },
         invalidMessage: string,
+        after?: (tx: Prisma.TransactionClient, payrollId: string) => Promise<void>,
     ) {
         return await this.repository.transaction(async (tx) => {
             if (!(await this.repository.getById(companyId, id, tx))) notFound();
@@ -193,6 +203,7 @@ export class PaymentService {
 
             const updated = await this.repository.getById(companyId, id, tx);
             if (!updated) notFound();
+            if (after) await after(tx, updated.payrollEntry.payrollId);
 
             return serialize(updated);
         });

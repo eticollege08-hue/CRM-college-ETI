@@ -6,6 +6,7 @@ import { PayrollService, validatePeriod } from "../../src/modules/payrolls/payro
 
 import type { PayrollStatus, Prisma } from "@prisma/client";
 import type { PayrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
+import type { PayrollSettingsService } from "../../src/modules/payroll-settings/payroll-settings.service.js";
 import type { PayrollRepository } from "../../src/modules/payrolls/payroll.repository.js";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
@@ -39,6 +40,8 @@ function makeService() {
         moveEntries: vi.fn(),
         transition: vi.fn().mockResolvedValue(true),
         hasLinkedDataOutside: vi.fn().mockResolvedValue(false),
+        findActiveAt: vi.fn().mockResolvedValue(null),
+        listActiveOverlapping: vi.fn().mockResolvedValue([]),
     };
     const payrollEntries = {
         createForPayroll: vi.fn(),
@@ -49,12 +52,14 @@ function makeService() {
         hasPendingTime: vi.fn().mockResolvedValue(false),
         isFullyPaid: vi.fn().mockResolvedValue(true),
     };
+    const settings = { getStartDays: vi.fn().mockResolvedValue([1]) };
     const service = new PayrollService(
         repository as unknown as PayrollRepository,
         payrollEntries as unknown as PayrollEntryService,
+        settings as unknown as PayrollSettingsService,
     );
 
-    return { repository, payrollEntries, service };
+    return { repository, payrollEntries, settings, service };
 }
 
 describe("validatePeriod", () => {
@@ -96,45 +101,79 @@ describe("PayrollService", () => {
         });
     });
 
-    describe("create", () => {
-        const period = { periodStart: day(16), periodEnd: day(30) };
+    describe("ensurePayrollAt", () => {
+        // Kyiv midnight as an instant (UTC+2 in November and December).
+        const kyiv = (date: string) =>
+            new Date(new Date(`${date}T00:00:00Z`).getTime() - 2 * 3600e3);
+        const at = new Date("2026-11-20T10:00:00.000Z");
 
-        it("creates the payroll with working hours and its entries in one transaction", async () => {
+        it("returns the payroll that already covers the moment", async () => {
             const { repository, payrollEntries, service } = makeService();
-            const created = { id: NEW_ID, ...period, workingHours: 88, createdAt };
+            repository.findActiveAt.mockResolvedValue(current);
+
+            await expect(service.ensurePayrollAt(COMPANY_ID, at, tx)).resolves.toBe(current);
+            expect(repository.create).not.toHaveBeenCalled();
+            expect(payrollEntries.createForPayroll).not.toHaveBeenCalled();
+        });
+
+        it("opens the period from the settings with working hours and entries", async () => {
+            const { repository, payrollEntries, settings, service } = makeService();
+            settings.getStartDays.mockResolvedValue([1, 16]);
+            const created = { ...current, id: NEW_ID };
             repository.create.mockResolvedValue(created);
 
-            await expect(service.create(COMPANY_ID, period)).resolves.toEqual(created);
+            await expect(service.ensurePayrollAt(COMPANY_ID, at, tx)).resolves.toBe(created);
 
-            expect(repository.transaction).toHaveBeenCalledTimes(1);
-            expect(repository.findActiveOverlap).toHaveBeenCalledWith(COMPANY_ID, period, null, tx);
-            // 16 Nov 02:00 – 30 Nov 02:00 Kyiv touches 11 weekdays.
+            // 16 Nov – 1 Dec 2026, Kyiv dates: 11 weekdays.
             expect(repository.create).toHaveBeenCalledWith(
                 COMPANY_ID,
-                { ...period, workingHours: 88 },
+                {
+                    periodStart: kyiv("2026-11-16"),
+                    periodEnd: kyiv("2026-12-01"),
+                    workingHours: 88,
+                },
                 tx,
             );
+            expect(settings.getStartDays).toHaveBeenCalledWith(COMPANY_ID, tx);
             expect(payrollEntries.createForPayroll).toHaveBeenCalledWith(COMPANY_ID, created, tx);
         });
 
-        it("rejects an overlapping period with 409", async () => {
+        it("starts after a payroll that already reaches into the period", async () => {
             const { repository, service } = makeService();
-            repository.findActiveOverlap.mockResolvedValue({ id: ID });
+            repository.listActiveOverlapping.mockResolvedValue([
+                { periodStart: kyiv("2026-10-25"), periodEnd: kyiv("2026-11-10") },
+            ]);
+            repository.create.mockResolvedValue(current);
 
-            await expect(service.create(COMPANY_ID, period)).rejects.toMatchObject({
-                status: HttpStatus.CONFLICT,
-                message: PAYROLL_MESSAGES.OVERLAP,
-            });
-            expect(repository.create).not.toHaveBeenCalled();
+            await service.ensurePayrollAt(COMPANY_ID, at, tx);
+
+            expect(repository.create).toHaveBeenCalledWith(
+                COMPANY_ID,
+                expect.objectContaining({
+                    periodStart: kyiv("2026-11-10"),
+                    periodEnd: kyiv("2026-12-01"),
+                }),
+                tx,
+            );
         });
 
-        it("rejects an invalid period before opening a transaction", async () => {
+        it("ends where a later payroll already starts", async () => {
             const { repository, service } = makeService();
+            repository.listActiveOverlapping.mockResolvedValue([
+                { periodStart: kyiv("2026-11-25"), periodEnd: kyiv("2026-12-25") },
+            ]);
+            repository.create.mockResolvedValue(current);
 
-            await expect(
-                service.create(COMPANY_ID, { periodStart: day(2), periodEnd: day(1) }),
-            ).rejects.toMatchObject({ status: HttpStatus.UNPROCESSABLE_ENTITY });
-            expect(repository.transaction).not.toHaveBeenCalled();
+            await service.ensurePayrollAt(COMPANY_ID, at, tx);
+
+            expect(repository.create).toHaveBeenCalledWith(
+                COMPANY_ID,
+                expect.objectContaining({
+                    periodStart: kyiv("2026-11-01"),
+                    periodEnd: kyiv("2026-11-25"),
+                }),
+                tx,
+            );
         });
     });
 
@@ -373,42 +412,6 @@ describe("PayrollService", () => {
                 message: PAYROLL_MESSAGES.NOT_REOPENABLE,
             });
             expect(repository.transition).not.toHaveBeenCalled();
-        });
-
-        it("marks a fully paid CLOSED payroll as PAID", async () => {
-            const { repository, payrollEntries, service } = makeService();
-            repository.getActiveById.mockResolvedValue(withStatus("CLOSED"));
-
-            await expect(service.markPaid(COMPANY_ID, ID)).resolves.toMatchObject({
-                status: "PAID",
-            });
-            expect(payrollEntries.isFullyPaid).toHaveBeenCalledWith(COMPANY_ID, ID, tx);
-            expect(repository.transition).toHaveBeenCalledWith(
-                COMPANY_ID,
-                ID,
-                "CLOSED",
-                "PAID",
-                tx,
-            );
-        });
-
-        it("refuses PAID while some entry is not fully paid", async () => {
-            const { repository, payrollEntries, service } = makeService();
-            repository.getActiveById.mockResolvedValue(withStatus("CLOSED"));
-            payrollEntries.isFullyPaid.mockResolvedValue(false);
-
-            await expect(service.markPaid(COMPANY_ID, ID)).rejects.toMatchObject({
-                message: PAYROLL_MESSAGES.NOT_FULLY_PAID,
-            });
-        });
-
-        it.each(["OPEN", "PAID"] as const)("refuses PAID from %s", async (status) => {
-            const { repository, service } = makeService();
-            repository.getActiveById.mockResolvedValue(withStatus(status));
-
-            await expect(service.markPaid(COMPANY_ID, ID)).rejects.toMatchObject({
-                message: PAYROLL_MESSAGES.NOT_PAYABLE,
-            });
         });
 
         it("returns 404 for a payroll of another company", async () => {

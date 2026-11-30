@@ -7,7 +7,7 @@ import { validateBody, validateParams } from "#middlewares/validate.middleware.j
 import { uuidSchema } from "#schemas/id.schema.js";
 
 import { payrollController } from "./payroll.controller.js";
-import { payrollCreateSchema, payrollUpdateSchema } from "./payroll.schema.js";
+import { payrollUpdateSchema } from "./payroll.schema.js";
 
 const router = Router();
 // Periods hold no pay data, so every role may read them (e.g. to open its own entries).
@@ -16,7 +16,6 @@ const write = [accessFor(["OWNER", "HR"]), checkAuthOrigin];
 
 router.get("/", read, asyncCatch(payrollController.getAll));
 router.get("/:id", read, validateParams(uuidSchema), asyncCatch(payrollController.getById));
-router.post("/", ...write, validateBody(payrollCreateSchema), asyncCatch(payrollController.create));
 router.patch(
     "/:id",
     ...write,
@@ -26,7 +25,8 @@ router.patch(
 );
 router.delete("/:id", ...write, validateParams(uuidSchema), asyncCatch(payrollController.delete));
 
-// One route per status transition; the target status is never taken from the body.
+// Payrolls open themselves (see payrollService.ensurePayrollAt) and become PAID with the
+// last payment; HR only closes (freezes amounts) and reopens them.
 router.patch(
     "/:id/close",
     ...write,
@@ -38,12 +38,6 @@ router.patch(
     ...write,
     validateParams(uuidSchema),
     asyncCatch(payrollController.reopen),
-);
-router.patch(
-    "/:id/pay",
-    ...write,
-    validateParams(uuidSchema),
-    asyncCatch(payrollController.markPaid),
 );
 
 export default router;

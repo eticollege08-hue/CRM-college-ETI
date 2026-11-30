@@ -10,6 +10,7 @@ import {
 import type { Prisma, Role, TimeEntryStatus } from "@prisma/client";
 import type { HierarchyService } from "../../src/modules/hierarchy/hierarchy.service.js";
 import type { PayrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
+import type { PayrollService } from "../../src/modules/payrolls/payroll.service.js";
 import type { TimeEntryRepository } from "../../src/modules/time-entries/time-entry.repository.js";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
@@ -67,13 +68,15 @@ function makeService() {
         addApprovedTime: vi.fn().mockResolvedValue(true),
         isPeriodOpen: vi.fn().mockResolvedValue(true),
     };
+    const payrolls = { ensurePayrollAt: vi.fn().mockResolvedValue({ id: "payroll-1" }) };
     const service = new TimeEntryService(
         repository as unknown as TimeEntryRepository,
         hierarchy as unknown as HierarchyService,
         payrollEntries as unknown as PayrollEntryService,
+        payrolls as unknown as PayrollService,
     );
 
-    return { repository, hierarchy, payrollEntries, service };
+    return { repository, hierarchy, payrollEntries, payrolls, service };
 }
 
 const interval = { startedAt: at("09:00"), endedAt: at("10:00") };
@@ -501,7 +504,7 @@ describe("TimeEntryService", () => {
         });
 
         it("approves PENDING -> APPROVED with the reviewer taken from the JWT account", async () => {
-            const { repository, payrollEntries, service } = makeService();
+            const { repository, payrollEntries, payrolls, service } = makeService();
             repository.getById
                 .mockResolvedValueOnce(entry("PENDING"))
                 .mockResolvedValueOnce(entry("APPROVED"));
@@ -519,6 +522,11 @@ describe("TimeEntryService", () => {
                     approvedById: ACTOR_EMPLOYEE_ID,
                     rejectionReason: null,
                 },
+                tx,
+            );
+            expect(payrolls.ensurePayrollAt).toHaveBeenCalledWith(
+                COMPANY_ID,
+                entry("PENDING").startedAt,
                 tx,
             );
             expect(payrollEntries.addApprovedTime).toHaveBeenCalledWith(

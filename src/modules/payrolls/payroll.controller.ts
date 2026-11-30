@@ -11,12 +11,10 @@ export class PayrollController {
     constructor(private readonly service: PayrollService = payrollService) {
         this.getAll = this.getAll.bind(this);
         this.getById = this.getById.bind(this);
-        this.create = this.create.bind(this);
         this.update = this.update.bind(this);
         this.delete = this.delete.bind(this);
         this.close = this.close.bind(this);
         this.reopen = this.reopen.bind(this);
-        this.markPaid = this.markPaid.bind(this);
     }
 
     async close(req: Request, res: Response) {
@@ -42,15 +40,6 @@ export class PayrollController {
         });
     }
 
-    async markPaid(req: Request, res: Response) {
-        const payroll = await this.service.markPaid(
-            getAuthUser(req).companyId,
-            String(req.params.id),
-        );
-
-        res.status(HttpStatus.OK).json({ success: true, message: PAYROLL_MESSAGES.PAID, payroll });
-    }
-
     async getAll(req: Request, res: Response) {
         const payrolls = await this.service.getAll(getAuthUser(req).companyId);
 
@@ -64,16 +53,6 @@ export class PayrollController {
         );
 
         res.status(HttpStatus.OK).json({ success: true, payroll });
-    }
-
-    async create(req: Request, res: Response) {
-        const payroll = await this.service.create(getAuthUser(req).companyId, req.body);
-
-        res.status(HttpStatus.CREATED).json({
-            success: true,
-            message: PAYROLL_MESSAGES.CREATED,
-            payroll,
-        });
     }
 
     async update(req: Request, res: Response) {
