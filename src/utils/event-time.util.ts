@@ -33,8 +33,15 @@ export function localDate(instant: Date, timeZone: string): string {
         .toString();
 }
 
-export function validEventRange(startsAt: Date, endsAt: Date, timeZone: string): boolean {
+// Absences may span several days (up to maxDays); other events must stay within one local day.
+export function validEventRange(
+    startsAt: Date,
+    endsAt: Date,
+    timeZone: string,
+    multiDay?: { maxDays: number },
+): boolean {
     if (startsAt >= endsAt) return false;
+    if (multiDay) return endsAt.getTime() - startsAt.getTime() <= multiDay.maxDays * 86_400_000;
     const date = localDate(startsAt, timeZone);
     const bounds = dayBounds(date, timeZone);
     // The exclusive end may be exactly midnight, but a full local day is out of scope.

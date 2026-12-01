@@ -4,7 +4,7 @@
 <div class="app-shell">{% include "partials/sidebar.njk" %}<main class="workspace">
 <h1>{{ employee.fullName or employee.userAccount.email or "Employee" }}</h1>
 {% if employee.imageId %}<img width="96" src="/api/employees/{{ employee.id }}/photo" alt="Employee photo">{% endif %}
-<dl>{% for key in ["level","position","experience","certifications"] %}<dt>{{ key | capitalize }}</dt><dd>{{ employee[key] }}</dd>{% endfor %}
+<dl>{% for key in ["position","experience","certifications"] %}<dt>{{ key | capitalize }}</dt><dd>{{ employee[key] }}</dd>{% endfor %}
 <dt>Manager</dt><dd>{% for link in employee.managers %}{{ link.manager.fullName }} {% endfor %}</dd>
 <dt>Projects</dt><dd>{% for item in employee.memberships %}{{ item.project.title }} {% endfor %}</dd>
 {% if employee.salary is defined %}<dt>Salary</dt><dd>{{ employee.salary }} {{ employee.currency }}</dd>{% endif %}</dl>

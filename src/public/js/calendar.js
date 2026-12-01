@@ -1,21 +1,54 @@
 const root = document.querySelector("[data-calendar]");
 if (root) {
+    const LOCALE = "en-GB";
+    const TYPE_LABELS = {
+        MEETING: "Meeting",
+        LEAVE: "Leave",
+        SICK_LEAVE: "Sick Leave",
+        VACATION: "Vacation",
+        TIME_OFF: "Time Off",
+        ROOM_BOOKING: "Room Booking",
+    };
+    const ALL_DAY_START = "00:00";
+    const ALL_DAY_END = "23:59";
     const grid = document.querySelector("#calendar-grid");
     const title = document.querySelector("#period-title");
-    const status = document.querySelector("#calendar-status");
     const state = document.querySelector("#calendar-state");
+    const typeDialog = document.querySelector("#type-dialog");
     const dialog = document.querySelector("#event-dialog");
+    const membersDialog = document.querySelector("#members-dialog");
     const detailDialog = document.querySelector("#event-detail-dialog");
     const deleteDialog = document.querySelector("#delete-dialog");
     const form = document.querySelector("#event-form");
+    const formMessage = document.querySelector("#event-form-message");
+    const memberOptions = document.querySelector("#member-options");
+    const memberChips = document.querySelector("#member-chips");
+    const membersField = document.querySelector("#members-field");
+    const endDateField = document.querySelector("#end-date-field");
+    const whenRow = document.querySelector(".event-when");
+    const addYourselfButton = document.querySelector("#add-yourself");
+    const deleteInput = document.querySelector("#delete-confirmation");
+    const deleteButton = document.querySelector("#confirm-delete");
     const timeZone = root.dataset.timeZone || "UTC";
+    const ownEmployeeId = root.dataset.employeeId || "";
     const events = new Map();
-    let cursor = new Date(`${root.dataset.month}-01T12:00:00`);
-    let view = "month";
+    const selectedMembers = new Map();
+    let cursor = root.dataset.today?.startsWith(root.dataset.month)
+        ? new Date(`${root.dataset.today}T12:00:00`)
+        : new Date(`${root.dataset.month}-01T12:00:00`);
+    let miniCursor = new Date(cursor.getFullYear(), cursor.getMonth(), 1, 12);
     let editing = null;
     let deleting = null;
+
     const formatDate = (date, options) =>
-        new Intl.DateTimeFormat(undefined, { ...options, timeZone }).format(date);
+        new Intl.DateTimeFormat(LOCALE, { ...options, timeZone }).format(date);
+    const formatTime = (date, zone = timeZone) =>
+        new Intl.DateTimeFormat(LOCALE, {
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+            timeZone: zone,
+        }).format(date);
     const dateKey = (date) => {
         const parts = new Intl.DateTimeFormat("en-CA", {
             timeZone,
@@ -26,6 +59,9 @@ if (root) {
         const part = (type) => parts.find((item) => item.type === type)?.value || "";
         return `${part("year")}-${part("month")}-${part("day")}`;
     };
+    // Calendar cells are local noon dates, so their key must not be shifted by the page time zone.
+    const cellKey = (date) =>
+        `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     const dayAt = (date, delta) => {
         const value = new Date(date);
         value.setDate(value.getDate() + delta);
@@ -70,6 +106,28 @@ if (root) {
         );
         return new Date(local.getTime() - (represented - local.getTime())).toISOString();
     };
+    // The API has no all-day flag, so whole local days are shown as "All day": 00:00–23:59 for
+    // one-day events, or midnight to midnight (exclusive end) for absences spanning days.
+    const isAllDay = (event) => {
+        const zone = event.timeZone || timeZone;
+        const [startDate, startTime] = localInput(event.startsAt, zone).split("T");
+        const [endDate, endTime] = localInput(event.endsAt, zone).split("T");
+        if (startTime !== ALL_DAY_START) return false;
+        if (startDate === endDate) return endTime >= ALL_DAY_END;
+        return endTime === ALL_DAY_START;
+    };
+    const addDays = (isoDate, days) => {
+        const [year, month, day] = isoDate.split("-").map(Number);
+        return cellKey(new Date(year, month - 1, day + days, 12));
+    };
+    // New events cannot start before today (the server enforces the same rule).
+    const isPastKey = (key) => key < root.dataset.today;
+    // Start of the event being edited: an ongoing event keeps its past start unless it is moved.
+    let initialStart = null;
+    const startKey = () => `${form.elements.date.value}T${form.elements.startTime.value}`;
+    // Last local day an event occupies; an exclusive midnight end belongs to the previous day.
+    const lastDayKey = (event) => dateKey(new Date(new Date(event.endsAt).getTime() - 1));
+
     function add(parent, tag, className, text) {
         const element = document.createElement(tag);
         if (className) element.className = className;
@@ -87,241 +145,636 @@ if (root) {
             ...options,
         });
         const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.message || "Could not complete the request.");
+        // The session ended while the page was open: sign in again and come back here.
+        if (response.status === 401) {
+            const params = new URLSearchParams({
+                next: `${window.location.pathname}${window.location.search}`,
+                reason: "expired",
+            });
+            window.location.assign(`/login?${params}`);
+            return new Promise(() => {});
+        }
+        if (!response.ok) {
+            const error = new Error(result.message || "Could not complete the request.");
+            error.status = response.status;
+            throw error;
+        }
         return result;
     }
+
+    function showToast(kind, heading, text) {
+        const container = document.querySelector("#calendar-toasts");
+        const toast = add(container, "div", `cal-toast${kind === "error" ? " is-error" : ""}`);
+        toast.setAttribute("role", kind === "error" ? "alert" : "status");
+        const copy = add(toast, "div");
+        add(copy, "strong", "", heading);
+        add(copy, "span", "", text);
+        const close = add(toast, "button", "cal-close");
+        close.type = "button";
+        close.setAttribute("aria-label", "Dismiss notification");
+        const remove = () => toast.remove();
+        close.addEventListener("click", remove);
+        window.setTimeout(remove, 6000);
+    }
+
+    // Six rows fit every month, so the grid height never changes between months.
+    const GRID_DAYS = 42;
     function visibleDates() {
-        if (view === "day") return [new Date(cursor)];
-        if (view === "week") {
-            const monday = dayAt(cursor, -mondayOffset(cursor));
-            return Array.from({ length: 7 }, (_, index) => dayAt(monday, index));
-        }
         const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1, 12);
         const start = dayAt(first, -mondayOffset(first));
-        return Array.from({ length: 42 }, (_, index) => dayAt(start, index));
+        return Array.from({ length: GRID_DAYS }, (_, index) => dayAt(start, index));
     }
-    function paint() {
+    function eventLabel(event) {
+        if (isAllDay(event)) return `All day ${event.title}`;
+        const start = formatTime(new Date(event.startsAt));
+        const end = formatTime(new Date(event.endsAt));
+        return `${start}-${end} ${event.title}`;
+    }
+    function addEventChip(parent, event) {
+        const item = add(parent, "button", `calendar-event event-${event.type.toLowerCase()}`);
+        item.type = "button";
+        add(item, "span", "", eventLabel(event));
+        item.title = `${event.title}${event.description ? ` — ${event.description}` : ""}`;
+        item.addEventListener("click", () => {
+            closeDayPopover();
+            showDetails(event);
+        });
+    }
+
+    /* "N more" opens all events of the day above the grid, so rows never change height. */
+    let openPopover = null;
+    function closeDayPopover() {
+        if (!openPopover) return;
+        openPopover.cell.classList.remove("has-popover");
+        openPopover.element.remove();
+        openPopover.trigger.setAttribute("aria-expanded", "false");
+        openPopover = null;
+    }
+    function openDayPopover(cell, trigger, date, dayEvents, alignBottom) {
+        closeDayPopover();
+        const popover = add(cell, "div", `calendar-day-popover${alignBottom ? " is-bottom" : ""}`);
+        popover.setAttribute("role", "dialog");
+        popover.setAttribute("aria-label", formatDate(date, { dateStyle: "full" }));
+        const head = add(popover, "div", "calendar-day-popover-head");
+        add(
+            head,
+            "span",
+            "",
+            formatDate(date, { weekday: "short", day: "numeric", month: "short" }),
+        );
+        const close = add(head, "button", "cal-close");
+        close.type = "button";
+        close.setAttribute("aria-label", "Close");
+        close.addEventListener("click", () => {
+            closeDayPopover();
+            trigger.focus();
+        });
+        for (const event of dayEvents) addEventChip(popover, event);
+        cell.classList.add("has-popover");
+        trigger.setAttribute("aria-expanded", "true");
+        openPopover = { cell, element: popover, trigger };
+        close.focus();
+    }
+    document.addEventListener("click", (event) => {
+        if (
+            openPopover &&
+            !openPopover.element.contains(event.target) &&
+            event.target !== openPopover.trigger
+        )
+            closeDayPopover();
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || !openPopover) return;
+        const { trigger } = openPopover;
+        closeDayPopover();
+        trigger.focus();
+    });
+
+    function paint({ loading = false, reveal = false } = {}) {
+        closeDayPopover();
         const days = visibleDates();
-        title.textContent =
-            view === "month"
-                ? formatDate(cursor, { month: "long", year: "numeric" })
-                : view === "week"
-                  ? `${formatDate(days[0], { month: "short", day: "numeric" })} – ${formatDate(days[6], { month: "short", day: "numeric", year: "numeric" })}`
-                  : formatDate(cursor, {
-                        weekday: "long",
-                        month: "long",
-                        day: "numeric",
-                        year: "numeric",
-                    });
+        const rows = days.length / 7;
+        title.textContent = formatDate(cursor, { month: "long", year: "numeric" });
+        paintMini();
         grid.replaceChildren();
-        grid.className = `calendar-grid ${view === "day" ? "calendar-daily" : `calendar-${view}`}`;
-        if (view === "month")
-            for (const weekday of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
-                add(grid, "div", "calendar-weekday", weekday);
-        for (const date of days) {
-            const cell = add(
-                grid,
-                "section",
-                `calendar-day${dateKey(date) === root.dataset.today ? " is-today" : ""}${date.getMonth() !== cursor.getMonth() && view === "month" ? " is-outside" : ""}`,
-            );
-            const dayButton = add(cell, "button", "calendar-day-number", String(date.getDate()));
-            dayButton.type = "button";
-            dayButton.setAttribute("aria-label", `Show ${formatDate(date, { dateStyle: "full" })}`);
-            dayButton.addEventListener("click", () => {
-                cursor = new Date(date);
-                view = "day";
-                paint();
-            });
-            const dayEvents = [...events.values()]
-                .filter(
-                    (event) =>
-                        dateKey(new Date(event.startsAt)) === dateKey(date) ||
-                        (dateKey(new Date(event.startsAt)) < dateKey(date) &&
-                            dateKey(new Date(event.endsAt)) >= dateKey(date)),
-                )
-                .filter((event) => {
-                    const type = document.querySelector("#event-type-filter").value;
-                    const query = document
-                        .querySelector("#event-search")
-                        .value.trim()
-                        .toLocaleLowerCase();
-                    return (
-                        (!type || type === event.type) &&
-                        (!query ||
-                            `${event.title} ${event.description || ""}`
-                                .toLocaleLowerCase()
-                                .includes(query))
-                    );
-                });
-            const visibleEvents = view === "month" ? dayEvents.slice(0, 2) : dayEvents;
-            for (const event of visibleEvents) {
-                const item = add(
-                    cell,
-                    "button",
-                    `calendar-event event-${event.type.toLowerCase()}`,
-                    `${event.allDay ? "All day · " : `${formatDate(new Date(event.startsAt), { hour: "2-digit", minute: "2-digit" })} · `}${event.title}`,
+        grid.classList.toggle("is-loading", loading);
+        grid.classList.toggle("is-revealing", reveal);
+        grid.classList.remove("is-fading");
+        grid.setAttribute("aria-busy", String(loading));
+        for (const weekday of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+            add(grid, "div", "calendar-weekday", weekday);
+        const visibleEvents = loading ? [] : [...events.values()];
+        for (const [index, date] of days.entries()) {
+            const key = cellKey(date);
+            const outside = date.getMonth() !== cursor.getMonth();
+            const classes = ["calendar-day"];
+            if (key === root.dataset.today) classes.push("is-today");
+            if (outside) classes.push("is-outside");
+            if (date.getDay() === 0 || date.getDay() === 6) classes.push("is-weekend");
+            const cell = add(grid, "section", classes.join(" "));
+            const label =
+                date.getDate() === 1
+                    ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(
+                          date,
+                      )
+                    : String(date.getDate());
+            // Clicking empty space in a cell (or its day number) creates an event on that date;
+            // past days cannot get new events, so they are not clickable.
+            const past = isPastKey(key);
+            if (past) cell.classList.add("is-past");
+            const dayNumber = add(cell, "button", "calendar-day-number", label);
+            if (date.getDate() === 1) {
+                // The month sits above the day so the first day of a month fits the round marker.
+                const month = document.createElement("span");
+                month.className = "calendar-day-month";
+                month.textContent = new Intl.DateTimeFormat("en-US", { month: "short" }).format(
+                    date,
                 );
-                item.type = "button";
-                item.title = `${event.title}${event.description ? ` — ${event.description}` : ""}`;
-                item.addEventListener("click", () => showDetails(event));
+                const dayOfMonth = document.createElement("span");
+                dayOfMonth.textContent = "1";
+                dayNumber.replaceChildren(month, dayOfMonth);
             }
-            if (dayEvents.length > visibleEvents.length) {
-                const more = add(
-                    cell,
-                    "button",
-                    "calendar-more",
-                    `+ ${dayEvents.length - visibleEvents.length} more`,
-                );
+            dayNumber.type = "button";
+            dayNumber.disabled = past;
+            dayNumber.setAttribute(
+                "aria-label",
+                past
+                    ? formatDate(date, { dateStyle: "full" })
+                    : `Create event on ${formatDate(date, { dateStyle: "full" })}`,
+            );
+            cell.addEventListener("click", (event) => {
+                if (past) return;
+                if (event.target.closest(".calendar-event, .calendar-more, .calendar-day-popover"))
+                    return;
+                openCreate(date);
+            });
+            if (loading) {
+                // Neighbouring months' days also show events, so they get a placeholder too.
+                add(cell, "span", "calendar-skeleton");
+                add(cell, "span", "calendar-skeleton short");
+                continue;
+            }
+            const dayEvents = visibleEvents
+                .filter((event) => {
+                    const startKey = dateKey(new Date(event.startsAt));
+                    return startKey <= key && lastDayKey(event) >= key;
+                })
+                .sort((first, second) => first.startsAt.localeCompare(second.startsAt));
+            for (const event of dayEvents.slice(0, 2)) addEventChip(cell, event);
+            if (dayEvents.length > 2) {
+                const more = add(cell, "button", "calendar-more", `${dayEvents.length - 2} more`);
                 more.type = "button";
+                more.setAttribute("aria-haspopup", "dialog");
+                more.setAttribute("aria-expanded", "false");
+                const isLastRow = Math.floor(index / 7) === rows - 1;
                 more.addEventListener("click", () => {
-                    cursor = new Date(date);
-                    view = "day";
-                    document.querySelector('[data-view="day"]').click();
+                    if (openPopover?.trigger === more) closeDayPopover();
+                    else openDayPopover(cell, more, date, dayEvents, isLastRow && rows > 1);
                 });
             }
         }
-        const matchingCount = [...events.values()].filter((event) => {
-            const type = document.querySelector("#event-type-filter").value;
-            const query = document.querySelector("#event-search").value.trim().toLocaleLowerCase();
-            return (
-                (!type || type === event.type) &&
-                (!query ||
-                    `${event.title} ${event.description || ""}`.toLocaleLowerCase().includes(query))
-            );
-        }).length;
-        state.hidden = matchingCount > 0;
-        state.innerHTML =
-            '<span class="calendar-state-icon" aria-hidden="true">▦</span><strong>No events for this period</strong><span>Choose “Create event” to add one.</span>';
-        status.textContent = `${matchingCount} ${matchingCount === 1 ? "event" : "events"} · ${timeZone}`;
+        if (loading) {
+            state.hidden = true;
+            return;
+        }
+        state.hidden = visibleEvents.length > 0;
+        if (!state.hidden) paintEmptyState();
     }
+    function paintEmptyState() {
+        state.replaceChildren();
+        const card = add(state, "div", "calendar-empty");
+        const icon = add(card, "span", "calendar-empty-icon");
+        const image = add(icon, "img");
+        image.src = "/icons/calendar/empty-calendar.svg";
+        image.width = 28;
+        image.height = 28;
+        image.alt = "";
+        const copy = add(card, "div", "calendar-empty-copy");
+        add(copy, "strong", "", "No events for this month");
+        add(copy, "span", "", 'Click "Create event" to add a new event');
+    }
+    function paintMini() {
+        const miniTitle = document.querySelector("#mini-title");
+        const dates = document.querySelector("#mini-dates");
+        miniTitle.textContent = formatDate(miniCursor, { month: "long", year: "numeric" });
+        dates.replaceChildren();
+        for (let blank = 0; blank < mondayOffset(miniCursor); blank += 1) add(dates, "span");
+        const daysInMonth = new Date(
+            miniCursor.getFullYear(),
+            miniCursor.getMonth() + 1,
+            0,
+        ).getDate();
+        for (let day = 1; day <= daysInMonth; day += 1) {
+            const date = new Date(miniCursor.getFullYear(), miniCursor.getMonth(), day, 12);
+            const cellWrap = add(dates, "span");
+            const button = add(cellWrap, "button", "", String(day));
+            button.type = "button";
+            button.setAttribute("aria-label", formatDate(date, { dateStyle: "full" }));
+            if (cellKey(date) === cellKey(cursor)) {
+                button.classList.add("is-selected");
+                button.setAttribute("aria-current", "date");
+            }
+            if (cellKey(date) === root.dataset.today) button.classList.add("is-today");
+            button.addEventListener("click", () => {
+                cursor = new Date(date);
+                load();
+            });
+        }
+    }
+    // The skeleton stays visible for a short minimum time so fast responses do not flicker,
+    // then fades out (keep in sync with the .is-fading transition in calendar.css).
+    const MIN_LOADING_MS = 300;
+    const SKELETON_FADE_MS = 200;
+    const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+    async function fadeOutSkeleton(token) {
+        grid.classList.add("is-fading");
+        await wait(SKELETON_FADE_MS);
+        return token === loadToken;
+    }
+    let loadToken = 0;
     async function load() {
-        status.textContent = "Loading events…";
-        state.hidden = false;
-        state.innerHTML =
-            '<span class="calendar-skeleton"></span><span class="calendar-skeleton short"></span>';
+        const token = ++loadToken;
+        miniCursor = new Date(cursor.getFullYear(), cursor.getMonth(), 1, 12);
+        paint({ loading: true });
         try {
             const days = visibleDates();
-            const from = inputToIso(`${dateKey(days[0])}T00:00`, timeZone);
-            const to = inputToIso(`${dateKey(dayAt(days[days.length - 1], 1))}T00:00`, timeZone);
-            const query = new URLSearchParams({ from, to, timeZone });
-            const result = await request(`/api/events?${query}`);
+            const from = inputToIso(`${cellKey(days[0])}T00:00`, timeZone);
+            const to = inputToIso(`${cellKey(dayAt(days[days.length - 1], 1))}T00:00`, timeZone);
+            // The calendar is personal: only events the viewer authored or takes part in.
+            const query = new URLSearchParams({ from, to, timeZone, scope: "mine" });
+            const [result] = await Promise.all([
+                request(`/api/events?${query}`),
+                wait(MIN_LOADING_MS),
+            ]);
+            // A newer navigation already started its own request; drop this stale result.
+            if (token !== loadToken || !(await fadeOutSkeleton(token))) return;
             events.clear();
             for (const event of result.events || []) events.set(event.id, event);
-            paint();
-        } catch (error) {
-            status.textContent = error.message || "Could not load events.";
+            paint({ reveal: true });
+        } catch {
+            if (token !== loadToken || !(await fadeOutSkeleton(token))) return;
+            events.clear();
+            paint({ reveal: true });
             state.hidden = true;
+            showToast("error", "Failed to load events", "Something went wrong. Please try again.");
         }
     }
-    function openEvent(event = null, date = cursor) {
+
+    /* Event type: chosen in the type dialog before the form opens, then fixed for the form. */
+    // Absences belong to one person, so the author is the only participant and members are hidden.
+    const ABSENCE_TYPES = new Set(["LEAVE", "SICK_LEAVE", "VACATION", "TIME_OFF"]);
+    const isAbsence = (type) => ABSENCE_TYPES.has(type);
+    function setType(type) {
+        form.elements.type.value = type;
+        document.querySelector("#event-type-label").textContent = TYPE_LABELS[type] || type;
+        document.querySelector("#event-type-badge .type-dot").className =
+            `type-dot type-${type.toLowerCase()}`;
+        membersField.hidden = isAbsence(type);
+        // Only absences may span several days, so only they get an end date.
+        endDateField.hidden = !isAbsence(type);
+    }
+    let pendingDate = null;
+    function openCreate(date = cursor) {
+        // "Create event" while browsing a past month starts from today instead.
+        pendingDate = isPastKey(cellKey(date))
+            ? new Date(`${root.dataset.today}T12:00:00`)
+            : new Date(date);
+        typeDialog.showModal();
+    }
+    typeDialog.addEventListener("click", (event) => {
+        const option = event.target.closest("[data-type]");
+        if (option) {
+            typeDialog.close();
+            openEvent(null, pendingDate || cursor, option.dataset.type);
+        } else if (event.target === typeDialog) typeDialog.close();
+    });
+    document
+        .querySelectorAll("[data-close-type]")
+        .forEach((button) => button.addEventListener("click", () => typeDialog.close()));
+    document.querySelector("#create-event").addEventListener("click", () => openCreate(cursor));
+
+    /* Time zone labels follow the "(UTC+02:00) Kyiv" format from the design. */
+    function zoneLabel(zone) {
+        const offset =
+            new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" })
+                .formatToParts(new Date())
+                .find((part) => part.type === "timeZoneName")
+                ?.value.replace("GMT", "") || "";
+        const city = zone.split("/").pop().replaceAll("_", " ");
+        return `(UTC${offset || "+00:00"}) ${city}`;
+    }
+    function labelZones() {
+        for (const option of form.elements.timeZone.options) {
+            try {
+                option.textContent = zoneLabel(option.value);
+            } catch {
+                option.textContent = option.value;
+            }
+        }
+    }
+
+    /* Members */
+    function memberName(id) {
+        return (
+            memberCheckboxes().find((box) => box.value === id)?.dataset.name ||
+            selectedMembers.get(id) ||
+            "Unnamed employee"
+        );
+    }
+    function renderChips() {
+        memberChips.querySelectorAll(".member-chip:not(.member-chip-add)").forEach((chip) => {
+            chip.remove();
+        });
+        const addButton = document.querySelector("#open-members");
+        for (const id of selectedMembers.keys()) {
+            const chip = document.createElement("span");
+            chip.className = "member-chip";
+            chip.dataset.memberId = id;
+            const name = document.createElement("span");
+            name.textContent = memberName(id);
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "member-chip-remove";
+            remove.setAttribute("aria-label", `Remove ${memberName(id)}`);
+            remove.textContent = "×";
+            remove.addEventListener("click", () => removeMember(id, chip));
+            chip.append(name, remove);
+            memberChips.insertBefore(chip, addButton);
+        }
+        syncAddYourself();
+    }
+    // Removal is final: the chip flashes red and fades out, then the member leaves the list.
+    const CHIP_REMOVE_MS = 260;
+    function removeMember(id, chip) {
+        if (chip.classList.contains("is-removing")) return;
+        chip.classList.add("is-removing");
+        window.setTimeout(() => {
+            selectedMembers.delete(id);
+            renderChips();
+        }, CHIP_REMOVE_MS);
+    }
+    // "Add yourself" is offered only while the author is not a member yet.
+    function syncAddYourself() {
+        const show = Boolean(ownEmployeeId) && !selectedMembers.has(ownEmployeeId);
+        addYourselfButton.classList.remove("is-leaving");
+        addYourselfButton.hidden = !show;
+    }
+    addYourselfButton.addEventListener("click", () => {
+        if (!ownEmployeeId) return;
+        selectedMembers.set(ownEmployeeId, memberName(ownEmployeeId));
+        setFieldError("members", "");
+        renderChips();
+        const addedChip = [...memberChips.querySelectorAll("[data-member-id]")].find(
+            (chip) => chip.dataset.memberId === ownEmployeeId,
+        );
+        addedChip?.classList.add("member-chip-new");
+        addYourselfButton.classList.add("is-leaving");
+        addYourselfButton.addEventListener(
+            "transitionend",
+            () => {
+                if (addYourselfButton.classList.contains("is-leaving")) syncAddYourself();
+            },
+            { once: true },
+        );
+        document.querySelector("#open-members").focus();
+    });
+    function memberCheckboxes() {
+        return [...memberOptions.querySelectorAll(".member-option input[type=checkbox]")];
+    }
+    function syncMemberControls() {
+        const boxes = memberCheckboxes();
+        const visible = boxes.filter((box) => !box.closest(".member-option").hidden);
+        const checked = boxes.filter((box) => box.checked).length;
+        const visibleChecked = visible.filter((box) => box.checked).length;
+        const selectAll = document.querySelector("#member-select-all");
+        selectAll.checked = visible.length > 0 && visibleChecked === visible.length;
+        selectAll.indeterminate = visibleChecked > 0 && visibleChecked < visible.length;
+        const groupToggle = document.querySelector("#member-group-toggle");
+        groupToggle.checked = boxes.length > 0 && checked === boxes.length;
+        groupToggle.indeterminate = checked > 0 && checked < boxes.length;
+        document.querySelector("#member-count").textContent = `${checked} selected`;
+        document.querySelector("#member-empty").hidden = visible.length > 0;
+    }
+    function openMembers() {
+        for (const box of memberCheckboxes()) box.checked = selectedMembers.has(box.value);
+        document.querySelector("#member-search").value = "";
+        memberOptions.querySelectorAll(".member-option").forEach((option) => {
+            option.hidden = false;
+        });
+        syncMemberControls();
+        membersDialog.showModal();
+    }
+    document.querySelector("#open-members").addEventListener("click", openMembers);
+    document.querySelector("#member-search").addEventListener("input", (event) => {
+        const query = event.target.value.trim().toLocaleLowerCase();
+        memberOptions.querySelectorAll(".member-option").forEach((option) => {
+            option.hidden = !option.dataset.memberName.includes(query);
+        });
+        syncMemberControls();
+    });
+    memberOptions.addEventListener("change", (event) => {
+        if (event.target.id === "member-select-all") {
+            for (const box of memberCheckboxes())
+                if (!box.closest(".member-option").hidden) box.checked = event.target.checked;
+        }
+        syncMemberControls();
+    });
+    document.querySelector("#member-group-toggle").addEventListener("change", (event) => {
+        for (const box of memberCheckboxes()) box.checked = event.target.checked;
+        syncMemberControls();
+    });
+    document.querySelector("#member-group-collapse").addEventListener("click", (event) => {
+        const expanded = event.currentTarget.getAttribute("aria-expanded") === "true";
+        event.currentTarget.setAttribute("aria-expanded", String(!expanded));
+        event.currentTarget.setAttribute("aria-label", expanded ? "Expand list" : "Collapse list");
+        memberOptions.hidden = expanded;
+    });
+    document.querySelector("#apply-members").addEventListener("click", () => {
+        selectedMembers.clear();
+        for (const box of memberCheckboxes())
+            if (box.checked) selectedMembers.set(box.value, box.dataset.name);
+        renderChips();
+        setFieldError("members", "");
+        membersDialog.close();
+    });
+    document
+        .querySelectorAll("[data-close-members]")
+        .forEach((button) => button.addEventListener("click", () => membersDialog.close()));
+
+    /* Event form */
+    function setFieldError(name, message) {
+        const field = form.querySelector(`[data-field="${name}"]`);
+        field?.classList.toggle("is-invalid", Boolean(message));
+        const target = form.querySelector(`[data-error-for="${name}"]`);
+        if (target) target.textContent = message;
+    }
+    function showFormAlert(heading, text) {
+        formMessage.replaceChildren();
+        const copy = add(formMessage, "div");
+        add(copy, "strong", "", heading);
+        add(copy, "span", "", text);
+        formMessage.hidden = false;
+    }
+    function setAllDay(allDay) {
+        form.elements.allDay.checked = allDay;
+        form.elements.startTime.disabled = allDay;
+        form.elements.endTime.disabled = allDay;
+        // An all-day absence is a range of whole days, so its time pickers are hidden entirely.
+        whenRow.classList.toggle("is-whole-days", allDay && isAbsence(form.elements.type.value));
+        if (allDay) {
+            form.elements.startTime.value = ALL_DAY_START;
+            form.elements.endTime.value = ALL_DAY_END;
+        }
+    }
+    function openEvent(event = null, date = cursor, type = "MEETING") {
         editing = event;
         form.reset();
+        formMessage.hidden = true;
+        ["title", "time", "members"].forEach((name) => setFieldError(name, ""));
         form.elements.title.value = event?.title || "";
-        form.elements.type.value = event?.type || "MEETING";
+        const eventType = event?.type || type;
+        setType(eventType);
         form.elements.description.value = event?.description || "";
-        const starts = event ? new Date(event.startsAt) : new Date(date);
-        if (!event) starts.setHours(9, 0, 0, 0);
-        const ends = event ? new Date(event.endsAt) : new Date(starts.getTime() + 3_600_000);
         const eventZone = event?.timeZone || timeZone;
         if (![...form.elements.timeZone.options].some((option) => option.value === eventZone)) {
             const zoneOption = document.createElement("option");
             zoneOption.value = eventZone;
-            zoneOption.textContent = eventZone;
             form.elements.timeZone.append(zoneOption);
+            labelZones();
         }
-        form.elements.startsAt.value = localInput(starts.toISOString(), eventZone);
-        form.elements.endsAt.value = localInput(ends.toISOString(), eventZone);
-        const selected = new Set(
-            (event?.participants || [])
-                .map((participant) => participant.employee?.id)
-                .filter(Boolean),
-        );
-        for (const option of form.querySelectorAll("#member-options input[type=checkbox]"))
-            option.checked = selected.has(option.value);
         form.elements.timeZone.value = eventZone;
-        document.querySelector("#member-search").value = "";
-        document.querySelector("#member-count").textContent = `${selected.size} selected`;
+        const allDay = event ? isAllDay(event) : isAbsence(eventType);
+        if (event) {
+            const [startDate, startTime] = localInput(event.startsAt, eventZone).split("T");
+            const [endDate, endTime] = localInput(event.endsAt, eventZone).split("T");
+            form.elements.date.value = startDate;
+            form.elements.startTime.value = startTime;
+            form.elements.endTime.value = endTime;
+            // A whole-day range ends at the next midnight, which the form shows as its last day.
+            form.elements.endDate.value =
+                allDay && endDate !== startDate ? addDays(endDate, -1) : endDate;
+        } else {
+            form.elements.date.value = cellKey(date);
+            form.elements.endDate.value = cellKey(date);
+            form.elements.startTime.value = "09:00";
+            form.elements.endTime.value = "10:00";
+        }
+        setAllDay(allDay);
+        // A past event can still be renamed, so its own dates are not limited by "min".
+        form.elements.date.min = isPastKey(form.elements.date.value) ? "" : root.dataset.today;
+        form.elements.endDate.min = form.elements.date.value;
+        initialStart = event ? startKey() : null;
+        selectedMembers.clear();
+        for (const participant of event?.participants || [])
+            if (participant.employee?.id)
+                selectedMembers.set(participant.employee.id, participant.employee.fullName);
+        if (!event && isAbsence(eventType) && ownEmployeeId)
+            selectedMembers.set(ownEmployeeId, memberName(ownEmployeeId));
+        renderChips();
         document.querySelector("#description-count").textContent = String(
             form.elements.description.value.length,
         );
         document.querySelector("#event-dialog-title").textContent = event
             ? "Edit event"
             : "Create event";
-        document.querySelector("#save-event").textContent = event ? "Save changes" : "Create event";
-        const message = document.querySelector("#event-form-message");
-        message.textContent = "";
+        document.querySelector("#save-event").textContent = "Save";
         dialog.showModal();
     }
-    function showDetails(event) {
-        const content = document.querySelector("#event-detail-content");
-        content.replaceChildren();
-        const heading = add(content, "div", "dialog-heading");
-        const copy = add(heading, "div");
-        add(copy, "h2", "", event.title);
-        add(copy, "p", "", `${event.type.replaceAll("_", " ")} · ${event.timeZone}`);
-        const close = add(heading, "button", "icon-button", "×");
-        close.type = "button";
-        close.setAttribute("aria-label", "Close");
-        close.addEventListener("click", () => detailDialog.close());
-        add(
-            content,
-            "p",
-            "event-detail-time",
-            `${formatDate(new Date(event.startsAt), { dateStyle: "medium", timeStyle: "short" })} – ${formatDate(new Date(event.endsAt), { timeStyle: "short" })}`,
-        );
-        add(
-            content,
-            "p",
-            "event-detail-description",
-            event.description || "No description provided.",
-        );
-        add(content, "h3", "", `Participants (${event.participants?.length || 0})`);
-        const people = add(content, "ul", "event-participant-list");
-        for (const participant of event.participants || [])
-            add(people, "li", "", participant.employee?.fullName || "Unnamed employee");
-        const actions = add(content, "div", "dialog-actions");
-        const canEdit = event.ownerAccountId === root.dataset.accountId;
-        if (canEdit) {
-            const remove = add(actions, "button", "danger-button", "Delete event");
-            remove.type = "button";
-            remove.addEventListener("click", () => {
-                deleting = event;
-                document.querySelector("#delete-confirmation").value = "";
-                document.querySelector("#delete-message").textContent = "";
-                detailDialog.close();
-                deleteDialog.showModal();
-            });
-            const edit = add(actions, "button", "primary-button", "Edit event");
-            edit.type = "button";
-            edit.addEventListener("click", () => {
-                detailDialog.close();
-                openEvent(event);
-            });
+    function validate(values) {
+        let valid = true;
+        if (!values.title.trim()) {
+            setFieldError("title", "Title is required");
+            valid = false;
+        } else setFieldError("title", "");
+        const multiDay = isAbsence(values.type);
+        const startMoved = initialStart === null || startKey() !== initialStart;
+        if (!values.date || !values.startTime || !values.endTime || !values.endDate) {
+            setFieldError("time", "Date and time are required");
+            valid = false;
+        } else if (startMoved && isPastKey(values.date)) {
+            setFieldError("time", "Events can't be scheduled in the past");
+            valid = false;
+        } else if (isPastKey(values.endDate)) {
+            setFieldError("time", "Events can't end in the past");
+            valid = false;
+        } else if (multiDay && values.endDate < values.date) {
+            setFieldError("time", "End date must be on or after the start date");
+            valid = false;
+        } else if (
+            (multiDay && !values.allDay ? `${values.endDate}T${values.endTime}` : values.endTime) <=
+            (multiDay && !values.allDay ? `${values.date}T${values.startTime}` : values.startTime)
+        ) {
+            setFieldError("time", "End time must be after start time");
+            valid = false;
+        } else setFieldError("time", "");
+        if (selectedMembers.size > 0) setFieldError("members", "");
+        else if (isAbsence(values.type)) {
+            showFormAlert("Failed to create event", "Your account is not linked to an employee.");
+            valid = false;
+        } else {
+            setFieldError("members", "Add at least one member");
+            valid = false;
         }
-        detailDialog.showModal();
+        return valid;
     }
-    document.querySelector("#create-event").addEventListener("click", () => openEvent());
-    document
-        .querySelectorAll("[data-close-event]")
-        .forEach((button) => button.addEventListener("click", () => dialog.close()));
+    form.elements.title.addEventListener("input", () => setFieldError("title", ""));
+    form.elements.date.addEventListener("change", () => {
+        form.elements.endDate.min = form.elements.date.value;
+        if (form.elements.endDate.value < form.elements.date.value)
+            form.elements.endDate.value = form.elements.date.value;
+    });
+    form.elements.allDay.addEventListener("change", (event) => {
+        const allDay = event.target.checked;
+        setAllDay(allDay);
+        // Leaving all-day mode should not keep the 00:00–23:59 placeholders.
+        if (!allDay && form.elements.startTime.value === ALL_DAY_START) {
+            form.elements.startTime.value = "09:00";
+            form.elements.endTime.value = isAbsence(form.elements.type.value) ? "18:00" : "10:00";
+        }
+    });
+    form.elements.description.addEventListener("input", (event) => {
+        document.querySelector("#description-count").textContent = String(
+            event.target.value.length,
+        );
+    });
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const message = document.querySelector("#event-form-message");
-        const values = new FormData(form);
-        const selectedZone = values.get("timeZone");
+        formMessage.hidden = true;
+        const values = {
+            title: form.elements.title.value,
+            type: form.elements.type.value,
+            description: form.elements.description.value,
+            date: form.elements.date.value,
+            endDate: isAbsence(form.elements.type.value)
+                ? form.elements.endDate.value
+                : form.elements.date.value,
+            startTime: form.elements.startTime.value,
+            endTime: form.elements.endTime.value,
+            allDay: form.elements.allDay.checked,
+            timeZone: form.elements.timeZone.value,
+        };
+        if (!validate(values)) {
+            form.querySelector(".is-invalid input, .is-invalid button")?.focus();
+            return;
+        }
+        // All-day absences cover whole days: from the first midnight to the one after the last day.
+        const wholeDays = values.allDay && isAbsence(values.type);
+        const endsAt = wholeDays
+            ? `${addDays(values.endDate, 1)}T${ALL_DAY_START}`
+            : `${values.endDate}T${values.endTime}`;
         const body = {
-            title: values.get("title"),
-            type: values.get("type"),
-            description: values.get("description"),
-            startsAt: inputToIso(values.get("startsAt"), selectedZone),
-            endsAt: inputToIso(values.get("endsAt"), selectedZone),
-            timeZone: selectedZone,
-            participantIds: [
-                ...form.querySelectorAll("#member-options input[type=checkbox]:checked"),
-            ].map((option) => option.value),
+            title: values.title,
+            type: values.type,
+            description: values.description,
+            startsAt: inputToIso(`${values.date}T${values.startTime}`, values.timeZone),
+            endsAt: inputToIso(endsAt, values.timeZone),
+            timeZone: values.timeZone,
+            participantIds: [...selectedMembers.keys()],
         };
         const button = document.querySelector("#save-event");
+        const wasEditing = Boolean(editing);
         button.disabled = true;
+        button.setAttribute("aria-busy", "true");
         try {
             const result = await request(editing ? `/api/events/${editing.id}` : "/api/events", {
                 method: editing ? "PATCH" : "POST",
@@ -329,11 +782,24 @@ if (root) {
             });
             if (result.event) events.set(result.event.id, result.event);
             dialog.close();
+            showToast(
+                "success",
+                wasEditing ? "Event updated successfully" : "Event created successfully",
+                wasEditing
+                    ? "Your changes have been saved"
+                    : "The event has been added to the calendar",
+            );
             await load();
         } catch (error) {
-            message.textContent = error.message || "Could not save event.";
+            if (error.status === 409) showFormAlert("Participant conflict", error.message);
+            else
+                showFormAlert(
+                    wasEditing ? "Failed to save event" : "Failed to create event",
+                    error.message || "Something went wrong. Please try again.",
+                );
         } finally {
             button.disabled = false;
+            button.removeAttribute("aria-busy");
         }
     });
     dialog.addEventListener("click", (event) => {
@@ -342,74 +808,160 @@ if (root) {
     dialog.addEventListener("close", () => {
         editing = null;
     });
-    document.querySelectorAll("[data-view]").forEach((button) =>
-        button.addEventListener("click", () => {
-            view = button.dataset.view;
-            document
-                .querySelectorAll("[data-view]")
-                .forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
-            load();
-        }),
-    );
+    document
+        .querySelectorAll("[data-close-event]")
+        .forEach((button) => button.addEventListener("click", () => dialog.close()));
+
+    /* Event details */
+    function showDetails(event) {
+        const content = document.querySelector("#event-detail-content");
+        content.replaceChildren();
+        const heading = add(content, "div", "cal-dialog-head");
+        const copy = add(heading, "div");
+        add(copy, "h2", "", event.title);
+        const meta = add(copy, "p");
+        add(
+            meta,
+            "span",
+            `event-detail-type event-${event.type.toLowerCase()}`,
+            TYPE_LABELS[event.type] || event.type,
+        );
+        const close = add(heading, "button", "cal-close");
+        close.type = "button";
+        close.setAttribute("aria-label", "Close");
+        close.addEventListener("click", () => detailDialog.close());
+        const eventZone = event.timeZone || timeZone;
+        const time = add(content, "p", "event-detail-time");
+        const startsAt = new Date(event.startsAt);
+        const endsAt = new Date(event.endsAt);
+        const day = (date) =>
+            new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeZone: eventZone }).format(
+                date,
+            );
+        const allDay = isAllDay(event);
+        // For whole days the exclusive midnight end is shown as the last day of the range.
+        const lastDay = allDay ? new Date(endsAt.getTime() - 1) : endsAt;
+        const sameDay = day(startsAt) === day(lastDay);
+        let when;
+        if (allDay)
+            when = sameDay
+                ? `${day(startsAt)} · All day`
+                : `${day(startsAt)} – ${day(lastDay)} · All day`;
+        else if (sameDay)
+            when = `${day(startsAt)} · ${formatTime(startsAt, eventZone)} – ${formatTime(endsAt, eventZone)}`;
+        else
+            when = `${day(startsAt)} ${formatTime(startsAt, eventZone)} – ${day(endsAt)} ${formatTime(endsAt, eventZone)}`;
+        add(time, "span", "", when);
+        add(time, "small", "", zoneLabel(eventZone));
+        add(
+            content,
+            "p",
+            "event-detail-description",
+            event.description || "No description provided.",
+        );
+        add(content, "h3", "", `Members (${event.participants?.length || 0})`);
+        const people = add(content, "ul", "event-participant-list");
+        for (const participant of event.participants || [])
+            add(people, "li", "", participant.employee?.fullName || "Unnamed employee");
+        // Finished events are read-only for everyone (the server rejects changes to them too).
+        const ended = isPastKey(lastDayKey(event));
+        if (event.ownerAccountId === root.dataset.accountId && ended)
+            add(content, "p", "event-detail-locked", "Past events can't be edited or deleted.");
+        if (event.ownerAccountId === root.dataset.accountId && !ended) {
+            const actions = add(content, "div", "cal-dialog-actions");
+            const remove = add(actions, "button", "cal-button cal-button-danger", "Delete");
+            remove.type = "button";
+            remove.addEventListener("click", () => {
+                detailDialog.close();
+                openDelete(event);
+            });
+            const edit = add(actions, "button", "cal-button cal-button-primary", "Edit");
+            edit.type = "button";
+            edit.addEventListener("click", () => {
+                detailDialog.close();
+                openEvent(event);
+            });
+        }
+        detailDialog.showModal();
+    }
+    detailDialog.addEventListener("click", (event) => {
+        if (event.target === detailDialog) detailDialog.close();
+    });
+
+    /* Delete confirmation */
+    function syncDeleteState() {
+        const value = deleteInput.value;
+        const matches = Boolean(deleting) && value === deleting.title;
+        const mismatch = value.length > 0 && !matches;
+        deleteButton.disabled = !matches;
+        deleteInput.closest(".cal-field").classList.toggle("is-invalid", mismatch);
+        document.querySelector("#delete-hint").textContent = mismatch
+            ? `Event name must match “${deleting.title}”`
+            : "";
+    }
+    function openDelete(event) {
+        deleting = event;
+        deleteInput.value = "";
+        document.querySelector("#delete-message").textContent = "";
+        syncDeleteState();
+        deleteDialog.showModal();
+    }
+    deleteInput.addEventListener("input", syncDeleteState);
+    document
+        .querySelectorAll("[data-close-delete]")
+        .forEach((button) => button.addEventListener("click", () => deleteDialog.close()));
+    document.querySelector("#delete-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!deleting || deleteButton.disabled) return;
+        const deleteMessage = document.querySelector("#delete-message");
+        deleteButton.disabled = true;
+        deleteButton.setAttribute("aria-busy", "true");
+        try {
+            await request(`/api/events/${deleting.id}`, {
+                method: "DELETE",
+                body: JSON.stringify({ confirmationTitle: deleteInput.value }),
+            });
+            events.delete(deleting.id);
+            deleting = null;
+            deleteDialog.close();
+            showToast(
+                "success",
+                "Event deleted successfully",
+                "The event has been removed from the calendar",
+            );
+            await load();
+        } catch (error) {
+            deleteMessage.textContent = error.message || "Could not delete event.";
+            deleteButton.disabled = false;
+        } finally {
+            deleteButton.removeAttribute("aria-busy");
+        }
+    });
+
+    /* Toolbar and filters */
     document.querySelector("#previous-period").addEventListener("click", () => {
-        if (view === "month") {
-            cursor.setDate(1);
-            cursor.setMonth(cursor.getMonth() - 1);
-        } else cursor = dayAt(cursor, view === "week" ? -7 : -1);
+        cursor.setDate(1);
+        cursor.setMonth(cursor.getMonth() - 1);
         load();
     });
     document.querySelector("#next-period").addEventListener("click", () => {
-        if (view === "month") {
-            cursor.setDate(1);
-            cursor.setMonth(cursor.getMonth() + 1);
-        } else cursor = dayAt(cursor, view === "week" ? 7 : 1);
+        cursor.setDate(1);
+        cursor.setMonth(cursor.getMonth() + 1);
         load();
     });
     document.querySelector("#today-button").addEventListener("click", () => {
         cursor = new Date(`${root.dataset.today}T12:00:00`);
         load();
     });
-    document.querySelector("#event-search").addEventListener("input", paint);
-    document.querySelector("#event-type-filter").addEventListener("change", paint);
-    document
-        .querySelectorAll("[data-close-delete]")
-        .forEach((button) => button.addEventListener("click", () => deleteDialog.close()));
-    document.querySelector("#delete-form").addEventListener("submit", async (event) => {
-        event.preventDefault();
-        if (!deleting) return;
-        const confirmationTitle = document.querySelector("#delete-confirmation").value;
-        const deleteMessage = document.querySelector("#delete-message");
-        const button = document.querySelector("#confirm-delete");
-        button.disabled = true;
-        try {
-            await request(`/api/events/${deleting.id}`, {
-                method: "DELETE",
-                body: JSON.stringify({ confirmationTitle }),
-            });
-            events.delete(deleting.id);
-            deleting = null;
-            deleteDialog.close();
-            await load();
-        } catch (error) {
-            deleteMessage.textContent = error.message || "Could not delete event.";
-        } finally {
-            button.disabled = false;
-        }
+    document.querySelector("#mini-previous").addEventListener("click", () => {
+        miniCursor = new Date(miniCursor.getFullYear(), miniCursor.getMonth() - 1, 1, 12);
+        paintMini();
     });
-    document.querySelector("#member-search").addEventListener("input", (event) => {
-        const query = event.target.value.trim().toLocaleLowerCase();
-        document.querySelectorAll(".member-option").forEach((option) => {
-            option.hidden = !option.dataset.memberName.includes(query);
-        });
+    document.querySelector("#mini-next").addEventListener("click", () => {
+        miniCursor = new Date(miniCursor.getFullYear(), miniCursor.getMonth() + 1, 1, 12);
+        paintMini();
     });
-    document.querySelector("#member-options").addEventListener("change", () => {
-        const count = form.querySelectorAll("#member-options input:checked").length;
-        document.querySelector("#member-count").textContent = `${count} selected`;
-    });
-    form.elements.description.addEventListener("input", (event) => {
-        document.querySelector("#description-count").textContent = String(
-            event.target.value.length,
-        );
-    });
+
+    labelZones();
     load();
 }

@@ -52,6 +52,8 @@ export const eventListSchema = z
         from: instantSchema.optional(),
         to: instantSchema.optional(),
         timeZone: eventTimeZoneSchema.default("UTC"),
+        // "mine" limits the list to events the caller authored or takes part in.
+        scope: z.enum(["all", "mine"]).default("all"),
     })
     .superRefine((data, ctx) => {
         if (data.date !== undefined) {

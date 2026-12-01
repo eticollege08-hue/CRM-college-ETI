@@ -31,13 +31,13 @@ export function isAuth(req: Request, res: Response, next: NextFunction) {
             error instanceof jwt.NotBeforeError
         ) {
             clearAuthCookie(res);
+            const expired = error instanceof jwt.TokenExpiredError;
             return rejectUnauthenticated(
                 req,
                 res,
                 next,
-                error instanceof jwt.TokenExpiredError
-                    ? API_MESSAGES.TOKEN_EXPIRED
-                    : API_MESSAGES.UNAUTHORIZED,
+                expired ? API_MESSAGES.TOKEN_EXPIRED : API_MESSAGES.UNAUTHORIZED,
+                expired,
             );
         }
         return next(error);
@@ -45,10 +45,21 @@ export function isAuth(req: Request, res: Response, next: NextFunction) {
     next();
 }
 
-function rejectUnauthenticated(req: Request, res: Response, next: NextFunction, message: string) {
+function rejectUnauthenticated(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+    message: string,
+    expired = false,
+) {
     const requestPath = req.originalUrl ?? req.url ?? "";
     if (requestPath.length > 0 && !requestPath.startsWith("/api/")) {
-        return res.redirect("/login");
+        // Pages send guests to sign in and remember where they were going (only safe for GET).
+        const params = new URLSearchParams();
+        if (req.method === "GET" && requestPath !== "/") params.set("next", requestPath);
+        if (expired) params.set("reason", "expired");
+        const query = params.toString();
+        return res.redirect(query ? `/login?${query}` : "/login");
     }
     return next(new ApiError(HttpStatus.UNAUTHORIZED, message));
 }

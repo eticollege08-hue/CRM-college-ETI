@@ -63,7 +63,8 @@ if (form instanceof HTMLFormElement) {
             const result = await response.json().catch(() => ({}));
 
             if (response.ok) {
-                window.location.assign("/home");
+                // The server only renders a validated same-site path into data-next.
+                window.location.assign(form.dataset.next || "/home");
                 return;
             }
 

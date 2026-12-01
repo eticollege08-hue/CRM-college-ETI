@@ -29,7 +29,6 @@ describe("calendarPageController", () => {
                     imageId: null,
                     fullName: "Employee",
                     position: null,
-                    level: null,
                     phoneNumber: null,
                     slack: null,
                     telegram: null,
@@ -53,6 +52,7 @@ describe("calendarPageController", () => {
         const expectedPayload = {
             ...payload,
             ...calendarData,
+            accountId: "account",
             css: "calendar",
             js: "calendar",
             activePage: "calendar",

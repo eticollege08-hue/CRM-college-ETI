@@ -27,11 +27,14 @@ describe("event input schemas", () => {
             description: "Details",
         });
     });
-    it.each(["LEAVE", "SICK_LEAVE", "VACATION", "TIME_OFF", "MEETING"])("supports %s", (type) => {
-        expect(eventCreateSchema.safeParse({ ...valid, type }).success).toBe(true);
-    });
+    it.each(["LEAVE", "SICK_LEAVE", "VACATION", "TIME_OFF", "MEETING", "ROOM_BOOKING"])(
+        "supports %s",
+        (type) => {
+            expect(eventCreateSchema.safeParse({ ...valid, type }).success).toBe(true);
+        },
+    );
     it.each([
-        { type: "ROOM_BOOKING" },
+        { type: "CONFERENCE" },
         { title: " " },
         { title: "a".repeat(201) },
         { description: "a".repeat(4001) },
@@ -69,6 +72,13 @@ describe("event input schemas", () => {
 describe("calendar queries", () => {
     it("accepts a local day and defaults to UTC", () => {
         expect(eventListSchema.parse({ date: "2026-10-26" }).timeZone).toBe("UTC");
+    });
+    it("defaults the list scope to all and accepts only all or mine", () => {
+        expect(eventListSchema.parse({ date: "2026-10-26" }).scope).toBe("all");
+        expect(eventListSchema.parse({ date: "2026-10-26", scope: "mine" }).scope).toBe("mine");
+        expect(eventListSchema.safeParse({ date: "2026-10-26", scope: "team" }).success).toBe(
+            false,
+        );
     });
     it("accepts an explicit half-open UTC range", () => {
         expect(

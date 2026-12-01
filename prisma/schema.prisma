@@ -37,6 +37,7 @@ model Company {
   aboutUs          AboutUs[]
   events           Event[]
   projects         Project[]
+  projectLinks     ProjectLink[]
   estimates        Estimate[]
   compensations    EmployeeCompensation[]
   EmployeePayroll  EmployeePayroll[]
@@ -74,7 +75,6 @@ model Employee {
   experience     Float?
   certifications String[]  @default([])
   imageId        String?   @map("image_id")
-  level          String?
   position       String?
   phoneNumber    String?   @map("phone_number")
   slack          String?
@@ -88,7 +88,8 @@ model Employee {
   memberships     EmployeeProject[]
   photo           EmployeePhoto?
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  ownedProjects Project[] @relation("ProjectOwner")
+  company       Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
   subordinates                Hierarchy[]                   @relation("HierarchyManager")
   managers                    Hierarchy[]                   @relation("HierarchySubordinate")
@@ -401,6 +402,7 @@ enum EventType {
   VACATION
   TIME_OFF
   MEETING
+  ROOM_BOOKING
 }
 
 model Event {
@@ -490,18 +492,40 @@ model EmployeeProject {
 }
 
 model Project {
-  id          String @id @default(dbgenerated("gen_random_uuid()"))
+  id          String    @id @default(dbgenerated("gen_random_uuid()"))
   title       String
   description String
-  companyId   String @map("company_id")
+  ownerId     String?   @map("owner_id")
+  budget      Decimal?  @db.Decimal(12, 2)
+  deadline    DateTime? @db.Date
+  isActive    Boolean   @default(true) @map("is_active")
+  companyId   String    @map("company_id")
 
   memberships EmployeeProject[]
+  links       ProjectLink[]
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  owner   Employee? @relation("ProjectOwner", fields: [ownerId, companyId], references: [id, companyId], onDelete: Restrict)
 
   @@unique([id, companyId])
   @@index([companyId])
+  @@index([ownerId])
   @@map("projects")
+}
+
+model ProjectLink {
+  id        String @id @default(dbgenerated("gen_random_uuid()"))
+  projectId String @map("project_id")
+  companyId String @map("company_id")
+  url       String @db.VarChar(2048)
+  sortOrder Int    @default(0) @map("sort_order")
+
+  project Project @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([projectId, companyId, sortOrder])
+  @@map("project_links")
 }
 
 model Estimate {

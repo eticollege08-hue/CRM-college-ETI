@@ -21,7 +21,6 @@ export class EmployeeRepository {
             where: {
                 companyId,
                 deletedAt: null,
-                level: query?.level,
                 position: query?.position,
                 ...(query?.teamId ? { teamMemberships: { some: { teamId: query.teamId } } } : {}),
                 ...(query?.projectId
