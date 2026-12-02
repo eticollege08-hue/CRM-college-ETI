@@ -361,8 +361,8 @@ body {
 .profile-form-actions {
     display: flex;
     justify-content: center;
-    gap: 14px;
-    margin-top: 36px;
+    gap: 36px;
+    margin-top: 40px;
 }
 .profile-form-actions button {
     min-width: 115px;
@@ -509,6 +509,8 @@ body {
 .account-card dd {
     margin: 0;
     color: var(--color-ink);
+    font-size: 13px;
+    font-weight: 600;
 }
 .account-card dd a {
     color: var(--color-info);

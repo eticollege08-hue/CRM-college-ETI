@@ -11,10 +11,10 @@
     --cal-header-bg: #f8fafc;
     --cal-weekend-bg: #fafbfc;
     --cal-past-bg: #f3f5f8;
-    --cal-day-height: 112.35px;
+    --cal-day-height: 116px;
 
     min-height: calc(100vh - 44px);
-    padding: 27px 16px 24px;
+    padding: 14px 16px 24px;
     color: #000;
 }
 
@@ -46,7 +46,7 @@
 
 /* Board */
 .calendar-board {
-    padding: 13px 11px 20px;
+    padding: 8px 11px 16px;
     border: 1px solid var(--cal-border);
     border-radius: 10px;
     background: #fff;
@@ -63,13 +63,18 @@
     grid-template-columns: auto minmax(0, 1fr) auto 252px;
     align-items: center;
     column-gap: 10px;
-    margin-bottom: 25px;
+    margin-bottom: 16px;
 }
 
 .calendar-navigation {
     display: flex;
     align-items: center;
     min-width: 0;
+}
+
+/* Gap between the previous and next arrows. */
+.calendar-navigation #previous-period {
+    margin-right: 8px;
 }
 
 .calendar-period {
@@ -129,6 +134,7 @@
 
 .view-switch {
     display: flex;
+    gap: 12px;
 }
 
 .view-switch .cal-pill[aria-pressed="true"] {
@@ -237,6 +243,17 @@
     background: #fff;
 }
 
+/* Day number pinned to the top, "N more" to the bottom, events centred in the space between. */
+.calendar-day-events {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
+    min-height: 0;
+}
+
 .calendar-day:nth-child(7n + 1) {
     border-left: 0;
 }
@@ -289,8 +306,8 @@
     display: grid;
     place-items: center;
     box-sizing: border-box;
-    width: 36px;
-    height: 36px;
+    width: 30px;
+    height: 30px;
     padding: 0;
     white-space: nowrap;
     margin: -6px 0 -1px -5px;
@@ -1922,28 +1939,4 @@
         width: auto;
         flex: 1;
     }
-}
-
-/* First day of a month: month name above the day number, stacked inside the marker. */
-.calendar-day-number:has(.calendar-day-month) {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    line-height: 1;
-}
-
-.app-shell > .calendar-workspace .calendar-day-number .calendar-day-month {
-    font-size: 12px !important;
-    line-height: 12px !important;
-    font-weight: 600;
-    text-transform: none;
-}
-
-.app-shell
-    > .calendar-workspace
-    .calendar-day.is-today
-    .calendar-day-number.calendar-day-number:has(.calendar-day-month) {
-    font-size: 12px !important;
-    line-height: 12px !important;
 }
