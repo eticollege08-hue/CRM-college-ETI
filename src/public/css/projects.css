@@ -30,6 +30,7 @@
     vertical-align: -1px;
 }
 .projects-tabs {
+    position: relative;
     display: flex;
     min-height: 40px;
     margin: 0 0 25px;
@@ -43,19 +44,30 @@
     color: #737373;
     font: inherit;
     cursor: pointer;
+    transition: color 220ms ease;
 }
 .projects-tabs button.is-active {
     color: #347cff;
 }
-.projects-tabs button.is-active::after {
+/* One indicator slides between the tabs instead of each tab drawing its own underline. */
+.projects-tabs-indicator {
     position: absolute;
-    right: 0;
     bottom: -1px;
     left: 0;
+    width: 0;
     height: 3px;
     border-radius: 3px 3px 0 0;
     background: #4385ff;
-    content: "";
+    pointer-events: none;
+    transition:
+        transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        width 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+    .projects-tabs-indicator,
+    .projects-tabs button {
+        transition: none;
+    }
 }
 .projects-tabs span {
     color: inherit;
@@ -74,6 +86,33 @@
     border: 1px solid #dce7f2;
     border-radius: 11px;
     background: white;
+    position: relative;
+    cursor: pointer;
+    transition:
+        background-color 180ms ease,
+        border-color 180ms ease,
+        box-shadow 180ms ease;
+}
+/* The whole card opens the project: the title link stretches over it, and the edit button stays on top. */
+.project-copy h2 a::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+}
+.project-row .project-menu {
+    position: relative;
+    z-index: 1;
+}
+.project-row:hover,
+.project-row:focus-within {
+    border-color: #bcd5ef;
+    background: #f9fbfe;
+    box-shadow: 0 2px 8px rgb(28 57 86 / 6%);
+}
+@media (prefers-reduced-motion: reduce) {
+    .project-row {
+        transition: none;
+    }
 }
 .project-mark {
     display: grid;

@@ -272,28 +272,11 @@ if (root) {
             if (outside) classes.push("is-outside");
             if (date.getDay() === 0 || date.getDay() === 6) classes.push("is-weekend");
             const cell = add(grid, "section", classes.join(" "));
-            const label =
-                date.getDate() === 1
-                    ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(
-                          date,
-                      )
-                    : String(date.getDate());
             // Clicking empty space in a cell (or its day number) creates an event on that date;
             // past days cannot get new events, so they are not clickable.
             const past = isPastKey(key);
             if (past) cell.classList.add("is-past");
-            const dayNumber = add(cell, "button", "calendar-day-number", label);
-            if (date.getDate() === 1) {
-                // The month sits above the day so the first day of a month fits the round marker.
-                const month = document.createElement("span");
-                month.className = "calendar-day-month";
-                month.textContent = new Intl.DateTimeFormat("en-US", { month: "short" }).format(
-                    date,
-                );
-                const dayOfMonth = document.createElement("span");
-                dayOfMonth.textContent = "1";
-                dayNumber.replaceChildren(month, dayOfMonth);
-            }
+            const dayNumber = add(cell, "button", "calendar-day-number", String(date.getDate()));
             dayNumber.type = "button";
             dayNumber.disabled = past;
             dayNumber.setAttribute(
@@ -320,7 +303,9 @@ if (root) {
                     return startKey <= key && lastDayKey(event) >= key;
                 })
                 .sort((first, second) => first.startsAt.localeCompare(second.startsAt));
-            for (const event of dayEvents.slice(0, 2)) addEventChip(cell, event);
+            // The events sit in their own box so they centre between the day number and "N more".
+            const eventsBox = add(cell, "div", "calendar-day-events");
+            for (const event of dayEvents.slice(0, 2)) addEventChip(eventsBox, event);
             if (dayEvents.length > 2) {
                 const more = add(cell, "button", "calendar-more", `${dayEvents.length - 2} more`);
                 more.type = "button";

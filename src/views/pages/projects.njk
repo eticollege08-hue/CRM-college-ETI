@@ -13,6 +13,7 @@
       <button type="button" class="is-active" aria-current="page" data-project-filter="all">All projects <span>({{ projectCounts.all }})</span></button>
       <button type="button" data-project-filter="active">Active <span>({{ projectCounts.active }})</span></button>
       <button type="button" data-project-filter="disabled">Disabled <span>({{ projectCounts.disabled }})</span></button>
+      <span class="projects-tabs-indicator" aria-hidden="true"></span>
     </nav>
     <section class="projects-list" aria-label="Projects">
       {% for project in projects %}
