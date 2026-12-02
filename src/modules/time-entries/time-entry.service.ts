@@ -110,6 +110,7 @@ export class TimeEntryService {
             if (!(await this.repository.activeTypeExists(actor.companyId, data.typeId, tx))) {
                 throw new ApiError(HttpStatus.NOT_FOUND, TIME_TYPE_MESSAGES.NOT_FOUND);
             }
+            await this.assertOwnProject(actor.companyId, data.employeeId, data.projectId, tx);
             await this.assertNoOverlap(actor.companyId, data.employeeId, data, null, tx);
             await this.assertPeriodOpen(actor.companyId, data.startedAt, tx);
 
@@ -132,6 +133,9 @@ export class TimeEntryService {
                 !(await this.repository.activeTypeExists(actor.companyId, data.typeId, tx))
             ) {
                 throw new ApiError(HttpStatus.NOT_FOUND, TIME_TYPE_MESSAGES.NOT_FOUND);
+            }
+            if (data.projectId) {
+                await this.assertOwnProject(actor.companyId, entry.employeeId, data.projectId, tx);
             }
 
             if (!(await this.repository.updateInterval(actor.companyId, id, data, tx))) {
@@ -267,6 +271,18 @@ export class TimeEntryService {
     ) {
         const entry = await this.repository.getById(actor.companyId, id, tx);
         if (!entry) notFound();
+
+        // A manager's hours are reviewed only by the manager themself or by their direct manager.
+        const ownerRole = await this.repository.getEmployeeRole(actor.companyId, entry.employeeId);
+        if (ownerRole === "MANAGER") {
+            const isSelf = entry.employeeId === reviewerId;
+            const isOwnersManager =
+                !isSelf &&
+                (await this.hierarchy.isManager(entry.employeeId, reviewerId, actor.companyId));
+            if (!isSelf && !isOwnersManager) notFound();
+            return entry;
+        }
+
         if (entry.employeeId === reviewerId) conflict(TIME_ENTRY_MESSAGES.SELF_REVIEW);
         if (
             actor.role === "MANAGER" &&
@@ -290,6 +306,25 @@ export class TimeEntryService {
     private async assertPeriodOpen(companyId: string, at: Date, tx: Prisma.TransactionClient) {
         if (!(await this.payrollEntries.isPeriodOpen(companyId, at, tx))) {
             conflict(TIME_ENTRY_MESSAGES.PAYROLL_CLOSED);
+        }
+    }
+
+    // Someone else's project looks the same as a missing one.
+    private async assertOwnProject(
+        companyId: string,
+        employeeId: string,
+        projectId: string,
+        tx: Prisma.TransactionClient,
+    ) {
+        if (
+            !(await this.repository.activeProjectOfEmployeeExists(
+                companyId,
+                employeeId,
+                projectId,
+                tx,
+            ))
+        ) {
+            throw new ApiError(HttpStatus.NOT_FOUND, TIME_ENTRY_MESSAGES.PROJECT_NOT_FOUND);
         }
     }
 

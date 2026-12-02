@@ -16,6 +16,7 @@ const timeEntrySelect = {
     id: true,
     employeeId: true,
     typeId: true,
+    projectId: true,
     title: true,
     description: true,
     startedAt: true,
@@ -29,10 +30,16 @@ const timeEntrySelect = {
 } satisfies Prisma.EmployeeTimeEntrySelect;
 
 type Interval = { startedAt: Date; endedAt: Date };
-type EntryText = { title?: string; description?: string | null; typeId?: string };
+type EntryText = {
+    title?: string;
+    description?: string | null;
+    typeId?: string;
+    projectId?: string;
+};
 type NewEntry = Interval & {
     employeeId: string;
     typeId: string;
+    projectId: string;
     title: string;
     description?: string | null;
 };
@@ -62,6 +69,16 @@ export class TimeEntryRepository {
         throw new ApiError(HttpStatus.CONFLICT, TIME_ENTRY_MESSAGES.TRANSACTION_CONFLICT);
     }
 
+    // Role of the account that belongs to an employee; decides who may review that employee's hours.
+    async getEmployeeRole(companyId: string, employeeId: string) {
+        const account = await this.db.userAccount.findFirst({
+            where: { employeeId, companyId, isActive: true },
+            select: { roleKey: true },
+        });
+
+        return account?.roleKey ?? null;
+    }
+
     async getActorEmployeeId(companyId: string, userId: string) {
         const account = await this.db.userAccount.findFirst({
             where: { id: userId, companyId, isActive: true, employee: { deletedAt: null } },
@@ -87,6 +104,27 @@ export class TimeEntryRepository {
         });
 
         return type !== null;
+    }
+
+    // Hours can only be logged on an active project of the same company that is the employee's
+    // own: they are a member of it or its owner.
+    async activeProjectOfEmployeeExists(
+        companyId: string,
+        employeeId: string,
+        projectId: string,
+        tx: Prisma.TransactionClient,
+    ) {
+        const project = await tx.project.findFirst({
+            where: {
+                id: projectId,
+                companyId,
+                isActive: true,
+                OR: [{ ownerId: employeeId }, { memberships: { some: { employeeId } } }],
+            },
+            select: { id: true },
+        });
+
+        return project !== null;
     }
 
     async getById(companyId: string, id: string, tx: Prisma.TransactionClient = this.db) {

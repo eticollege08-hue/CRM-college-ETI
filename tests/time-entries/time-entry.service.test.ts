@@ -20,6 +20,7 @@ const ENTRY_ID = "11111111-1111-4111-8111-111111111111";
 const EMPLOYEE_ID = "22222222-2222-4222-8222-222222222222";
 const ACTOR_EMPLOYEE_ID = "33333333-3333-4333-8333-333333333333";
 const TYPE_ID = "44444444-4444-4444-8444-444444444444";
+const PROJECT_ID = "66666666-6666-4666-8666-666666666666";
 const tx = {} as Prisma.TransactionClient;
 const NOW = new Date("2026-11-27T12:00:00.000Z");
 
@@ -34,6 +35,7 @@ function entry(status: TimeEntryStatus = "DRAFT", employeeId = EMPLOYEE_ID) {
         id: ENTRY_ID,
         employeeId,
         typeId: TYPE_ID,
+        projectId: PROJECT_ID,
         title: "Sprint planning",
         description: null,
         startedAt: at("09:00"),
@@ -53,8 +55,10 @@ function makeService() {
             operation(tx),
         ),
         getActorEmployeeId: vi.fn().mockResolvedValue(ACTOR_EMPLOYEE_ID),
+        getEmployeeRole: vi.fn().mockResolvedValue(null),
         employeeExists: vi.fn().mockResolvedValue(true),
         activeTypeExists: vi.fn().mockResolvedValue(true),
+        activeProjectOfEmployeeExists: vi.fn().mockResolvedValue(true),
         getById: vi.fn(),
         findOverlap: vi.fn().mockResolvedValue(null),
         listByStart: vi.fn(),
@@ -83,6 +87,7 @@ const interval = { startedAt: at("09:00"), endedAt: at("10:00") };
 const createInput = {
     employeeId: EMPLOYEE_ID,
     typeId: TYPE_ID,
+    projectId: PROJECT_ID,
     title: "Sprint planning",
     ...interval,
 };
@@ -159,6 +164,12 @@ describe("TimeEntryService", () => {
             await expect(service.create(actor(), createInput)).resolves.toEqual(entry());
             expect(repository.employeeExists).toHaveBeenCalledWith(COMPANY_ID, EMPLOYEE_ID, tx);
             expect(repository.activeTypeExists).toHaveBeenCalledWith(COMPANY_ID, TYPE_ID, tx);
+            expect(repository.activeProjectOfEmployeeExists).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                PROJECT_ID,
+                tx,
+            );
             expect(repository.findOverlap).toHaveBeenCalledWith(
                 COMPANY_ID,
                 EMPLOYEE_ID,
@@ -209,6 +220,18 @@ describe("TimeEntryService", () => {
 
             await expect(service.create(actor(), createInput)).rejects.toMatchObject({
                 status: HttpStatus.NOT_FOUND,
+            });
+            expect(repository.create).not.toHaveBeenCalled();
+        });
+
+        it("rejects a project of another company, an inactive one or one the employee is not on", async () => {
+            const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
+            repository.activeProjectOfEmployeeExists.mockResolvedValue(false);
+
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+                message: TIME_ENTRY_MESSAGES.PROJECT_NOT_FOUND,
             });
             expect(repository.create).not.toHaveBeenCalled();
         });
@@ -271,6 +294,51 @@ describe("TimeEntryService", () => {
             await service.update(actor(), ENTRY_ID, data);
 
             expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
+        });
+
+        it("lets a draft move to another active project of the company", async () => {
+            const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
+            repository.getById.mockResolvedValue(entry());
+            const data = { ...next, projectId: "77777777-7777-4777-8777-777777777777" };
+
+            await service.update(actor(), ENTRY_ID, data);
+
+            expect(repository.activeProjectOfEmployeeExists).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                data.projectId,
+                tx,
+            );
+            expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
+        });
+
+        it("keeps the current project when none is sent", async () => {
+            const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
+            repository.getById.mockResolvedValue(entry());
+
+            await service.update(actor(), ENTRY_ID, next);
+
+            expect(repository.activeProjectOfEmployeeExists).not.toHaveBeenCalled();
+        });
+
+        it("rejects moving an entry to a missing or inactive project", async () => {
+            const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
+            repository.getById.mockResolvedValue(entry());
+            repository.activeProjectOfEmployeeExists.mockResolvedValue(false);
+
+            await expect(
+                service.update(actor(), ENTRY_ID, {
+                    ...next,
+                    projectId: "77777777-7777-4777-8777-777777777777",
+                }),
+            ).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+                message: TIME_ENTRY_MESSAGES.PROJECT_NOT_FOUND,
+            });
+            expect(repository.updateInterval).not.toHaveBeenCalled();
         });
 
         it("lets a draft change its time type to an active type of the company", async () => {
@@ -586,6 +654,92 @@ describe("TimeEntryService", () => {
                 message: TIME_ENTRY_MESSAGES.SELF_REVIEW,
             });
             expect(repository.transition).not.toHaveBeenCalled();
+        });
+
+        it.each(["OWNER", "HR", "MANAGER"] as const)(
+            "never lets %s approve or reject their own non-manager entry",
+            async (role) => {
+                const { repository, hierarchy, service } = makeService();
+                hierarchy.isManager.mockResolvedValue(true);
+                repository.getById.mockResolvedValue(entry("PENDING", ACTOR_EMPLOYEE_ID));
+
+                await expect(service.approve(actor(role), ENTRY_ID)).rejects.toMatchObject({
+                    status: HttpStatus.CONFLICT,
+                    message: TIME_ENTRY_MESSAGES.SELF_REVIEW,
+                });
+                await expect(
+                    service.reject(actor(role), ENTRY_ID, { rejectionReason: "x" }),
+                ).rejects.toMatchObject({ message: TIME_ENTRY_MESSAGES.SELF_REVIEW });
+                expect(repository.transition).not.toHaveBeenCalled();
+            },
+        );
+
+        describe("a manager's own hours", () => {
+            it("lets the manager approve their own entry", async () => {
+                const { repository, service } = makeService();
+                repository.getEmployeeRole.mockResolvedValue("MANAGER");
+                repository.getById
+                    .mockResolvedValueOnce(entry("PENDING", ACTOR_EMPLOYEE_ID))
+                    .mockResolvedValueOnce(entry("APPROVED", ACTOR_EMPLOYEE_ID));
+
+                await expect(service.approve(actor("MANAGER"), ENTRY_ID)).resolves.toMatchObject({
+                    status: "APPROVED",
+                });
+                expect(repository.transition).toHaveBeenCalledWith(
+                    COMPANY_ID,
+                    ENTRY_ID,
+                    "PENDING",
+                    expect.objectContaining({
+                        status: "APPROVED",
+                        approvedById: ACTOR_EMPLOYEE_ID,
+                    }),
+                    tx,
+                );
+            });
+
+            it("lets the manager's direct manager approve their entry", async () => {
+                const { repository, hierarchy, service } = makeService();
+                repository.getEmployeeRole.mockResolvedValue("MANAGER");
+                hierarchy.isManager.mockResolvedValue(true);
+                repository.getById
+                    .mockResolvedValueOnce(entry("PENDING", EMPLOYEE_ID))
+                    .mockResolvedValueOnce(entry("APPROVED", EMPLOYEE_ID));
+
+                await expect(service.approve(actor("MANAGER"), ENTRY_ID)).resolves.toMatchObject({
+                    status: "APPROVED",
+                });
+                expect(hierarchy.isManager).toHaveBeenCalledWith(
+                    EMPLOYEE_ID,
+                    ACTOR_EMPLOYEE_ID,
+                    COMPANY_ID,
+                );
+            });
+
+            it.each(["HR", "OWNER"] as const)(
+                "does not let %s approve a manager's entry unless they manage that manager",
+                async (role) => {
+                    const { repository, hierarchy, service } = makeService();
+                    repository.getEmployeeRole.mockResolvedValue("MANAGER");
+                    hierarchy.isManager.mockResolvedValue(false);
+                    repository.getById.mockResolvedValue(entry("PENDING", EMPLOYEE_ID));
+
+                    await expect(service.approve(actor(role), ENTRY_ID)).rejects.toMatchObject({
+                        status: HttpStatus.NOT_FOUND,
+                    });
+                    expect(repository.transition).not.toHaveBeenCalled();
+                },
+            );
+
+            it("does not let another manager (not the direct one) approve it", async () => {
+                const { repository, hierarchy, service } = makeService();
+                repository.getEmployeeRole.mockResolvedValue("MANAGER");
+                hierarchy.isManager.mockResolvedValue(false);
+                repository.getById.mockResolvedValue(entry("PENDING", EMPLOYEE_ID));
+
+                await expect(service.approve(actor("MANAGER"), ENTRY_ID)).rejects.toMatchObject({
+                    status: HttpStatus.NOT_FOUND,
+                });
+            });
         });
 
         it("lets a MANAGER review only direct subordinates", async () => {

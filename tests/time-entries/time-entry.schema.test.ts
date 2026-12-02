@@ -10,6 +10,7 @@ import {
 const create = {
     employeeId: "22222222-2222-4222-8222-222222222222",
     typeId: "44444444-4444-4444-8444-444444444444",
+    projectId: "66666666-6666-4666-8666-666666666666",
     title: "  Sprint planning  ",
     startedAt: "2026-11-27T09:00:00+02:00",
     endedAt: "2026-11-27T10:00:00Z",
@@ -55,6 +56,26 @@ describe("time entry schemas", () => {
         expect(timeEntryUpdateSchema.safeParse({ startedAt, endedAt, title: "" }).success).toBe(
             false,
         );
+    });
+
+    it("requires a valid project on create", () => {
+        expect(timeEntryCreateSchema.safeParse({ ...create, projectId: undefined }).success).toBe(
+            false,
+        );
+        expect(timeEntryCreateSchema.safeParse({ ...create, projectId: null }).success).toBe(false);
+        expect(timeEntryCreateSchema.safeParse({ ...create, projectId: "1" }).success).toBe(false);
+    });
+
+    it("allows changing the project on update but not clearing it", () => {
+        const { startedAt, endedAt, projectId } = create;
+
+        expect(timeEntryUpdateSchema.safeParse({ startedAt, endedAt, projectId }).success).toBe(
+            true,
+        );
+        expect(timeEntryUpdateSchema.safeParse({ startedAt, endedAt }).success).toBe(true);
+        expect(
+            timeEntryUpdateSchema.safeParse({ startedAt, endedAt, projectId: null }).success,
+        ).toBe(false);
     });
 
     it("allows interval, type, title and description on update, nothing else", () => {

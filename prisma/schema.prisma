@@ -53,9 +53,6 @@ model Company {
   @@map("companies")
 }
 
-// Days of the month on which a payroll period starts, e.g. [1] monthly, [25] from the 25th,
-// [1, 16] twice a month. Payrolls are opened from this automatically; a company without a row
-// uses [1]. Days past a month's end fall on its last day.
 model CompanyPayrollSettings {
   companyId String @id @map("company_id")
   startDays Int[]  @default([1]) @map("start_days")
@@ -153,6 +150,7 @@ model EmployeeTimeEntry {
   id         String @id @default(dbgenerated("gen_random_uuid()"))
   employeeId String @map("employee_id")
   typeId     String @map("type_id")
+  projectId  String @map("project_id")
   companyId  String @map("company_id")
 
   startedAt DateTime @map("started_at") @db.Timestamptz(3)
@@ -171,13 +169,14 @@ model EmployeeTimeEntry {
 
   employee   Employee         @relation("TimeEntryEmployee", fields: [employeeId, companyId], references: [id, companyId], onDelete: Cascade)
   type       EmployeeTimeType @relation(fields: [typeId, companyId], references: [id, companyId], onDelete: Restrict)
+  project    Project          @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
   company    Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   approvedBy Employee?        @relation("TimeEntryApprover", fields: [approvedById], references: [id], onDelete: Restrict)
 
-  // Set once the entry is approved and counted in a payroll entry.
   payrollTime PayrollEntryTime?
 
   @@unique([id, companyId])
+  @@index([projectId, companyId])
   @@index([employeeId, startedAt])
   @@index([companyId, status])
   @@index([companyId])
@@ -503,6 +502,7 @@ model Project {
 
   memberships EmployeeProject[]
   links       ProjectLink[]
+  timeEntries EmployeeTimeEntry[]
 
   company Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   owner   Employee? @relation("ProjectOwner", fields: [ownerId, companyId], references: [id, companyId], onDelete: Restrict)

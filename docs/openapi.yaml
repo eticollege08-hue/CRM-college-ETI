@@ -1126,6 +1126,7 @@ paths:
                             required:
                                 - employeeId
                                 - typeId
+                                - projectId
                                 - title
                                 - startedAt
                                 - endedAt
@@ -1136,6 +1137,10 @@ paths:
                                 typeId:
                                     type: string
                                     format: uuid
+                                projectId:
+                                    type: string
+                                    format: uuid
+                                    description: An active project of the company that the employee owns or is a member of; a time entry always belongs to one. Any other project is 404.
                                 title:
                                     type: string
                                     minLength: 1
@@ -1259,6 +1264,10 @@ paths:
                                     type: string
                                     format: uuid
                                     description: An active time type of the company.
+                                projectId:
+                                    type: string
+                                    format: uuid
+                                    description: An active project the employee owns or is a member of. Omit to keep the current project; it cannot be cleared.
                                 title:
                                     type: string
                                     minLength: 1
@@ -1419,7 +1428,7 @@ paths:
             summary: Approve a time entry
             tags:
                 - Time Entries
-            description: PENDING to APPROVED. OWNER and HR for any employee, MANAGER for direct subordinates; nobody reviews their own entry. approvedAt and approvedById are set from the server clock and the authenticated account. In the same transaction the hours are added to the line of this time type in the active payroll covering startedAt, and the entry total is recalculated; if no payroll covers startedAt yet, it is opened from the company's payroll settings in the same transaction; if it is CLOSED or PAID the approval responds 409. A trusted Origin is required.
+            description: PENDING to APPROVED. OWNER and HR for any employee, MANAGER for direct subordinates; nobody reviews their own entry, except that a manager's own entry may be approved by the manager themself or by their direct manager (HR and OWNER only if they manage that manager). approvedAt and approvedById are set from the server clock and the authenticated account. In the same transaction the hours are added to the line of this time type in the active payroll covering startedAt, and the entry total is recalculated; if no payroll covers startedAt yet, it is opened from the company's payroll settings in the same transaction; if it is CLOSED or PAID the approval responds 409. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -4684,6 +4693,7 @@ components:
                 - id
                 - employeeId
                 - typeId
+                - projectId
                 - title
                 - description
                 - startedAt
@@ -4702,6 +4712,9 @@ components:
                     type: string
                     format: uuid
                 typeId:
+                    type: string
+                    format: uuid
+                projectId:
                     type: string
                     format: uuid
                 title:

@@ -27,6 +27,7 @@ function makeRepository() {
             deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         userAccount: { findFirst: vi.fn() },
+        project: { findFirst: vi.fn().mockResolvedValue(null) },
     };
     const db = { ...tx, $transaction: vi.fn() };
     const repository = new TimeEntryRepository(db as unknown as PrismaClient);
@@ -100,11 +101,37 @@ describe("TimeEntryRepository", () => {
         );
     });
 
+    it("accepts only an active project of the company that the employee owns or is on", async () => {
+        const { raw, tx, repository } = makeRepository();
+        raw.project.findFirst.mockResolvedValueOnce({ id: "project" });
+
+        await expect(
+            repository.activeProjectOfEmployeeExists(COMPANY_ID, EMPLOYEE_ID, "project", tx),
+        ).resolves.toBe(true);
+        expect(raw.project.findFirst).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: {
+                    id: "project",
+                    companyId: COMPANY_ID,
+                    isActive: true,
+                    OR: [
+                        { ownerId: EMPLOYEE_ID },
+                        { memberships: { some: { employeeId: EMPLOYEE_ID } } },
+                    ],
+                },
+            }),
+        );
+        await expect(
+            repository.activeProjectOfEmployeeExists(COMPANY_ID, EMPLOYEE_ID, "other", tx),
+        ).resolves.toBe(false);
+    });
+
     it("creates entries as DRAFT in the caller's company", async () => {
         const { raw, tx, repository } = makeRepository();
         const data = {
             employeeId: EMPLOYEE_ID,
             typeId: "type",
+            projectId: "project",
             title: "Sprint planning",
             description: "Q1 goals",
             startedAt: at("09:00"),

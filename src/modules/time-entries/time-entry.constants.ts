@@ -3,6 +3,7 @@ import type { Role } from "@prisma/client";
 export const TIME_ENTRY_MESSAGES = {
     NOT_FOUND: "Time entry not found",
     EMPLOYEE_NOT_FOUND: "Employee not found",
+    PROJECT_NOT_FOUND: "Project not found",
     INVALID_INTERVAL: "Start time must be earlier than end time",
     TOO_SHORT: "Time entry must last at least 30 minutes",
     NOT_IN_STEPS: "Time entry duration must be a multiple of 30 minutes",

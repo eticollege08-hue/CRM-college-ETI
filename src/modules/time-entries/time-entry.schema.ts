@@ -12,6 +12,7 @@ const descriptionSchema = z.string().trim().min(1).max(4000);
 export const timeEntryCreateSchema = z.strictObject({
     employeeId: z.uuid(),
     typeId: z.uuid(),
+    projectId: z.uuid(),
     title: titleSchema,
     description: descriptionSchema.optional(),
     ...intervalShape,
@@ -21,6 +22,8 @@ export const timeEntryCreateSchema = z.strictObject({
 export const timeEntryUpdateSchema = z.strictObject({
     ...intervalShape,
     typeId: z.uuid().optional(),
+    // Omitted keeps the current project; an entry can never be left without one.
+    projectId: z.uuid().optional(),
     title: titleSchema.optional(),
     description: descriptionSchema.nullable().optional(),
 });
