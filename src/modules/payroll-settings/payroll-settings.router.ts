@@ -9,7 +9,7 @@ import { payrollSettingsController } from "./payroll-settings.controller.js";
 import { payrollSettingsUpdateSchema } from "./payroll-settings.schema.js";
 
 const router = Router();
-const access = accessFor(["OWNER", "HR"]);
+const access = accessFor(["OWNER", "MANAGER"]);
 
 router.get("/", access, asyncCatch(payrollSettingsController.get));
 router.put(

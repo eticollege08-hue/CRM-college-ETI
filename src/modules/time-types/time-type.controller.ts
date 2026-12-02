@@ -12,8 +12,7 @@ export class TimeTypeController {
         this.getAll = this.getAll.bind(this);
         this.getById = this.getById.bind(this);
         this.create = this.create.bind(this);
-        this.rename = this.rename.bind(this);
-        this.updateMultiplier = this.updateMultiplier.bind(this);
+        this.update = this.update.bind(this);
         this.delete = this.delete.bind(this);
     }
 
@@ -42,8 +41,8 @@ export class TimeTypeController {
         });
     }
 
-    async rename(req: Request, res: Response) {
-        const timeType = await this.service.rename(
+    async update(req: Request, res: Response) {
+        const timeType = await this.service.update(
             getAuthUser(req).companyId,
             String(req.params.id),
             req.body,
@@ -51,21 +50,7 @@ export class TimeTypeController {
 
         res.status(HttpStatus.OK).json({
             success: true,
-            message: TIME_TYPE_MESSAGES.RENAMED,
-            timeType,
-        });
-    }
-
-    async updateMultiplier(req: Request, res: Response) {
-        const timeType = await this.service.updateMultiplier(
-            getAuthUser(req).companyId,
-            String(req.params.id),
-            req.body,
-        );
-
-        res.status(HttpStatus.OK).json({
-            success: true,
-            message: TIME_TYPE_MESSAGES.MULTIPLIER_UPDATED,
+            message: TIME_TYPE_MESSAGES.UPDATED,
             timeType,
         });
     }

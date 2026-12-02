@@ -32,13 +32,13 @@ describe("seedTimeTypes", () => {
             data: DEFAULT_TIME_TYPES.map((type) => ({
                 ...type,
                 companyId: "company-1",
-                activeName: type.name.toLowerCase(),
+                nameKey: type.name.toLowerCase(),
             })),
             skipDuplicates: true,
         });
     });
 
-    it("skips names the company already has, including inactive ones", async () => {
+    it("skips names the company already has, whatever the case", async () => {
         vi.mocked(prisma.company.findMany).mockResolvedValue([{ id: "company-1" }] as never);
         vi.mocked(prisma.employeeTimeType.findMany).mockResolvedValue([
             { name: "work" },

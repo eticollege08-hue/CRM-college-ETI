@@ -97,9 +97,15 @@ export class TimeEntryRepository {
         return employee !== null;
     }
 
-    async activeTypeExists(companyId: string, typeId: string, tx: Prisma.TransactionClient) {
-        const type = await tx.employeeTimeType.findFirst({
-            where: { id: typeId, companyId, isActive: true },
+    // Hour types belong to projects: the type must be an active one of the entry's own project.
+    async activeTypeExists(
+        companyId: string,
+        projectId: string,
+        typeId: string,
+        tx: Prisma.TransactionClient,
+    ) {
+        const type = await tx.projectTimeType.findFirst({
+            where: { id: typeId, companyId, projectId, isActive: true },
             select: { id: true },
         });
 

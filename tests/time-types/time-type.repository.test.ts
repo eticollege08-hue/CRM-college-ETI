@@ -1,8 +1,12 @@
 import { Prisma } from "@prisma/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { HttpStatus } from "../../src/constants/http-status.constants.js";
 import { TIME_TYPE_MESSAGES } from "../../src/modules/time-types/time-type.constants.js";
-import { TimeTypeRepository } from "../../src/modules/time-types/time-type.repository.js";
+import {
+    TimeTypeRepository,
+    toNameKey,
+} from "../../src/modules/time-types/time-type.repository.js";
 
 import type { PrismaClient } from "@prisma/client";
 
@@ -12,12 +16,18 @@ const COMPANY_ID = "company-1";
 const TYPE_ID = "11111111-1111-4111-8111-111111111111";
 
 function makeRepository() {
-    const model = { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() };
-    const tx = { employeeTimeType: model } as unknown as Prisma.TransactionClient;
-    const db = { employeeTimeType: model, $transaction: vi.fn() };
-    const repository = new TimeTypeRepository(db as unknown as PrismaClient);
+    const model = {
+        findMany: vi.fn(),
+        findFirst: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
+    };
+    const repository = new TimeTypeRepository({
+        employeeTimeType: model,
+    } as unknown as PrismaClient);
 
-    return { db, model, repository, tx };
+    return { model, repository };
 }
 
 function prismaError(code: string) {
@@ -29,64 +39,73 @@ describe("TimeTypeRepository", () => {
         vi.clearAllMocks();
     });
 
-    it("stores the lower-cased active name on create and rename", async () => {
-        const { model, repository, tx } = makeRepository();
+    it("lower-cases names for the unique key", () => {
+        expect(toNameKey("Paid Day Off")).toBe("paid day off");
+    });
 
-        await repository.create(COMPANY_ID, { name: "Paid Day Off", multiplier: 0.8 }, tx);
-        await repository.rename(COMPANY_ID, TYPE_ID, "Day Off", tx);
+    it("stores the name key on create and rename, but not on a multiplier-only update", async () => {
+        const { model, repository } = makeRepository();
+
+        await repository.create(COMPANY_ID, { name: "Paid Day Off", multiplier: 0.8 });
+        await repository.update(COMPANY_ID, TYPE_ID, { name: "Day Off" });
+        await repository.update(COMPANY_ID, TYPE_ID, { multiplier: 2 });
 
         expect(model.create.mock.calls[0]?.[0].data).toEqual({
             name: "Paid Day Off",
             multiplier: 0.8,
             companyId: COMPANY_ID,
-            activeName: "paid day off",
+            nameKey: "paid day off",
         });
         expect(model.update.mock.calls[0]?.[0].data).toEqual({
             name: "Day Off",
-            activeName: "day off",
+            nameKey: "day off",
         });
+        expect(model.update.mock.calls[1]?.[0].data).toEqual({ multiplier: 2 });
     });
 
-    it("releases the active name on deactivate so old versions keep their name", async () => {
-        const { model, repository, tx } = makeRepository();
+    it("looks names up through the key and scopes everything to the company", async () => {
+        const { model, repository } = makeRepository();
 
-        await repository.deactivate(COMPANY_ID, TYPE_ID, tx);
+        await repository.findByName(COMPANY_ID, "Work");
+        await repository.getById(COMPANY_ID, TYPE_ID);
+        await repository.getList(COMPANY_ID);
+        await repository.delete(COMPANY_ID, TYPE_ID);
 
-        expect(model.update).toHaveBeenCalledWith({
+        expect(model.findFirst.mock.calls[0]?.[0].where).toEqual({
+            companyId: COMPANY_ID,
+            nameKey: "work",
+        });
+        expect(model.findFirst.mock.calls[1]?.[0].where).toEqual({
+            id: TYPE_ID,
+            companyId: COMPANY_ID,
+        });
+        expect(model.findMany.mock.calls[0]?.[0].where).toEqual({ companyId: COMPANY_ID });
+        expect(model.delete).toHaveBeenCalledWith({
             where: { id: TYPE_ID, companyId: COMPANY_ID },
-            data: { isActive: false, activeName: null },
-        });
-    });
-
-    it("looks up active names through the unique key", async () => {
-        const { model, repository, tx } = makeRepository();
-
-        await repository.findActiveByName(COMPANY_ID, "WORK", tx);
-
-        expect(model.findFirst).toHaveBeenCalledWith({
-            where: { companyId: COMPANY_ID, activeName: "work" },
-            select: { id: true },
         });
     });
 
     it("turns a unique violation into a name conflict", async () => {
-        const { db, repository } = makeRepository();
-        db.$transaction.mockRejectedValue(prismaError("P2002"));
+        const { model, repository } = makeRepository();
+        model.create.mockRejectedValue(prismaError("P2002"));
+        model.update.mockRejectedValue(prismaError("P2002"));
 
-        await expect(repository.transaction(async () => null)).rejects.toMatchObject({
-            status: 409,
+        await expect(
+            repository.create(COMPANY_ID, { name: "A", multiplier: 1 }),
+        ).rejects.toMatchObject({
+            status: HttpStatus.CONFLICT,
             message: TIME_TYPE_MESSAGES.NAME_TAKEN,
+        });
+        await expect(repository.update(COMPANY_ID, TYPE_ID, { name: "A" })).rejects.toMatchObject({
+            status: HttpStatus.CONFLICT,
         });
     });
 
-    it("retries serialization failures and gives up after three attempts", async () => {
-        const { db, repository } = makeRepository();
-        db.$transaction.mockRejectedValue(prismaError("P2034"));
+    it("lets other database errors through", async () => {
+        const { model, repository } = makeRepository();
+        const error = prismaError("P2025");
+        model.update.mockRejectedValue(error);
 
-        await expect(repository.transaction(async () => null)).rejects.toMatchObject({
-            status: 409,
-            message: TIME_TYPE_MESSAGES.TRANSACTION_CONFLICT,
-        });
-        expect(db.$transaction).toHaveBeenCalledTimes(3);
+        await expect(repository.update(COMPANY_ID, TYPE_ID, { name: "A" })).rejects.toBe(error);
     });
 });

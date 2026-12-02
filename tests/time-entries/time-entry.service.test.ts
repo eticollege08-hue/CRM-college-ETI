@@ -163,7 +163,12 @@ describe("TimeEntryService", () => {
 
             await expect(service.create(actor(), createInput)).resolves.toEqual(entry());
             expect(repository.employeeExists).toHaveBeenCalledWith(COMPANY_ID, EMPLOYEE_ID, tx);
-            expect(repository.activeTypeExists).toHaveBeenCalledWith(COMPANY_ID, TYPE_ID, tx);
+            expect(repository.activeTypeExists).toHaveBeenCalledWith(
+                COMPANY_ID,
+                PROJECT_ID,
+                TYPE_ID,
+                tx,
+            );
             expect(repository.activeProjectOfEmployeeExists).toHaveBeenCalledWith(
                 COMPANY_ID,
                 EMPLOYEE_ID,
@@ -213,7 +218,7 @@ describe("TimeEntryService", () => {
             });
         });
 
-        it("rejects a time type of another company or an inactive one", async () => {
+        it("rejects a time type of another project or an inactive one", async () => {
             const { repository, service } = makeService();
             repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.activeTypeExists.mockResolvedValue(false);
@@ -296,11 +301,15 @@ describe("TimeEntryService", () => {
             expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
         });
 
-        it("lets a draft move to another active project of the company", async () => {
+        it("lets a draft move to another own project together with a type of that project", async () => {
             const { repository, service } = makeService();
             repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
-            const data = { ...next, projectId: "77777777-7777-4777-8777-777777777777" };
+            const data = {
+                ...next,
+                projectId: "77777777-7777-4777-8777-777777777777",
+                typeId: "55555555-5555-4555-8555-555555555555",
+            };
 
             await service.update(actor(), ENTRY_ID, data);
 
@@ -310,7 +319,41 @@ describe("TimeEntryService", () => {
                 data.projectId,
                 tx,
             );
+            expect(repository.activeTypeExists).toHaveBeenCalledWith(
+                COMPANY_ID,
+                data.projectId,
+                data.typeId,
+                tx,
+            );
             expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
+        });
+
+        it("requires a type of the new project when the project changes", async () => {
+            const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
+            repository.getById.mockResolvedValue(entry());
+
+            await expect(
+                service.update(actor(), ENTRY_ID, {
+                    ...next,
+                    projectId: "77777777-7777-4777-8777-777777777777",
+                }),
+            ).rejects.toMatchObject({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                message: TIME_ENTRY_MESSAGES.TYPE_REQUIRED_FOR_PROJECT,
+            });
+            expect(repository.updateInterval).not.toHaveBeenCalled();
+        });
+
+        it("accepts the entry's own project again without asking for a new type", async () => {
+            const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
+            repository.getById.mockResolvedValue(entry());
+
+            await service.update(actor(), ENTRY_ID, { ...next, projectId: PROJECT_ID });
+
+            expect(repository.activeProjectOfEmployeeExists).not.toHaveBeenCalled();
+            expect(repository.updateInterval).toHaveBeenCalled();
         });
 
         it("keeps the current project when none is sent", async () => {
@@ -333,6 +376,7 @@ describe("TimeEntryService", () => {
                 service.update(actor(), ENTRY_ID, {
                     ...next,
                     projectId: "77777777-7777-4777-8777-777777777777",
+                    typeId: TYPE_ID,
                 }),
             ).rejects.toMatchObject({
                 status: HttpStatus.NOT_FOUND,
@@ -341,7 +385,7 @@ describe("TimeEntryService", () => {
             expect(repository.updateInterval).not.toHaveBeenCalled();
         });
 
-        it("lets a draft change its time type to an active type of the company", async () => {
+        it("lets a draft change its time type to an active type of its project", async () => {
             const { repository, service } = makeService();
             repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
@@ -349,11 +393,16 @@ describe("TimeEntryService", () => {
 
             await service.update(actor(), ENTRY_ID, data);
 
-            expect(repository.activeTypeExists).toHaveBeenCalledWith(COMPANY_ID, data.typeId, tx);
+            expect(repository.activeTypeExists).toHaveBeenCalledWith(
+                COMPANY_ID,
+                PROJECT_ID,
+                data.typeId,
+                tx,
+            );
             expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
         });
 
-        it("rejects an inactive or foreign time type on update", async () => {
+        it("rejects an inactive time type or one of another project on update", async () => {
             const { repository, service } = makeService();
             repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());

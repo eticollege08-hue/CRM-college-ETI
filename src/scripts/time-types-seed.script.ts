@@ -1,7 +1,7 @@
 import prisma from "#config/prisma.config.js";
-import { toActiveName } from "#modules/time-types/time-type.repository.js";
+import { toNameKey } from "#modules/time-types/time-type.repository.js";
 
-// Base hour types every company starts with; multipliers scale the hourly pay.
+// Company preset of hour types, offered by the frontend for a project; multipliers scale the hourly pay.
 export const DEFAULT_TIME_TYPES = [
     { name: "Work", multiplier: 1.0 },
     { name: "Overtime Work", multiplier: 2.0 },
@@ -17,8 +17,8 @@ export const DEFAULT_TIME_TYPES = [
     { name: "Unpaid Day Off", multiplier: 0.0 },
 ] as const;
 
-// Idempotent: a name the company already has (active or not) is skipped, so deleted or
-// re-versioned types are never recreated and edited multipliers stay untouched.
+// Idempotent: a name the company already has is skipped, so edited multipliers stay untouched.
+// Projects are not touched: their types are created through the project time type API.
 export async function seedTimeTypes() {
     const companies = await prisma.company.findMany({
         where: { deletedAt: null },
@@ -40,9 +40,9 @@ export async function seedTimeTypes() {
             data: missing.map((type) => ({
                 ...type,
                 companyId: company.id,
-                activeName: toActiveName(type.name),
+                nameKey: toNameKey(type.name),
             })),
-            // The unique active name protects against a concurrent run creating the same type.
+            // The unique name key protects against a concurrent run creating the same type.
             skipDuplicates: true,
         });
     }

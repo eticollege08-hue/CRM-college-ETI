@@ -107,10 +107,8 @@ export class TimeEntryService {
             if (!(await this.repository.employeeExists(actor.companyId, data.employeeId, tx))) {
                 throw new ApiError(HttpStatus.NOT_FOUND, TIME_ENTRY_MESSAGES.EMPLOYEE_NOT_FOUND);
             }
-            if (!(await this.repository.activeTypeExists(actor.companyId, data.typeId, tx))) {
-                throw new ApiError(HttpStatus.NOT_FOUND, TIME_TYPE_MESSAGES.NOT_FOUND);
-            }
             await this.assertOwnProject(actor.companyId, data.employeeId, data.projectId, tx);
+            await this.assertProjectType(actor.companyId, data.projectId, data.typeId, tx);
             await this.assertNoOverlap(actor.companyId, data.employeeId, data, null, tx);
             await this.assertPeriodOpen(actor.companyId, data.startedAt, tx);
 
@@ -128,14 +126,25 @@ export class TimeEntryService {
             await this.assertNoOverlap(actor.companyId, entry.employeeId, data, id, tx);
             await this.assertPeriodOpen(actor.companyId, entry.startedAt, tx);
             await this.assertPeriodOpen(actor.companyId, data.startedAt, tx);
-            if (
-                data.typeId &&
-                !(await this.repository.activeTypeExists(actor.companyId, data.typeId, tx))
-            ) {
-                throw new ApiError(HttpStatus.NOT_FOUND, TIME_TYPE_MESSAGES.NOT_FOUND);
+            // Types belong to projects, so a project change needs a type of the new project.
+            const projectId = data.projectId ?? entry.projectId;
+            if (projectId !== entry.projectId) {
+                if (!data.typeId) {
+                    throw new ApiError(
+                        HttpStatus.UNPROCESSABLE_ENTITY,
+                        TIME_ENTRY_MESSAGES.TYPE_REQUIRED_FOR_PROJECT,
+                        [
+                            {
+                                field: "typeId",
+                                message: TIME_ENTRY_MESSAGES.TYPE_REQUIRED_FOR_PROJECT,
+                            },
+                        ],
+                    );
+                }
+                await this.assertOwnProject(actor.companyId, entry.employeeId, projectId, tx);
             }
-            if (data.projectId) {
-                await this.assertOwnProject(actor.companyId, entry.employeeId, data.projectId, tx);
+            if (data.typeId) {
+                await this.assertProjectType(actor.companyId, projectId, data.typeId, tx);
             }
 
             if (!(await this.repository.updateInterval(actor.companyId, id, data, tx))) {
@@ -306,6 +315,17 @@ export class TimeEntryService {
     private async assertPeriodOpen(companyId: string, at: Date, tx: Prisma.TransactionClient) {
         if (!(await this.payrollEntries.isPeriodOpen(companyId, at, tx))) {
             conflict(TIME_ENTRY_MESSAGES.PAYROLL_CLOSED);
+        }
+    }
+
+    private async assertProjectType(
+        companyId: string,
+        projectId: string,
+        typeId: string,
+        tx: Prisma.TransactionClient,
+    ) {
+        if (!(await this.repository.activeTypeExists(companyId, projectId, typeId, tx))) {
+            throw new ApiError(HttpStatus.NOT_FOUND, TIME_TYPE_MESSAGES.NOT_FOUND);
         }
     }
 

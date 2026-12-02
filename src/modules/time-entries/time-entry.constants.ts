@@ -4,6 +4,8 @@ export const TIME_ENTRY_MESSAGES = {
     NOT_FOUND: "Time entry not found",
     EMPLOYEE_NOT_FOUND: "Employee not found",
     PROJECT_NOT_FOUND: "Project not found",
+    TYPE_REQUIRED_FOR_PROJECT:
+        "A new time type of the project is required when the project changes",
     INVALID_INTERVAL: "Start time must be earlier than end time",
     TOO_SHORT: "Time entry must last at least 30 minutes",
     NOT_IN_STEPS: "Time entry duration must be a multiple of 30 minutes",

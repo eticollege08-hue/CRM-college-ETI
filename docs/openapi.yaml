@@ -38,7 +38,9 @@ tags:
     - name: Payroll Entries
       description: Per-employee payroll results with hour lines and adjustments
     - name: Time Types
-      description: Company hour types and their pay multipliers
+      description: Company preset of hour types (a settings table the frontend offers as a template)
+    - name: Project Time Types
+      description: Hour types of a project and their pay multipliers
     - name: Profile
       description: The authenticated user's own profile
     - name: Estimates
@@ -670,7 +672,7 @@ paths:
             summary: Get the payroll schedule
             tags:
                 - Payrolls
-            description: OWNER and HR. Days of the month on which payroll periods start; a company that never saved settings uses [1] (monthly from the 1st).
+            description: OWNER and MANAGER. Days of the month on which payroll periods start; a company that never saved settings uses [1] (monthly from the 1st).
             security:
                 - cookieAuth: []
             responses:
@@ -699,7 +701,7 @@ paths:
             summary: Change the payroll schedule
             tags:
                 - Payrolls
-            description: OWNER and HR. Payrolls already opened keep their dates; the new start days shape payrolls opened afterwards, which also start no earlier than the end of the last existing one. A trusted Origin is required.
+            description: OWNER and MANAGER. Payrolls already opened keep their dates; the new start days shape payrolls opened afterwards, which also start no earlier than the end of the last existing one. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1108,7 +1110,7 @@ paths:
             summary: Create a time entry
             tags:
                 - Time Entries
-            description: Created as DRAFT. The employee and an active time type must belong to the JWT company. If a CLOSED or PAID payroll covers startedAt the request responds 409. Status and review fields cannot be sent. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
+            description: Created as DRAFT. The employee and an active project must belong to the JWT company, and the time type must be an active type of that project. If a CLOSED or PAID payroll covers startedAt the request responds 409. Status and review fields cannot be sent. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1263,7 +1265,7 @@ paths:
                                 typeId:
                                     type: string
                                     format: uuid
-                                    description: An active time type of the company.
+                                    description: An active time type of the entry's project (of the new project when projectId changes). Required when projectId changes, because types belong to projects.
                                 projectId:
                                     type: string
                                     format: uuid
@@ -1769,15 +1771,15 @@ paths:
     /time-types:
         get:
             operationId: listTimeTypes
-            summary: List active time types
+            summary: List the company's preset time types
             tags:
                 - Time Types
-            description: Available to all authenticated roles in the company. Only active types are returned; inactive (deleted or replaced) types respond 404.
+            description: Available to all authenticated roles. The preset is a settings table that the frontend offers as a template when project types are set up; it is not linked to projects or time entries.
             security:
                 - cookieAuth: []
             responses:
                 "200":
-                    description: List active time types
+                    description: List the company's preset time types
                     content:
                         application/json:
                             schema:
@@ -1798,10 +1800,10 @@ paths:
                     $ref: "#/components/responses/EmployeeUnauthorized"
         post:
             operationId: createTimeType
-            summary: Create a time type
+            summary: Create a preset time type
             tags:
                 - Time Types
-            description: OWNER and HR in the authenticated company. A trusted Origin is required.
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Projects are not affected.
             security:
                 - cookieAuth: []
             parameters:
@@ -1812,7 +1814,7 @@ paths:
                       type: string
             responses:
                 "201":
-                    description: Create a time type
+                    description: Create a preset time type
                     content:
                         application/json:
                             schema:
@@ -1834,10 +1836,8 @@ paths:
                     $ref: "#/components/responses/BadRequest"
                 "401":
                     $ref: "#/components/responses/EmployeeUnauthorized"
-                "404":
-                    $ref: "#/components/responses/NotFound"
                 "409":
-                    description: Another active time type already has this name, or a concurrent change conflicted.
+                    description: Another time type of the company already has this name (case-insensitive).
                     content:
                         application/json:
                             schema:
@@ -1867,10 +1867,10 @@ paths:
     /time-types/{id}:
         get:
             operationId: getTimeType
-            summary: Get an active time type
+            summary: Get a preset time type
             tags:
                 - Time Types
-            description: Available to all authenticated roles in the company. Only active types are returned; inactive (deleted or replaced) types respond 404.
+            description: Available to all authenticated roles in the company.
             security:
                 - cookieAuth: []
             parameters:
@@ -1882,7 +1882,7 @@ paths:
                       format: uuid
             responses:
                 "200":
-                    description: Get an active time type
+                    description: Get a preset time type
                     content:
                         application/json:
                             schema:
@@ -1903,62 +1903,12 @@ paths:
                     $ref: "#/components/responses/NotFound"
                 "422":
                     $ref: "#/components/responses/ValidationError"
-        delete:
-            operationId: deleteTimeType
-            summary: Soft-delete a time type
-            tags:
-                - Time Types
-            description: OWNER and HR in the authenticated company. A trusted Origin is required. Sets isActive to false; the record is kept for existing time entries.
-            security:
-                - cookieAuth: []
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                      type: string
-                      format: uuid
-                - name: Origin
-                  in: header
-                  required: true
-                  schema:
-                      type: string
-            responses:
-                "200":
-                    description: Soft-delete a time type
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                "401":
-                    $ref: "#/components/responses/EmployeeUnauthorized"
-                "404":
-                    $ref: "#/components/responses/NotFound"
-                "409":
-                    description: Another active time type already has this name, or a concurrent change conflicted.
-                    content:
-                        application/json:
-                            schema:
-                                $ref: "#/components/schemas/ErrorResponse"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
-    /time-types/{id}/name:
         patch:
-            operationId: renameTimeType
-            summary: Rename an active time type in place
+            operationId: updateTimeType
+            summary: Change a preset time type in place
             tags:
                 - Time Types
-            description: OWNER and HR in the authenticated company. A trusted Origin is required. Only the name changes; id and multiplier stay the same.
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. The preset is not versioned, so the name and/or the multiplier change in place and the id stays the same. At least one field is required. Projects keep the values they were created with.
             security:
                 - cookieAuth: []
             parameters:
@@ -1975,7 +1925,7 @@ paths:
                       type: string
             responses:
                 "200":
-                    description: Rename an active time type in place
+                    description: Change a preset time type in place
                     content:
                         application/json:
                             schema:
@@ -2000,7 +1950,337 @@ paths:
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "409":
-                    description: Another active time type already has this name, or a concurrent change conflicted.
+                    description: Another time type of the company already has this name (case-insensitive).
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 100
+                                multiplier:
+                                    type: number
+                                    minimum: 0
+                                    maximum: 999.99
+                                    multipleOf: 0.01
+                            additionalProperties: false
+        delete:
+            operationId: deleteTimeType
+            summary: Delete a preset time type
+            tags:
+                - Time Types
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Hard delete; project types are not affected.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Delete a preset time type
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /projects/{projectId}/time-types:
+        get:
+            operationId: listProjectTimeTypes
+            summary: List the active time types of a project
+            tags:
+                - Project Time Types
+            description: Available to all authenticated roles. The project must belong to the authenticated company (otherwise 404). Only active types are returned. These are the types a time entry of the project can use. A new project has none until they are created with POST.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: projectId
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: List the active time types of a project
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - timeTypes
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    timeTypes:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/ProjectTimeType"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        post:
+            operationId: createProjectTimeType
+            summary: Add a time type to a project
+            tags:
+                - Project Time Types
+            description: OWNER and MANAGER of the company. A trusted Origin is required. The project must belong to the authenticated company (otherwise 404).
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: projectId
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "201":
+                    description: Add a time type to a project
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - timeType
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    timeType:
+                                        $ref: "#/components/schemas/ProjectTimeType"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: Another active time type of the project already has this name (case-insensitive), or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - name
+                                - multiplier
+                            properties:
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 100
+                                multiplier:
+                                    type: number
+                                    minimum: 0
+                                    maximum: 999.99
+                                    multipleOf: 0.01
+                            additionalProperties: false
+    /projects/{projectId}/time-types/{id}:
+        get:
+            operationId: getProjectTimeType
+            summary: Get an active time type of a project
+            tags:
+                - Project Time Types
+            description: Available to all authenticated roles. The project must belong to the authenticated company (otherwise 404). Inactive (deleted or replaced) types respond 404.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: projectId
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: Get an active time type of a project
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - timeType
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    timeType:
+                                        $ref: "#/components/schemas/ProjectTimeType"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        delete:
+            operationId: deleteProjectTimeType
+            summary: Soft-delete a time type of a project
+            tags:
+                - Project Time Types
+            description: OWNER and MANAGER of the company. A trusted Origin is required. The project must belong to the authenticated company (otherwise 404). Sets isActive to false; the record is kept for time entries and payroll lines that already use it.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: projectId
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Soft-delete a time type of a project
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /projects/{projectId}/time-types/{id}/name:
+        patch:
+            operationId: renameProjectTimeType
+            summary: Rename a project time type in place
+            tags:
+                - Project Time Types
+            description: OWNER and MANAGER of the company. A trusted Origin is required. The project must belong to the authenticated company (otherwise 404). Only the name changes; id and multiplier stay the same.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: projectId
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Rename a project time type in place
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - timeType
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    timeType:
+                                        $ref: "#/components/schemas/ProjectTimeType"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: Another active time type of the project already has this name (case-insensitive), or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -2021,16 +2301,22 @@ paths:
                                     minLength: 1
                                     maxLength: 100
                             additionalProperties: false
-    /time-types/{id}/multiplier:
+    /projects/{projectId}/time-types/{id}/multiplier:
         patch:
-            operationId: updateTimeTypeMultiplier
-            summary: Replace a time type with a new multiplier version
+            operationId: updateProjectTimeTypeMultiplier
+            summary: Replace a project time type with a new multiplier version
             tags:
-                - Time Types
-            description: OWNER and HR in the authenticated company. A trusted Origin is required. Creates a new active record (new id) with the multiplier and optional new name; the current record becomes inactive so existing time entries keep their multiplier.
+                - Project Time Types
+            description: OWNER and MANAGER of the company. A trusted Origin is required. The project must belong to the authenticated company (otherwise 404). Creates a new active record (new id) with the multiplier and optional new name; the current record becomes inactive so entries already logged keep their multiplier. Draft entries that use the old record keep pointing to it until they are edited.
             security:
                 - cookieAuth: []
             parameters:
+                - name: projectId
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
                 - name: id
                   in: path
                   required: true
@@ -2044,7 +2330,7 @@ paths:
                       type: string
             responses:
                 "200":
-                    description: Replace a time type with a new multiplier version
+                    description: Replace a project time type with a new multiplier version
                     content:
                         application/json:
                             schema:
@@ -2061,7 +2347,7 @@ paths:
                                     message:
                                         type: string
                                     timeType:
-                                        $ref: "#/components/schemas/TimeType"
+                                        $ref: "#/components/schemas/ProjectTimeType"
                 "400":
                     $ref: "#/components/responses/BadRequest"
                 "401":
@@ -2069,7 +2355,7 @@ paths:
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "409":
-                    description: Another active time type already has this name, or a concurrent change conflicted.
+                    description: Another active time type of the project already has this name (case-insensitive), or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -4806,6 +5092,30 @@ components:
                 - createdAt
             properties:
                 id:
+                    type: string
+                    format: uuid
+                name:
+                    type: string
+                multiplier:
+                    type: number
+                    example: 0.8
+                createdAt:
+                    type: string
+                    format: date-time
+            additionalProperties: false
+        ProjectTimeType:
+            type: object
+            required:
+                - id
+                - projectId
+                - name
+                - multiplier
+                - createdAt
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                projectId:
                     type: string
                     format: uuid
                 name:

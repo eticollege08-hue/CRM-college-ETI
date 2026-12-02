@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-import { TIME_TYPE_MULTIPLIER_MAX } from "./time-type.constants.js";
+import { TIME_TYPE_MESSAGES, TIME_TYPE_MULTIPLIER_MAX } from "./time-type.constants.js";
 
-const nameSchema = z.string().trim().min(1).max(100);
+export const timeTypeNameSchema = z.string().trim().min(1).max(100);
 
-const multiplierSchema = z
+export const timeTypeMultiplierSchema = z
     .number()
     .finite()
     .min(0)
@@ -15,15 +15,15 @@ const multiplierSchema = z
     });
 
 export const timeTypeCreateSchema = z.strictObject({
-    name: nameSchema,
-    multiplier: multiplierSchema,
+    name: timeTypeNameSchema,
+    multiplier: timeTypeMultiplierSchema,
 });
 
-export const timeTypeRenameSchema = z.strictObject({
-    name: nameSchema,
-});
-
-export const timeTypeMultiplierSchema = z.strictObject({
-    multiplier: multiplierSchema,
-    name: nameSchema.optional(),
-});
+export const timeTypeUpdateSchema = z
+    .strictObject({
+        name: timeTypeNameSchema.optional(),
+        multiplier: timeTypeMultiplierSchema.optional(),
+    })
+    .refine((value) => value.name !== undefined || value.multiplier !== undefined, {
+        message: TIME_TYPE_MESSAGES.NO_CHANGES,
+    });

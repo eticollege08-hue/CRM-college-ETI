@@ -30,6 +30,7 @@ model Company {
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   EmployeeTimeType EmployeeTimeType[]
+  projectTimeTypes ProjectTimeType[]
   teams            Team[]
   employees        Employee[]
   userAccounts     UserAccount[]
@@ -120,23 +121,50 @@ model EmployeeCompensation {
   @@map("employee_compensations")
 }
 
+// Company-wide preset of hour types. The frontend offers it when a project's types are set up;
+// nothing in the database links it to projects or entries.
 model EmployeeTimeType {
   id         String   @id @default(dbgenerated("gen_random_uuid()"))
   companyId  String   @map("company_id")
   name       String
   multiplier Decimal  @db.Decimal(5, 2)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  // lower(name): names are unique per company without regard to case.
+  nameKey    String   @map("name_key")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([companyId, nameKey])
+  @@index([companyId, name])
+  @@map("employee_time_type")
+}
+
+// Hour types of one project. Changing a multiplier creates a new version (the old row is
+// deactivated), so entries already logged keep the multiplier they were recorded with.
+model ProjectTimeType {
+  id         String   @id @default(dbgenerated("gen_random_uuid()"))
+  projectId  String   @map("project_id")
+  companyId  String   @map("company_id")
+  name       String
+  multiplier Decimal  @db.Decimal(5, 2)
   isActive   Boolean  @default(true) @map("is_active")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  // lower(name) for the active row, NULL for inactive versions.
   activeName String?  @map("active_name")
 
-  company             Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project Project @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
   employeeTimeEntries EmployeeTimeEntry[]
   payrollEntryTimes   PayrollEntryTime[]
 
   @@unique([id, companyId])
-  @@unique([companyId, activeName])
-  @@index([companyId, name])
-  @@map("employee_time_type")
+  @@unique([id, projectId, companyId])
+  @@unique([projectId, activeName])
+  @@index([projectId, companyId, name])
+  @@index([companyId])
+  @@map("project_time_type")
 }
 
 enum TimeEntryStatus {
@@ -167,11 +195,12 @@ model EmployeeTimeEntry {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  employee   Employee         @relation("TimeEntryEmployee", fields: [employeeId, companyId], references: [id, companyId], onDelete: Cascade)
-  type       EmployeeTimeType @relation(fields: [typeId, companyId], references: [id, companyId], onDelete: Restrict)
-  project    Project          @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
-  company    Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  approvedBy Employee?        @relation("TimeEntryApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  employee   Employee        @relation("TimeEntryEmployee", fields: [employeeId, companyId], references: [id, companyId], onDelete: Cascade)
+  // The type must belong to the entry's own project.
+  type       ProjectTimeType @relation(fields: [typeId, projectId, companyId], references: [id, projectId, companyId], onDelete: Restrict)
+  project    Project         @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  company    Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  approvedBy Employee?       @relation("TimeEntryApprover", fields: [approvedById], references: [id], onDelete: Restrict)
 
   payrollTime PayrollEntryTime?
 
@@ -294,7 +323,7 @@ model PayrollEntryTime {
 
   timeEntry    EmployeeTimeEntry    @relation(fields: [timeEntryId, companyId], references: [id, companyId], onDelete: Restrict)
   payrollEntry EmployeePayrollEntry @relation(fields: [payrollEntryId, companyId], references: [id, companyId], onDelete: Restrict)
-  timeType     EmployeeTimeType     @relation(fields: [timeTypeId, companyId], references: [id, companyId], onDelete: Restrict)
+  timeType     ProjectTimeType      @relation(fields: [timeTypeId, companyId], references: [id, companyId], onDelete: Restrict)
   company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
   @@unique([timeEntryId, companyId])
@@ -503,6 +532,7 @@ model Project {
   memberships EmployeeProject[]
   links       ProjectLink[]
   timeEntries EmployeeTimeEntry[]
+  timeTypes   ProjectTimeType[]
 
   company Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   owner   Employee? @relation("ProjectOwner", fields: [ownerId, companyId], references: [id, companyId], onDelete: Restrict)

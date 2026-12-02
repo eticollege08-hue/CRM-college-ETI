@@ -108,7 +108,7 @@ export class PayrollEntryRepository {
 
     // Includes inactive versions: an approved entry keeps the multiplier it was logged with.
     async getTimeType(companyId: string, typeId: string, tx: Client) {
-        return await tx.employeeTimeType.findFirst({
+        return await tx.projectTimeType.findFirst({
             where: { id: typeId, companyId },
             select: { name: true, multiplier: true },
         });

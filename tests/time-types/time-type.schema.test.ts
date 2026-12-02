@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
     timeTypeCreateSchema,
-    timeTypeMultiplierSchema,
-    timeTypeRenameSchema,
+    timeTypeUpdateSchema,
 } from "../../src/modules/time-types/time-type.schema.js";
 
 describe("time type schemas", () => {
@@ -24,16 +23,20 @@ describe("time type schemas", () => {
         expect(timeTypeCreateSchema.safeParse({ name: "A", multiplier }).success).toBe(false);
     });
 
-    it("rejects unknown fields and empty names", () => {
-        expect(timeTypeRenameSchema.safeParse({ name: "A", multiplier: 1 }).success).toBe(false);
-        expect(timeTypeRenameSchema.safeParse({ name: "   " }).success).toBe(false);
+    it("requires both fields on create and rejects unknown ones", () => {
+        expect(timeTypeCreateSchema.safeParse({ name: "A" }).success).toBe(false);
+        expect(timeTypeCreateSchema.safeParse({ multiplier: 1 }).success).toBe(false);
+        expect(
+            timeTypeCreateSchema.safeParse({ name: "A", multiplier: 1, isActive: 1 }).success,
+        ).toBe(false);
     });
 
-    it("requires multiplier and allows an optional name for versioning", () => {
-        expect(timeTypeMultiplierSchema.safeParse({ name: "A" }).success).toBe(false);
-        expect(timeTypeMultiplierSchema.safeParse({ multiplier: 1.5 }).success).toBe(true);
-        expect(timeTypeMultiplierSchema.safeParse({ multiplier: 1.5, name: "B" }).success).toBe(
-            true,
-        );
+    it("updates the name, the multiplier or both, but never nothing", () => {
+        expect(timeTypeUpdateSchema.safeParse({ name: "B" }).success).toBe(true);
+        expect(timeTypeUpdateSchema.safeParse({ multiplier: 1.5 }).success).toBe(true);
+        expect(timeTypeUpdateSchema.safeParse({ name: "B", multiplier: 1.5 }).success).toBe(true);
+        expect(timeTypeUpdateSchema.safeParse({}).success).toBe(false);
+        expect(timeTypeUpdateSchema.safeParse({ name: "   " }).success).toBe(false);
+        expect(timeTypeUpdateSchema.safeParse({ name: "B", extra: 1 }).success).toBe(false);
     });
 });
