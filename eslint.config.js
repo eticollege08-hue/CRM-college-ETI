@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
     {
-        ignores: ["dist/**", "node_modules/**", "coverage/**", ".npm-cache/**", ".worktrees/**"],
+        ignores: ["dist/**", "node_modules/**", "coverage/**", ".npm-cache/**"],
     },
     js.configs.recommended,
     ...tseslint.configs.recommended,

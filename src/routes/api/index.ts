@@ -12,6 +12,7 @@ import employeeRouter from "#modules/employees/employee.routes.js";
 import profileRouter from "#modules/profile/profile.routes.js";
 import projectsRouter from "#modules/projects/projects.router.js";
 import estimateRouter from "#modules/estimates/estimate.router.js";
+import filesRouter from "#modules/files/files.router.js";
 
 const router = express.Router();
 
@@ -25,5 +26,6 @@ router.use("/hierarchy", isAuth, accessFor(ALL_ROLES), hierarchyRouter);
 router.use("/profile", isAuth, accessFor(ALL_ROLES), profileRouter);
 router.use("/projects", isAuth, accessFor(ALL_ROLES), projectsRouter);
 router.use("/estimates", isAuth, accessFor(ALL_ROLES), estimateRouter);
+router.use("/files", isAuth, accessFor(ALL_ROLES), filesRouter);
 
 export default router;
