@@ -1129,7 +1129,6 @@ paths:
                                 - employeeId
                                 - typeId
                                 - projectId
-                                - title
                                 - startedAt
                                 - endedAt
                             properties:
@@ -1143,14 +1142,6 @@ paths:
                                     type: string
                                     format: uuid
                                     description: An active project of the company that the employee owns or is a member of; a time entry always belongs to one. Any other project is 404.
-                                title:
-                                    type: string
-                                    minLength: 1
-                                    maxLength: 200
-                                description:
-                                    type: string
-                                    minLength: 1
-                                    maxLength: 4000
                                 startedAt:
                                     type: string
                                     format: date-time
@@ -1234,7 +1225,7 @@ paths:
                     $ref: "#/components/responses/ValidationError"
         patch:
             operationId: updateTimeEntry
-            summary: Change the interval, time type, title or description of a time entry
+            summary: Change the interval, time type or project of a time entry
             tags:
                 - Time Entries
             description: Only DRAFT and REJECTED entries, and neither the old nor the new startedAt may fall into a CLOSED or PAID payroll (409). A REJECTED entry returns to DRAFT and its rejection and approval metadata are cleared; it must be submitted again. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
@@ -1270,23 +1261,13 @@ paths:
                                     type: string
                                     format: uuid
                                     description: An active project the employee owns or is a member of. Omit to keep the current project; it cannot be cleared.
-                                title:
-                                    type: string
-                                    minLength: 1
-                                    maxLength: 200
-                                description:
-                                    type: string
-                                    minLength: 1
-                                    maxLength: 4000
-                                    nullable: true
-                                    description: null clears the description.
                                 startedAt:
                                     type: string
                                     format: date-time
                                 endedAt:
                                     type: string
                                     format: date-time
-                                    description: Must be at least 10 minutes after startedAt.
+                                    description: At least 30 minutes after startedAt, in 30-minute steps (any start minute).
                             additionalProperties: false
             responses:
                 "200":
@@ -4902,13 +4883,11 @@ components:
                                 description: Approved time entries of this type counted in the payroll entry; each is counted exactly once.
                                 items:
                                     type: object
-                                    required: [id, title, startedAt, endedAt, hours, amount]
+                                    required: [id, startedAt, endedAt, hours, amount]
                                     properties:
                                         id:
                                             type: string
                                             format: uuid
-                                        title:
-                                            type: string
                                         startedAt:
                                             type: string
                                             format: date-time
@@ -4980,8 +4959,6 @@ components:
                 - employeeId
                 - typeId
                 - projectId
-                - title
-                - description
                 - startedAt
                 - endedAt
                 - status
@@ -5003,11 +4980,6 @@ components:
                 projectId:
                     type: string
                     format: uuid
-                title:
-                    type: string
-                description:
-                    type: string
-                    nullable: true
                 startedAt:
                     type: string
                     format: date-time

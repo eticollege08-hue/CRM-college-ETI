@@ -9,7 +9,7 @@ const timeSelect = {
     hours: true,
     multiplier: true,
     amount: true,
-    timeEntry: { select: { id: true, title: true, startedAt: true, endedAt: true } },
+    timeEntry: { select: { id: true, startedAt: true, endedAt: true } },
 } satisfies Prisma.PayrollEntryTimeSelect;
 
 const entrySelect = {

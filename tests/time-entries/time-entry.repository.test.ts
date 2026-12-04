@@ -132,8 +132,6 @@ describe("TimeEntryRepository", () => {
             employeeId: EMPLOYEE_ID,
             typeId: "type",
             projectId: "project",
-            title: "Sprint planning",
-            description: "Q1 goals",
             startedAt: at("09:00"),
             endedAt: at("10:00"),
         };

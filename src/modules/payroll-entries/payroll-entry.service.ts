@@ -76,7 +76,7 @@ type CountedTime = {
     hours: DecimalLike;
     multiplier: DecimalLike;
     amount: DecimalLike;
-    timeEntry: { id: string; title: string; startedAt: Date; endedAt: Date };
+    timeEntry: { id: string; startedAt: Date; endedAt: Date };
 };
 
 // Per-type totals for display, built from the counted entries so they can never disagree.

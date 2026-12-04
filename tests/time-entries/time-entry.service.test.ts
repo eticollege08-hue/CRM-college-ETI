@@ -36,8 +36,6 @@ function entry(status: TimeEntryStatus = "DRAFT", employeeId = EMPLOYEE_ID) {
         employeeId,
         typeId: TYPE_ID,
         projectId: PROJECT_ID,
-        title: "Sprint planning",
-        description: null,
         startedAt: at("09:00"),
         endedAt: at("10:00"),
         status,
@@ -88,7 +86,6 @@ const createInput = {
     employeeId: EMPLOYEE_ID,
     typeId: TYPE_ID,
     projectId: PROJECT_ID,
-    title: "Sprint planning",
     ...interval,
 };
 
@@ -288,17 +285,6 @@ describe("TimeEntryService", () => {
                 tx,
             );
             expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, next, tx);
-        });
-
-        it("passes title and description changes with the interval", async () => {
-            const { repository, service } = makeService();
-            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
-            repository.getById.mockResolvedValue(entry());
-            const data = { ...next, title: "Code review", description: null };
-
-            await service.update(actor(), ENTRY_ID, data);
-
-            expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
         });
 
         it("lets a draft move to another own project together with a type of that project", async () => {

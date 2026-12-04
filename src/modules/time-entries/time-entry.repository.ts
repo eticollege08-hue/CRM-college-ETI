@@ -17,8 +17,6 @@ const timeEntrySelect = {
     employeeId: true,
     typeId: true,
     projectId: true,
-    title: true,
-    description: true,
     startedAt: true,
     endedAt: true,
     status: true,
@@ -30,9 +28,7 @@ const timeEntrySelect = {
 } satisfies Prisma.EmployeeTimeEntrySelect;
 
 type Interval = { startedAt: Date; endedAt: Date };
-type EntryText = {
-    title?: string;
-    description?: string | null;
+type EntryLinks = {
     typeId?: string;
     projectId?: string;
 };
@@ -40,8 +36,6 @@ type NewEntry = Interval & {
     employeeId: string;
     typeId: string;
     projectId: string;
-    title: string;
-    description?: string | null;
 };
 
 // Prisma has no error code for exclusion constraints; the database message names the constraint.
@@ -188,7 +182,7 @@ export class TimeEntryRepository {
     async updateInterval(
         companyId: string,
         id: string,
-        data: Interval & EntryText,
+        data: Interval & EntryLinks,
         tx: Prisma.TransactionClient,
     ) {
         const { count } = await tx.employeeTimeEntry.updateMany({

@@ -381,7 +381,6 @@ describe("PayrollEntryService", () => {
                     amount: D("450.00"),
                     timeEntry: {
                         id: TIME_ID,
-                        title: "Release",
                         startedAt: at("09:00"),
                         endedAt: at("10:30"),
                     },
@@ -394,7 +393,6 @@ describe("PayrollEntryService", () => {
                     amount: D("300.00"),
                     timeEntry: {
                         id: "time-9",
-                        title: "Review",
                         startedAt: at("11:00"),
                         endedAt: at("12:00"),
                     },
@@ -438,8 +436,8 @@ describe("PayrollEntryService", () => {
                         hourlyRate: 200,
                         amount: 750,
                         timeEntries: [
-                            { id: TIME_ID, title: "Release", hours: 1.5, amount: 450 },
-                            { id: "time-9", title: "Review", hours: 1, amount: 300 },
+                            { id: TIME_ID, hours: 1.5, amount: 450 },
+                            { id: "time-9", hours: 1, amount: 300 },
                         ],
                     },
                 ],
@@ -734,7 +732,7 @@ describe("groupTimesByType", () => {
         hours: D(hours),
         multiplier: D(typeId === "t2" ? 2 : 1),
         amount: D(amount),
-        timeEntry: { id, title: id, startedAt: at("09:00"), endedAt: at("10:00") },
+        timeEntry: { id, startedAt: at("09:00"), endedAt: at("10:00") },
     });
 
     it("sums hours and amounts per type and keeps each entry", () => {

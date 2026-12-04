@@ -11,7 +11,6 @@ const create = {
     employeeId: "22222222-2222-4222-8222-222222222222",
     typeId: "44444444-4444-4444-8444-444444444444",
     projectId: "66666666-6666-4666-8666-666666666666",
-    title: "  Sprint planning  ",
     startedAt: "2026-11-27T09:00:00+02:00",
     endedAt: "2026-11-27T10:00:00Z",
 };
@@ -33,27 +32,11 @@ describe("time entry schemas", () => {
         },
     );
 
-    it("requires a title and trims title and description on create", () => {
-        expect(timeEntryCreateSchema.safeParse({ ...create, title: undefined }).success).toBe(
-            false,
-        );
-        expect(timeEntryCreateSchema.safeParse({ ...create, title: "   " }).success).toBe(false);
-        expect(timeEntryCreateSchema.safeParse({ ...create, title: "x".repeat(201) }).success).toBe(
-            false,
-        );
-        expect(
-            timeEntryCreateSchema.parse({ ...create, description: "  Q1 goals " }),
-        ).toMatchObject({ title: "Sprint planning", description: "Q1 goals" });
-        expect(timeEntryCreateSchema.safeParse({ ...create, description: "" }).success).toBe(false);
-    });
-
-    it("lets update change title and clear the description", () => {
+    it.each(["title", "description"])("rejects removed field %s", (field) => {
         const { startedAt, endedAt } = create;
 
-        expect(
-            timeEntryUpdateSchema.parse({ startedAt, endedAt, title: "Review", description: null }),
-        ).toMatchObject({ title: "Review", description: null });
-        expect(timeEntryUpdateSchema.safeParse({ startedAt, endedAt, title: "" }).success).toBe(
+        expect(timeEntryCreateSchema.safeParse({ ...create, [field]: "x" }).success).toBe(false);
+        expect(timeEntryUpdateSchema.safeParse({ startedAt, endedAt, [field]: "x" }).success).toBe(
             false,
         );
     });
@@ -78,7 +61,7 @@ describe("time entry schemas", () => {
         ).toBe(false);
     });
 
-    it("allows interval, type, title and description on update, nothing else", () => {
+    it("allows interval, type and project on update, nothing else", () => {
         const { startedAt, endedAt } = create;
 
         expect(timeEntryUpdateSchema.safeParse({ startedAt, endedAt }).success).toBe(true);

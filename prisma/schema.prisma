@@ -121,15 +121,12 @@ model EmployeeCompensation {
   @@map("employee_compensations")
 }
 
-// Company-wide preset of hour types. The frontend offers it when a project's types are set up;
-// nothing in the database links it to projects or entries.
 model EmployeeTimeType {
   id         String   @id @default(dbgenerated("gen_random_uuid()"))
   companyId  String   @map("company_id")
   name       String
   multiplier Decimal  @db.Decimal(5, 2)
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  // lower(name): names are unique per company without regard to case.
   nameKey    String   @map("name_key")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -140,8 +137,6 @@ model EmployeeTimeType {
   @@map("employee_time_type")
 }
 
-// Hour types of one project. Changing a multiplier creates a new version (the old row is
-// deactivated), so entries already logged keep the multiplier they were recorded with.
 model ProjectTimeType {
   id         String   @id @default(dbgenerated("gen_random_uuid()"))
   projectId  String   @map("project_id")
@@ -150,7 +145,6 @@ model ProjectTimeType {
   multiplier Decimal  @db.Decimal(5, 2)
   isActive   Boolean  @default(true) @map("is_active")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  // lower(name) for the active row, NULL for inactive versions.
   activeName String?  @map("active_name")
 
   project Project @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Cascade)
@@ -184,9 +178,6 @@ model EmployeeTimeEntry {
   startedAt DateTime @map("started_at") @db.Timestamptz(3)
   endedAt   DateTime @map("ended_at") @db.Timestamptz(3)
 
-  title       String  @db.VarChar(200)
-  description String? @db.VarChar(4000)
-
   status          TimeEntryStatus @default(DRAFT)
   rejectionReason String?         @map("rejection_reason")
   approvedAt      DateTime?       @map("approved_at") @db.Timestamptz(3)
@@ -196,7 +187,6 @@ model EmployeeTimeEntry {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   employee   Employee        @relation("TimeEntryEmployee", fields: [employeeId, companyId], references: [id, companyId], onDelete: Cascade)
-  // The type must belong to the entry's own project.
   type       ProjectTimeType @relation(fields: [typeId, projectId, companyId], references: [id, projectId, companyId], onDelete: Restrict)
   project    Project         @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
   company    Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
