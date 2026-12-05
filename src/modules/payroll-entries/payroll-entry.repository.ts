@@ -13,6 +13,17 @@ const timeSelect = {
     timeEntry: { select: { id: true, workDate: true, projectId: true } },
 } satisfies Prisma.PayrollEntryTimeSelect;
 
+// Each paid leave day counted in the payroll entry; grouped by leave type in the service.
+const leaveSelect = {
+    leaveRequestId: true,
+    leaveDate: true,
+    timeTypeId: true,
+    typeName: true,
+    minutes: true,
+    payMultiplier: true,
+    amount: true,
+} satisfies Prisma.PayrollEntryLeaveSelect;
+
 const entrySelect = {
     id: true,
     employeeId: true,
@@ -27,6 +38,7 @@ const entrySelect = {
 const entryDetailsSelect = {
     ...entrySelect,
     times: { select: timeSelect, orderBy: { timeEntry: { workDate: "asc" } } },
+    leaves: { select: leaveSelect, orderBy: [{ leaveDate: "asc" }, { leaveRequestId: "asc" }] },
     adjustments: {
         select: {
             adjustment: {
@@ -35,6 +47,14 @@ const entryDetailsSelect = {
         },
     },
 } satisfies Prisma.EmployeePayrollEntrySelect;
+
+// What re-rating a counted leave day needs.
+const countedLeaveSelect = {
+    leaveRequestId: true,
+    leaveDate: true,
+    minutes: true,
+    payMultiplier: true,
+} satisfies Prisma.PayrollEntryLeaveSelect;
 
 type Client = Prisma.TransactionClient;
 
@@ -131,6 +151,45 @@ export class PayrollEntryRepository {
         await tx.payrollEntryTime.create({ data });
     }
 
+    // Already counted days of the request; a day is counted at most once (primary key).
+    async listCountedLeaveDates(companyId: string, leaveRequestId: string, tx: Client) {
+        const rows = await tx.payrollEntryLeave.findMany({
+            where: { companyId, leaveRequestId },
+            select: { leaveDate: true },
+        });
+
+        return rows.map((row) => row.leaveDate);
+    }
+
+    async createLeave(data: Prisma.PayrollEntryLeaveCreateManyInput, tx: Client) {
+        await tx.payrollEntryLeave.create({ data });
+    }
+
+    async listLeaveDays(companyId: string, leaveRequestId: string, tx: Client) {
+        return await tx.payrollEntryLeave.findMany({
+            where: { companyId, leaveRequestId },
+            select: {
+                payrollEntryId: true,
+                payrollEntry: { select: { payroll: { select: { status: true } } } },
+            },
+        });
+    }
+
+    async deleteLeaveDays(companyId: string, leaveRequestId: string, tx: Client) {
+        await tx.payrollEntryLeave.deleteMany({ where: { companyId, leaveRequestId } });
+    }
+
+    async updateLeaveAmount(
+        key: { leaveRequestId: string; leaveDate: Date },
+        amount: Prisma.Decimal,
+        tx: Client,
+    ) {
+        await tx.payrollEntryLeave.update({
+            where: { leaveRequestId_leaveDate: key },
+            data: { amount },
+        });
+    }
+
     async updateTimeAmount(timeEntryId: string, amount: Prisma.Decimal, tx: Client) {
         await tx.payrollEntryTime.update({ where: { timeEntryId }, data: { amount } });
     }
@@ -188,8 +247,12 @@ export class PayrollEntryRepository {
     }
 
     async getTotalsInput(companyId: string, payrollEntryId: string, tx: Client) {
-        const [times, links] = await Promise.all([
+        const [times, leaves, links] = await Promise.all([
             tx.payrollEntryTime.findMany({
+                where: { companyId, payrollEntryId },
+                select: { amount: true },
+            }),
+            tx.payrollEntryLeave.findMany({
                 where: { companyId, payrollEntryId },
                 select: { amount: true },
             }),
@@ -200,7 +263,7 @@ export class PayrollEntryRepository {
         ]);
 
         return {
-            timeAmounts: times.map((time) => time.amount),
+            timeAmounts: [...times, ...leaves].map((counted) => counted.amount),
             adjustments: links.map((link) => link.adjustment),
         };
     }
@@ -216,6 +279,7 @@ export class PayrollEntryRepository {
                 id: true,
                 employeeId: true,
                 times: { select: { timeEntryId: true, minutes: true, multiplier: true } },
+                leaves: { select: countedLeaveSelect },
             },
         });
     }
@@ -243,6 +307,7 @@ export class PayrollEntryRepository {
                 currency: true,
                 payroll: { select: { workingHours: true } },
                 times: { select: { timeEntryId: true, minutes: true, multiplier: true } },
+                leaves: { select: countedLeaveSelect },
                 _count: { select: { adjustments: true } },
             },
         });
@@ -255,6 +320,7 @@ export class PayrollEntryRepository {
                 payrollId,
                 OR: [
                     { times: { some: {} } },
+                    { leaves: { some: {} } },
                     { adjustments: { some: {} } },
                     { payments: { some: {} } },
                 ],

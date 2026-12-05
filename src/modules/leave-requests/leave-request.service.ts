@@ -1,4 +1,5 @@
 import { Temporal } from "@js-temporal/polyfill";
+import { Prisma } from "@prisma/client";
 
 import { HttpStatus } from "#constants/http-status.constants.js";
 import {
@@ -8,6 +9,8 @@ import {
 import { eventService } from "#modules/events/event.service.js";
 import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
 import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
+import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
+import { payrollService } from "#modules/payrolls/payroll.service.js";
 import { leaveEventType } from "#modules/time-types/time-type.constants.js";
 import { ApiError } from "#utils/error.util.js";
 import {
@@ -17,16 +20,18 @@ import {
     todayLocal,
     workingDays,
 } from "#utils/leave-accrual.util.js";
+import { workDayStart } from "#utils/work-date.util.js";
 import { WORKING_TIME_ZONE } from "#utils/working-hours.util.js";
 
 import { LEAVE_REQUEST_MAX_SPAN_DAYS, LEAVE_REQUEST_MESSAGES } from "./leave-request.constants.js";
 import { leaveRequestRepository } from "./leave-request.repository.js";
 
-import type { Prisma } from "@prisma/client";
 import type { EmployeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
 import type { CalendarUndo, EventService } from "#modules/events/event.service.js";
 import type { HierarchyService } from "#modules/hierarchy/hierarchy.service.js";
 import type { LeaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
+import type { PayrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
+import type { PayrollService } from "#modules/payrolls/payroll.service.js";
 import type { JWT } from "#types/common.types.js";
 import type { LeaveRequestRepository, LeaveRequestRow } from "./leave-request.repository.js";
 import type {
@@ -38,6 +43,12 @@ import type {
 type Actor = Pick<JWT, "userId" | "role" | "companyId">;
 type Tx = Prisma.TransactionClient;
 type Period = { startDate: Temporal.PlainDate; endDate: Temporal.PlainDate };
+type LeaveType = NonNullable<Awaited<ReturnType<LeaveRequestRepository["getLeaveType"]>>>;
+
+// Paid leave days go into payroll; unpaid ones never touch it.
+function isPaid(type: LeaveType) {
+    return type.leavePolicy?.isPaid === true;
+}
 
 function notFound(): never {
     throw new ApiError(HttpStatus.NOT_FOUND, LEAVE_REQUEST_MESSAGES.NOT_FOUND);
@@ -73,6 +84,8 @@ export class LeaveRequestService {
         private readonly hierarchy: HierarchyService = hierarchyService,
         private readonly personalData: EmployeePersonalDataService = employeePersonalDataService,
         private readonly events: EventService = eventService,
+        private readonly payrolls: PayrollService = payrollService,
+        private readonly payrollEntries: PayrollEntryService = payrollEntryService,
     ) {}
 
     async create(actor: Actor, data: LeaveRequestCreateInput) {
@@ -92,6 +105,7 @@ export class LeaveRequestService {
                 unprocessable(LEAVE_REQUEST_MESSAGES.NOT_LEAVE_TYPE, "timeTypeId");
             }
             if (!type.isActive) conflict(LEAVE_REQUEST_MESSAGES.TYPE_INACTIVE);
+            if (isPaid(type)) await this.assertPayrollsOpen(actor.companyId, period, tx);
 
             // Opens the balance if it is missing and brings it up to date.
             await this.leaveBalances.settle(actor.companyId, { employeeId }, tx);
@@ -213,6 +227,7 @@ export class LeaveRequestService {
                 tx,
             );
             if (!changed) conflict(LEAVE_REQUEST_MESSAGES.NOT_PENDING);
+            if (isPaid(type)) await this.addToPayroll(actor.companyId, request, type, period, tx);
             // Days that have already come are consumed at once.
             await this.leaveBalances.settle(
                 actor.companyId,
@@ -271,6 +286,9 @@ export class LeaveRequestService {
                 tx,
             );
             if (!changed) conflict(LEAVE_REQUEST_MESSAGES.NOT_CANCELLABLE);
+            if (request.status === "APPROVED") {
+                await this.payrollEntries.removePaidLeave(actor.companyId, id, tx);
+            }
             setUndo(await this.events.deleteLeaveEvent(id, actor.companyId, tx));
 
             return await this.getUpdatedOrThrow(actor.companyId, id, tx);
@@ -321,6 +339,42 @@ export class LeaveRequestService {
             },
             tx,
         );
+    }
+
+    // Paid leave is counted in payroll like approved hours: every Mon–Fri day in the payroll
+    // containing it, opened here if needed. A CLOSED or PAID payroll refuses it (409).
+    private async addToPayroll(
+        companyId: string,
+        request: LeaveRequestRow,
+        type: LeaveType,
+        period: Period,
+        tx: Tx,
+    ) {
+        const days = workingDays(period.startDate, period.endDate).map(dateToDb);
+        for (const day of days)
+            await this.payrolls.ensurePayrollAt(companyId, workDayStart(day), tx);
+        await this.payrollEntries.addPaidLeave(
+            companyId,
+            {
+                leaveRequestId: request.id,
+                employeeId: request.employeeId,
+                timeTypeId: request.timeTypeId,
+                typeName: type.name,
+                payMultiplier: type.leavePolicy?.payMultiplier ?? new Prisma.Decimal(0),
+                days,
+            },
+            tx,
+        );
+    }
+
+    // Like time entries: no paid leave may be requested into a closed payroll period.
+    private async assertPayrollsOpen(companyId: string, period: Period, tx: Tx) {
+        for (const day of workingDays(period.startDate, period.endDate)) {
+            const start = workDayStart(dateToDb(day));
+            if (!(await this.payrollEntries.isPeriodOpen(companyId, start, tx))) {
+                conflict(LEAVE_REQUEST_MESSAGES.PAYROLL_CLOSED);
+            }
+        }
     }
 
     private countDays(period: Period) {

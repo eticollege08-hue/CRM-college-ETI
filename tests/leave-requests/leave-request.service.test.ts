@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpStatus } from "../../src/constants/http-status.constants.js";
@@ -10,6 +11,8 @@ import type { EventService } from "../../src/modules/events/event.service.js";
 import type { HierarchyService } from "../../src/modules/hierarchy/hierarchy.service.js";
 import type { LeaveBalanceService } from "../../src/modules/leave-balances/leave-balance.service.js";
 import type { LeaveRequestRepository } from "../../src/modules/leave-requests/leave-request.repository.js";
+import type { PayrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
+import type { PayrollService } from "../../src/modules/payrolls/payroll.service.js";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
 
@@ -55,9 +58,15 @@ function makeService() {
         getActorEmployeeId: vi.fn().mockResolvedValue(EMPLOYEE_ID),
         getEmployee: vi.fn().mockResolvedValue({ id: EMPLOYEE_ID, companyId: COMPANY_ID }),
         getLeaveType: vi.fn().mockResolvedValue({
+            name: "Paid Time Off",
             type: "LEAVE",
             isActive: true,
-            leavePolicy: { hasBalance: true, allowNegativeBalance: false },
+            leavePolicy: {
+                hasBalance: true,
+                allowNegativeBalance: false,
+                isPaid: false,
+                payMultiplier: new Prisma.Decimal(0),
+            },
         }),
         getBalance: vi.fn().mockResolvedValue({ balance: { toString: () => "10" } }),
         getReservedDays: vi.fn().mockResolvedValue(0),
@@ -81,15 +90,34 @@ function makeService() {
         createLeaveEvent: vi.fn().mockResolvedValue(undo),
         deleteLeaveEvent: vi.fn().mockResolvedValue(undo),
     };
+    const payrolls = { ensurePayrollAt: vi.fn().mockResolvedValue({ id: "payroll-1" }) };
+    const payrollEntries = {
+        addPaidLeave: vi.fn(),
+        removePaidLeave: vi.fn(),
+        isPeriodOpen: vi.fn().mockResolvedValue(true),
+    };
     const service = new LeaveRequestService(
         repository as unknown as LeaveRequestRepository,
         leaveBalances as unknown as LeaveBalanceService,
         hierarchy as unknown as HierarchyService,
         personalData as unknown as EmployeePersonalDataService,
         events as unknown as EventService,
+        payrolls as unknown as PayrollService,
+        payrollEntries as unknown as PayrollEntryService,
     );
 
-    return { events, hierarchy, leaveBalances, personalData, repository, service, tx, undo };
+    return {
+        events,
+        hierarchy,
+        leaveBalances,
+        payrollEntries,
+        payrolls,
+        personalData,
+        repository,
+        service,
+        tx,
+        undo,
+    };
 }
 
 const createInput = { timeTypeId: TYPE_ID, startDate: "2026-12-14", endDate: "2026-12-20" };
@@ -493,6 +521,90 @@ describe("LeaveRequestService", () => {
                 { employeeId: EMPLOYEE_ID },
                 expect.anything(),
             );
+        });
+    });
+
+    describe("paid leave in payroll", () => {
+        const paidType = {
+            name: "Paid Time Off",
+            type: "LEAVE",
+            isActive: true,
+            leavePolicy: {
+                hasBalance: true,
+                allowNegativeBalance: false,
+                isPaid: true,
+                payMultiplier: new Prisma.Decimal("0.8"),
+            },
+        };
+        // Mon 2026-12-14 – Sun 2026-12-20: five weekdays.
+        const weekdays = ["14", "15", "16", "17", "18"].map(
+            (day) => new Date(`2026-12-${day}T00:00:00.000Z`),
+        );
+
+        it("counts each weekday in the payroll containing it when approved", async () => {
+            const { payrollEntries, payrolls, repository, service, tx } = makeService();
+            repository.getLeaveType.mockResolvedValue(paidType);
+            repository.getActorEmployeeId.mockResolvedValue(MANAGER_ID);
+
+            await service.approve(actor("MANAGER"), REQUEST_ID);
+
+            // Kyiv midnight of every weekday.
+            expect(payrolls.ensurePayrollAt.mock.calls.map((call) => call[1])).toEqual(
+                weekdays.map((day) => new Date(day.getTime() - 2 * 60 * 60 * 1000)),
+            );
+            expect(payrollEntries.addPaidLeave).toHaveBeenCalledWith(
+                COMPANY_ID,
+                {
+                    leaveRequestId: REQUEST_ID,
+                    employeeId: EMPLOYEE_ID,
+                    timeTypeId: TYPE_ID,
+                    typeName: "Paid Time Off",
+                    payMultiplier: new Prisma.Decimal("0.8"),
+                    days: weekdays,
+                },
+                tx,
+            );
+        });
+
+        it("leaves payroll alone for unpaid leave", async () => {
+            const { payrollEntries, payrolls, repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(MANAGER_ID);
+
+            await service.approve(actor("MANAGER"), REQUEST_ID);
+            await service.create(actor(), createInput);
+
+            expect(payrolls.ensurePayrollAt).not.toHaveBeenCalled();
+            expect(payrollEntries.addPaidLeave).not.toHaveBeenCalled();
+            expect(payrollEntries.isPeriodOpen).not.toHaveBeenCalled();
+        });
+
+        it("refuses paid leave requested into a closed payroll", async () => {
+            const { payrollEntries, repository, service } = makeService();
+            repository.getLeaveType.mockResolvedValue(paidType);
+            payrollEntries.isPeriodOpen.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: LEAVE_REQUEST_MESSAGES.PAYROLL_CLOSED,
+            });
+            expect(repository.create).not.toHaveBeenCalled();
+        });
+
+        it("takes the days out of payroll when an approved request is cancelled", async () => {
+            const { payrollEntries, repository, service, tx } = makeService();
+            repository.getById.mockResolvedValueOnce(requestRow({ status: "APPROVED" }));
+
+            await service.cancel(actor(), REQUEST_ID);
+
+            expect(payrollEntries.removePaidLeave).toHaveBeenCalledWith(COMPANY_ID, REQUEST_ID, tx);
+        });
+
+        it("does not touch payroll when a pending request is cancelled", async () => {
+            const { payrollEntries, service } = makeService();
+
+            await service.cancel(actor(), REQUEST_ID);
+
+            expect(payrollEntries.removePaidLeave).not.toHaveBeenCalled();
         });
     });
 });

@@ -918,7 +918,7 @@ paths:
             summary: Change a payroll period
             tags:
                 - Payrolls
-            description: OWNER and HR, only for an OPEN payroll (otherwise 409). The current row is deactivated and a new one (new id) is created with the merged period; all payroll entries with their lines, adjustments and payments move to it, and hourly rates, line amounts and totals are recalculated for the new working hours. The new period must still contain every time entry counted in this payroll and the effectiveAt of every adjustment linked to it (otherwise 409). A trusted Origin is required.
+            description: OWNER and HR, only for an OPEN payroll (otherwise 409). The current row is deactivated and a new one (new id) is created with the merged period; all payroll entries with their lines, adjustments and payments move to it, and hourly rates, line amounts and totals are recalculated for the new working hours. The new period must still contain the day of every time entry and paid leave day counted in this payroll and the effectiveAt of every adjustment linked to it (otherwise 409). A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -988,7 +988,7 @@ paths:
             summary: Delete a payroll
             tags:
                 - Payrolls
-            description: OWNER and HR. Soft delete (isActive=false), allowed only for an OPEN payroll while no entry has hour lines, adjustments or payments; the empty entries are removed. A trusted Origin is required.
+            description: OWNER and HR. Soft delete (isActive=false), allowed only for an OPEN payroll while no entry has counted hours, paid leave days, adjustments or payments; the empty entries are removed. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -2114,7 +2114,7 @@ paths:
             summary: Request leave for yourself
             tags:
                 - Leave Requests
-            description: Any role, always for the signed-in employee; a trusted Origin is required. Whole days [startDate, endDate], at most 366 calendar days, with at least one Mon–Fri day (days counts Mon–Fri; public holidays are not excluded). The type must be an active LEAVE type of the company (unknown 404, WORK 422, inactive 409). Refused with 409 when the period shares a day with another pending, approved or completed request, when work (not rejected) is logged on a weekday of it, or when a type with a balance that may not go negative has fewer days left than requested after other approved requests. Created as PENDING in a Serializable transaction.
+            description: Any role, always for the signed-in employee; a trusted Origin is required. Whole days [startDate, endDate], at most 366 calendar days, with at least one Mon–Fri day (days counts Mon–Fri; public holidays are not excluded). The type must be an active LEAVE type of the company (unknown 404, WORK 422, inactive 409). Refused with 409 when the period shares a day with another pending, approved or completed request, when work (not rejected) is logged on a weekday of it, when a type with a balance that may not go negative has fewer days left than requested after other approved requests, or when the type is paid and a Mon–Fri day of it falls into a CLOSED or PAID payroll. Created as PENDING in a Serializable transaction.
             security:
                 - cookieAuth: []
             parameters:
@@ -2175,7 +2175,7 @@ paths:
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "409":
-                    description: The type is inactive, the period overlaps other leave or logged weekday work, the balance is not enough, or a concurrent change conflicted.
+                    description: The type is inactive, the period overlaps other leave or logged weekday work, the balance is not enough, a paid day falls into a CLOSED or PAID payroll, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -2227,7 +2227,7 @@ paths:
             summary: Approve a pending leave request
             tags:
                 - Leave Requests
-            description: Only the employee's direct manager; an employee without a manager is reviewed by an OWNER. Anyone else gets 404, and nobody reviews their own request (409). A trusted Origin is required. In one Serializable transaction the type must still be active, the weekdays must still be free of logged work and the balance must still cover the days; days that have already come are consumed at once, and the absence is added to the calendar (and Google Calendar when enabled) as an event with leaveRequestId, typed by the time type's eventType and owned by the employee's account. Other events of the employee do not block it.
+            description: Only the employee's direct manager; an employee without a manager is reviewed by an OWNER. Anyone else gets 404, and nobody reviews their own request (409). A trusted Origin is required. In one Serializable transaction the type must still be active, the weekdays must still be free of logged work and the balance must still cover the days; days that have already come are consumed at once; for a paid type (leavePolicy.isPaid) every Mon–Fri day is counted in the payroll containing it as 8 hours × hourlyRate × payMultiplier (payrolls are opened from the payroll settings when missing; a CLOSED or PAID one responds 409); and the absence is added to the calendar (and Google Calendar when enabled) as an event with leaveRequestId, typed by the time type's eventType and owned by the employee's account. Other events of the employee do not block it.
             security:
                 - cookieAuth: []
             parameters:
@@ -2267,7 +2267,7 @@ paths:
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "409":
-                    description: The request is not pending or is your own, the type is inactive, work is logged on a weekday of it, the balance is not enough, or a concurrent change conflicted.
+                    description: The request is not pending or is your own, the type is inactive, work is logged on a weekday of it, the balance is not enough, a paid day falls into a CLOSED or PAID payroll, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -2349,7 +2349,7 @@ paths:
             summary: Cancel your own leave request
             tags:
                 - Leave Requests
-            description: Only the employee who requested it; a trusted Origin is required. A pending request, or an approved one before its first day (Europe/Kyiv), becomes CANCELLED. Started, completed, rejected and cancelled requests respond 409; days already used are never returned. An approved request's calendar event (and its Google copy) is removed in the same transaction.
+            description: Only the employee who requested it; a trusted Origin is required. A pending request, or an approved one before its first day (Europe/Kyiv), becomes CANCELLED. Started, completed, rejected and cancelled requests respond 409; days already used are never returned. An approved request's paid leave days leave payroll (409 if a payroll holding them is CLOSED or PAID) and its calendar event (and its Google copy) is removed in the same transaction.
             security:
                 - cookieAuth: []
             parameters:
@@ -2389,7 +2389,7 @@ paths:
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "409":
-                    description: The request cannot be cancelled any more, or a concurrent change conflicted.
+                    description: The request cannot be cancelled any more, its paid days are in a CLOSED or PAID payroll, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -5248,6 +5248,7 @@ components:
                 - createdAt
                 - updatedAt
                 - lines
+                - leaveLines
                 - adjustments
             properties:
                 id:
@@ -5261,7 +5262,7 @@ components:
                     format: uuid
                 totalAmount:
                     type: number
-                    description: Sum of line amounts plus bonuses minus deductions.
+                    description: Sum of time and paid leave line amounts plus bonuses minus deductions.
                 currency:
                     type: string
                     enum: [UAH, USD, EUR]
@@ -5323,6 +5324,48 @@ components:
                                         amount:
                                             type: number
                                             description: minutes / 60 × multiplier × hourlyRate, rounded once to 2 decimals.
+                                    additionalProperties: false
+                        additionalProperties: false
+                leaveLines:
+                    type: array
+                    description: Paid leave per leave type, grouped on read from the counted days. Each Mon–Fri day of an approved paid leave request is paid as 8 hours.
+                    items:
+                        type: object
+                        required:
+                            [timeTypeId, typeName, payMultiplier, hourlyRate, days, hours, amount, leaveDays]
+                        properties:
+                            timeTypeId:
+                                type: string
+                                format: uuid
+                            typeName:
+                                type: string
+                                description: Snapshot of the leave type name when the request was approved.
+                            payMultiplier:
+                                type: number
+                                description: Snapshot of leavePolicy.payMultiplier when the request was approved.
+                            hourlyRate:
+                                type: number
+                            days:
+                                type: integer
+                            hours:
+                                type: number
+                            amount:
+                                type: number
+                            leaveDays:
+                                type: array
+                                items:
+                                    type: object
+                                    required: [leaveRequestId, leaveDate, amount]
+                                    properties:
+                                        leaveRequestId:
+                                            type: string
+                                            format: uuid
+                                        leaveDate:
+                                            type: string
+                                            format: date
+                                        amount:
+                                            type: number
+                                            description: 8 × payMultiplier × hourlyRate, rounded to 2 decimals.
                                     additionalProperties: false
                         additionalProperties: false
                 adjustments:

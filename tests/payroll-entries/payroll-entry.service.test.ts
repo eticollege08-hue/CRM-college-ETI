@@ -59,6 +59,11 @@ function makeService() {
         isTimeCounted: vi.fn().mockResolvedValue(false),
         createTime: vi.fn(),
         updateTimeAmount: vi.fn(),
+        listCountedLeaveDates: vi.fn().mockResolvedValue([]),
+        createLeave: vi.fn(),
+        listLeaveDays: vi.fn().mockResolvedValue([]),
+        deleteLeaveDays: vi.fn(),
+        updateLeaveAmount: vi.fn(),
         listApprovedTime: vi.fn().mockResolvedValue([]),
         listUnlinkedAdjustments: vi.fn().mockResolvedValue([]),
         linkAdjustment: vi.fn(),
@@ -341,6 +346,14 @@ describe("PayrollEntryService", () => {
                 id: ENTRY_ID,
                 employeeId: EMPLOYEE_ID,
                 times: [{ timeEntryId: TIME_ID, minutes: 600, multiplier: D(2) }],
+                leaves: [
+                    {
+                        leaveRequestId: "leave-1",
+                        leaveDate: new Date("2026-11-20T00:00:00.000Z"),
+                        minutes: 480,
+                        payMultiplier: D("0.8"),
+                    },
+                ],
             },
         ]);
 
@@ -352,6 +365,12 @@ describe("PayrollEntryService", () => {
             tx,
         );
         expect(repository.updateTimeAmount).toHaveBeenCalledWith(TIME_ID, D(5000), tx);
+        // 8 h × 0.8 × 250
+        expect(repository.updateLeaveAmount).toHaveBeenCalledWith(
+            { leaveRequestId: "leave-1", leaveDate: new Date("2026-11-20T00:00:00.000Z") },
+            D(1600),
+            tx,
+        );
         expect(repository.updateTotal).toHaveBeenCalledWith(ENTRY_ID, D(0), tx);
     });
 
@@ -402,6 +421,17 @@ describe("PayrollEntryService", () => {
                     },
                 },
             ],
+            leaves: [
+                {
+                    leaveRequestId: "leave-1",
+                    leaveDate: new Date("2026-11-23T00:00:00.000Z"),
+                    timeTypeId: "leave-type",
+                    typeName: "Paid Time Off",
+                    minutes: 480,
+                    payMultiplier: D(1),
+                    amount: D("1600.00"),
+                },
+            ],
             adjustments: [
                 {
                     adjustment: {
@@ -442,6 +472,20 @@ describe("PayrollEntryService", () => {
                         timeEntries: [
                             { id: TIME_ID, minutes: 90, hours: 1.5, amount: 450 },
                             { id: "time-9", minutes: 60, hours: 1, amount: 300 },
+                        ],
+                    },
+                ],
+                leaveLines: [
+                    {
+                        timeTypeId: "leave-type",
+                        typeName: "Paid Time Off",
+                        payMultiplier: 1,
+                        hourlyRate: 200,
+                        days: 1,
+                        hours: 8,
+                        amount: 1600,
+                        leaveDays: [
+                            { leaveRequestId: "leave-1", leaveDate: "2026-11-23", amount: 1600 },
                         ],
                     },
                 ],
@@ -509,6 +553,7 @@ describe("PayrollEntryService.applySalaryChange", () => {
             currency: overrides.currency ?? "UAH",
             payroll: { workingHours: 160 },
             times: [{ timeEntryId: TIME_ID, minutes: 600, multiplier: D("1.5") }],
+            leaves: [],
             _count: { adjustments: overrides.adjustments ?? 0 },
         };
     }
@@ -787,5 +832,95 @@ describe("groupTimesByType", () => {
 
     it("returns no lines when nothing is counted yet", () => {
         expect(groupTimesByType([], D(200))).toEqual([]);
+    });
+});
+
+describe("PayrollEntryService paid leave", () => {
+    const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
+    const leave = {
+        leaveRequestId: "leave-1",
+        employeeId: EMPLOYEE_ID,
+        timeTypeId: "leave-type",
+        typeName: "Paid Time Off",
+        payMultiplier: D("0.8"),
+        days: [day("2026-11-26"), day("2026-11-27")],
+    };
+
+    afterEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it("counts each not yet counted day as 8 h × multiplier × rate in the payroll of the day", async () => {
+        const { repository, service } = makeService();
+        repository.listCountedLeaveDates.mockResolvedValue([day("2026-11-26")]);
+
+        await service.addPaidLeave(COMPANY_ID, leave, tx);
+
+        // Only Nov 27 is new; its Kyiv midnight decides the payroll.
+        expect(repository.findActivePayrollAt).toHaveBeenCalledTimes(1);
+        expect(repository.findActivePayrollAt).toHaveBeenCalledWith(
+            COMPANY_ID,
+            new Date("2026-11-26T22:00:00.000Z"),
+            tx,
+        );
+        expect(repository.createLeave).toHaveBeenCalledWith(
+            {
+                leaveRequestId: "leave-1",
+                leaveDate: day("2026-11-27"),
+                payrollEntryId: ENTRY_ID,
+                timeTypeId: "leave-type",
+                companyId: COMPANY_ID,
+                typeName: "Paid Time Off",
+                payMultiplier: D("0.8"),
+                minutes: 480,
+                // 8 h × 0.8 × 200
+                amount: D(1280),
+            },
+            tx,
+        );
+        expect(repository.updateTotal).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["CLOSED", "PAID"] as const)("refuses paid leave in a %s payroll", async (status) => {
+        const { repository, service } = makeService();
+        repository.findActivePayrollAt.mockResolvedValue({ ...payroll, status });
+
+        await expect(service.addPaidLeave(COMPANY_ID, leave, tx)).rejects.toMatchObject({
+            status: HttpStatus.CONFLICT,
+            message: PAYROLL_ENTRY_MESSAGES.PAYROLL_NOT_OPEN,
+        });
+        expect(repository.createLeave).not.toHaveBeenCalled();
+    });
+
+    it("refuses a day no payroll covers", async () => {
+        const { repository, service } = makeService();
+        repository.findActivePayrollAt.mockResolvedValue(null);
+
+        await expect(service.addPaidLeave(COMPANY_ID, leave, tx)).rejects.toMatchObject({
+            message: PAYROLL_ENTRY_MESSAGES.NO_PAYROLL,
+        });
+    });
+
+    it("removes the request's days and recalculates each touched entry once", async () => {
+        const { repository, service } = makeService();
+        const open = { payrollEntryId: ENTRY_ID, payrollEntry: { payroll: { status: "OPEN" } } };
+        repository.listLeaveDays.mockResolvedValue([open, open]);
+
+        await service.removePaidLeave(COMPANY_ID, "leave-1", tx);
+
+        expect(repository.deleteLeaveDays).toHaveBeenCalledWith(COMPANY_ID, "leave-1", tx);
+        expect(repository.updateTotal).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses to remove days from a closed payroll", async () => {
+        const { repository, service } = makeService();
+        repository.listLeaveDays.mockResolvedValue([
+            { payrollEntryId: ENTRY_ID, payrollEntry: { payroll: { status: "CLOSED" } } },
+        ]);
+
+        await expect(service.removePaidLeave(COMPANY_ID, "leave-1", tx)).rejects.toMatchObject({
+            message: PAYROLL_ENTRY_MESSAGES.PAYROLL_NOT_OPEN,
+        });
+        expect(repository.deleteLeaveDays).not.toHaveBeenCalled();
     });
 });

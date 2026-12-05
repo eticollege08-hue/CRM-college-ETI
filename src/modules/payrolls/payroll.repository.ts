@@ -135,8 +135,8 @@ export class PayrollRepository {
         return count > 0;
     }
 
-    // Time entries counted in this payroll or adjustments linked to it that the new period
-    // would no longer contain.
+    // Time entries or paid leave days counted in this payroll, or adjustments linked to it, that
+    // the new period would no longer contain.
     async hasLinkedDataOutside(
         companyId: string,
         payrollId: string,
@@ -145,17 +145,24 @@ export class PayrollRepository {
         tx: Prisma.TransactionClient,
     ) {
         const outside = [{ lt: next.periodStart }, { gte: next.periodEnd }];
-        const [time, adjustment] = await Promise.all([
+        const days = workDatesStartingIn(next.periodStart, next.periodEnd);
+        const [time, leave, adjustment] = await Promise.all([
             tx.payrollEntryTime.findFirst({
                 where: {
                     companyId,
                     payrollEntry: { payrollId },
                     // A work day belongs to the period containing the instant it starts at.
-                    timeEntry: {
-                        NOT: { workDate: workDatesStartingIn(next.periodStart, next.periodEnd) },
-                    },
+                    timeEntry: { NOT: { workDate: days } },
                 },
                 select: { timeEntryId: true },
+            }),
+            tx.payrollEntryLeave.findFirst({
+                where: {
+                    companyId,
+                    payrollEntry: { payrollId },
+                    NOT: { leaveDate: days },
+                },
+                select: { leaveRequestId: true },
             }),
             tx.employeeFinancialAdjustment.findFirst({
                 where: {
@@ -167,7 +174,7 @@ export class PayrollRepository {
             }),
         ]);
 
-        return time !== null || adjustment !== null;
+        return time !== null || leave !== null || adjustment !== null;
     }
 
     // Conditional on the expected status, so concurrent transitions cannot overwrite each other.

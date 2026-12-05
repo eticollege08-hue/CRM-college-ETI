@@ -20,6 +20,16 @@ export type ApprovedTime = {
     minutes: number;
 };
 
+// Approved paid leave to count: the Mon–Fri days of the request with the policy snapshot.
+export type PaidLeave = {
+    leaveRequestId: string;
+    employeeId: string;
+    timeTypeId: string;
+    typeName: string;
+    payMultiplier: Prisma.Decimal;
+    days: Date[];
+};
+
 export type AdjustmentToLink = {
     id: string;
     employeeId: string;

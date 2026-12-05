@@ -103,9 +103,17 @@ export class LeaveRequestRepository {
         return await tx.timeType.findFirst({
             where: { id: timeTypeId, companyId },
             select: {
+                name: true,
                 type: true,
                 isActive: true,
-                leavePolicy: { select: { hasBalance: true, allowNegativeBalance: true } },
+                leavePolicy: {
+                    select: {
+                        hasBalance: true,
+                        allowNegativeBalance: true,
+                        isPaid: true,
+                        payMultiplier: true,
+                    },
+                },
             },
         });
     }

@@ -39,6 +39,12 @@ function makeRepository() {
             create: vi.fn(),
             update: vi.fn(),
         },
+        payrollEntryLeave: {
+            findMany: vi.fn().mockResolvedValue([]),
+            create: vi.fn(),
+            update: vi.fn(),
+            deleteMany: vi.fn(),
+        },
         employeePayment: { findFirst: vi.fn().mockResolvedValue(null) },
         payrollEntryAdjustment: {
             findMany: vi.fn().mockResolvedValue([]),
@@ -164,9 +170,10 @@ describe("PayrollEntryRepository", () => {
         );
     });
 
-    it("counts only active linked adjustments towards the total", async () => {
+    it("counts time, paid leave and only active linked adjustments towards the total", async () => {
         const { client, tx, repository } = makeRepository();
         client.payrollEntryTime.findMany.mockResolvedValue([{ amount: new Prisma.Decimal(5) }]);
+        client.payrollEntryLeave.findMany.mockResolvedValue([{ amount: new Prisma.Decimal(7) }]);
         client.payrollEntryAdjustment.findMany.mockResolvedValue([
             { adjustment: { type: "BONUS", amount: new Prisma.Decimal(2) } },
         ]);
@@ -183,7 +190,7 @@ describe("PayrollEntryRepository", () => {
             }),
         );
         expect(result).toEqual({
-            timeAmounts: [new Prisma.Decimal(5)],
+            timeAmounts: [new Prisma.Decimal(5), new Prisma.Decimal(7)],
             adjustments: [{ type: "BONUS", amount: new Prisma.Decimal(2) }],
         });
     });
@@ -205,7 +212,7 @@ describe("PayrollEntryRepository", () => {
         );
     });
 
-    it("detects hours, adjustments or payments that block a payroll delete", async () => {
+    it("detects hours, paid leave, adjustments or payments that block a payroll delete", async () => {
         const { client, tx, repository } = makeRepository();
         client.employeePayrollEntry.findFirst.mockResolvedValue({ id: ENTRY_ID });
 
@@ -216,6 +223,7 @@ describe("PayrollEntryRepository", () => {
                 payrollId: PAYROLL_ID,
                 OR: [
                     { times: { some: {} } },
+                    { leaves: { some: {} } },
                     { adjustments: { some: {} } },
                     { payments: { some: {} } },
                 ],
@@ -307,6 +315,30 @@ describe("PayrollEntryRepository", () => {
 
         expect(client.employeePayrollEntry.deleteMany).toHaveBeenCalledWith({
             where: { companyId: COMPANY_ID, payrollId: PAYROLL_ID },
+        });
+    });
+
+    it("counts a paid leave day by request and date, re-rates and removes the request's days", async () => {
+        const { client, tx, repository } = makeRepository();
+        const key = { leaveRequestId: "leave-1", leaveDate: new Date("2026-12-14T00:00:00.000Z") };
+        client.payrollEntryLeave.findMany.mockResolvedValueOnce([{ leaveDate: key.leaveDate }]);
+
+        await expect(repository.listCountedLeaveDates(COMPANY_ID, "leave-1", tx)).resolves.toEqual([
+            key.leaveDate,
+        ]);
+        await repository.updateLeaveAmount(key, new Prisma.Decimal(10), tx);
+        await repository.deleteLeaveDays(COMPANY_ID, "leave-1", tx);
+
+        expect(client.payrollEntryLeave.findMany).toHaveBeenCalledWith({
+            where: { companyId: COMPANY_ID, leaveRequestId: "leave-1" },
+            select: { leaveDate: true },
+        });
+        expect(client.payrollEntryLeave.update).toHaveBeenCalledWith({
+            where: { leaveRequestId_leaveDate: key },
+            data: { amount: new Prisma.Decimal(10) },
+        });
+        expect(client.payrollEntryLeave.deleteMany).toHaveBeenCalledWith({
+            where: { companyId: COMPANY_ID, leaveRequestId: "leave-1" },
         });
     });
 });

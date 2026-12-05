@@ -24,6 +24,7 @@ function makeRepository() {
         },
         employeePayrollEntry: { findFirst: vi.fn(), updateMany: vi.fn() },
         payrollEntryTime: { findFirst: vi.fn().mockResolvedValue(null) },
+        payrollEntryLeave: { findFirst: vi.fn().mockResolvedValue(null) },
         employeeFinancialAdjustment: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(),
     };
@@ -130,7 +131,7 @@ describe("PayrollRepository", () => {
         });
     });
 
-    it("finds counted time entries and linked adjustments outside the new period", async () => {
+    it("finds counted time, paid leave days and linked adjustments outside the new period", async () => {
         const { client, tx, repository } = makeRepository();
         const current = { periodStart: day(1), periodEnd: day(16) };
         const next = { periodStart: day(1), periodEnd: day(10) };
@@ -149,6 +150,14 @@ describe("PayrollRepository", () => {
             },
             select: { timeEntryId: true },
         });
+        expect(client.payrollEntryLeave.findFirst).toHaveBeenCalledWith({
+            where: {
+                companyId: COMPANY_ID,
+                payrollEntry: { payrollId: ID },
+                NOT: { leaveDate: { gte: day(2), lt: day(11) } },
+            },
+            select: { leaveRequestId: true },
+        });
         expect(client.employeeFinancialAdjustment.findFirst).toHaveBeenCalledWith({
             where: {
                 companyId: COMPANY_ID,
@@ -159,20 +168,23 @@ describe("PayrollRepository", () => {
         });
     });
 
-    it("reports linked data outside when either query finds a row", async () => {
-        const { client, tx, repository } = makeRepository();
-        client.employeeFinancialAdjustment.findFirst.mockResolvedValue({ id: "adj" });
+    it.each(["employeeFinancialAdjustment", "payrollEntryLeave"] as const)(
+        "reports linked data outside when %s finds a row",
+        async (model) => {
+            const { client, tx, repository } = makeRepository();
+            client[model].findFirst.mockResolvedValue({ id: "row" });
 
-        await expect(
-            repository.hasLinkedDataOutside(
-                COMPANY_ID,
-                ID,
-                { periodStart: day(1), periodEnd: day(16) },
-                { periodStart: day(2), periodEnd: day(16) },
-                tx,
-            ),
-        ).resolves.toBe(true);
-    });
+            await expect(
+                repository.hasLinkedDataOutside(
+                    COMPANY_ID,
+                    ID,
+                    { periodStart: day(1), periodEnd: day(16) },
+                    { periodStart: day(2), periodEnd: day(16) },
+                    tx,
+                ),
+            ).resolves.toBe(true);
+        },
+    );
 
     it("finds the active payroll covering a moment and lists overlapping ones", async () => {
         const { client, tx, repository } = makeRepository();

@@ -52,6 +52,7 @@ model Company {
   employeeFinancialAdjustments EmployeeFinancialAdjustment[]
   employeePayrollEntries       EmployeePayrollEntry[]
   payrollEntryTimes            PayrollEntryTime[]
+  payrollEntryLeaves           PayrollEntryLeave[]
   payrollEntryAdjustments      PayrollEntryAdjustment[]
   employeePayments             EmployeePayment[]
   payrollSettings              CompanyPayrollSettings?
@@ -153,6 +154,7 @@ model TimeType {
   workPolicy       WorkTimePolicy?
   leavePolicy      LeavePolicy?
   leaveBalances    EmployeeLeaveBalance[]
+  payrollLeaves    PayrollEntryLeave[]
   projectTimeTypes ProjectTimeType[]
 
   @@unique([id, companyId])
@@ -322,6 +324,7 @@ model EmployeeLeaveRequest {
   company      Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict)
   transactions EmployeeLeaveTransaction[]
   event        Event?
+  payrollDays  PayrollEntryLeave[]
 
   @@unique([id, companyId])
   @@index([companyId, status])
@@ -481,6 +484,7 @@ model EmployeePayrollEntry {
   company  Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
   times       PayrollEntryTime[]
+  leaves      PayrollEntryLeave[]
   adjustments PayrollEntryAdjustment[]
   payments    EmployeePayment[]
 
@@ -490,6 +494,37 @@ model EmployeePayrollEntry {
   @@index([employeeId])
   @@index([companyId])
   @@map("employee_payroll_entry")
+}
+
+// One Mon–Fri day of an approved paid leave request counted in the payroll entry of the period
+// that contains the day. The primary key makes counting a day twice impossible.
+model PayrollEntryLeave {
+  leaveRequestId String   @map("leave_request_id")
+  leaveDate      DateTime @map("leave_date") @db.Date
+  payrollEntryId String   @map("payroll_entry_id")
+  timeTypeId     String   @map("time_type_id")
+  companyId      String   @map("company_id")
+
+  // Snapshots, so renaming the type or changing its policy never changes counted money.
+  typeName      String  @map("type_name")
+  payMultiplier Decimal @map("pay_multiplier") @db.Decimal(5, 2)
+
+  // A paid leave day counts as a full working day of 8 hours.
+  minutes Int
+  // minutes / 60 × payMultiplier × payroll entry hourlyRate; recalculated when that rate changes.
+  amount  Decimal @db.Decimal(12, 2)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  leaveRequest EmployeeLeaveRequest @relation(fields: [leaveRequestId, companyId], references: [id, companyId], onDelete: Restrict)
+  payrollEntry EmployeePayrollEntry @relation(fields: [payrollEntryId, companyId], references: [id, companyId], onDelete: Restrict)
+  timeType     TimeType             @relation(fields: [timeTypeId, companyId], references: [id, companyId], onDelete: Restrict)
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@id([leaveRequestId, leaveDate])
+  @@index([payrollEntryId])
+  @@index([companyId])
+  @@map("payroll_entry_leave")
 }
 
 // One approved time entry counted in an employee's payroll entry. The primary key on

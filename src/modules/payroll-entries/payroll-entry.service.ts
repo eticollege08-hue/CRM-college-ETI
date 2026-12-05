@@ -11,6 +11,7 @@ import { workDayStart } from "#utils/work-date.util.js";
 
 import {
     MINUTES_PER_HOUR,
+    PAID_LEAVE_DAY_MINUTES,
     PAYROLL_DEFAULT_CURRENCY,
     PAYROLL_ENTRY_MESSAGES,
 } from "./payroll-entry.constants.js";
@@ -24,6 +25,7 @@ import type {
     AdjustmentToLink,
     ApprovedTime,
     LinkedAdjustment,
+    PaidLeave,
     PayrollPeriod,
 } from "./payroll-entry.types.js";
 
@@ -140,7 +142,64 @@ export function groupTimesByType(times: CountedTime[], hourlyRate: DecimalLike) 
         .sort((a, b) => a.typeName.localeCompare(b.typeName));
 }
 
-const toNumber = (value: DecimalLike) => Number(value.toString());
+type CountedLeave = {
+    leaveRequestId: string;
+    leaveDate: Date;
+    timeTypeId: string;
+    typeName: string;
+    minutes: number;
+    payMultiplier: DecimalLike;
+    amount: DecimalLike;
+};
+
+// Paid leave per type for display, built from the counted days like the time lines.
+export function groupLeavesByType(leaves: CountedLeave[], hourlyRate: DecimalLike) {
+    const groups = new Map<
+        string,
+        {
+            timeTypeId: string;
+            typeName: string;
+            payMultiplier: number;
+            hourlyRate: number;
+            minutes: number;
+            amount: Prisma.Decimal;
+            leaveDays: { leaveRequestId: string; leaveDate: string; amount: number }[];
+        }
+    >();
+
+    for (const leave of leaves) {
+        const group = groups.get(leave.timeTypeId) ?? {
+            timeTypeId: leave.timeTypeId,
+            typeName: leave.typeName,
+            payMultiplier: toNumber(leave.payMultiplier),
+            hourlyRate: toNumber(hourlyRate),
+            minutes: 0,
+            amount: ZERO,
+            leaveDays: [],
+        };
+        group.minutes += leave.minutes;
+        group.amount = group.amount.add(leave.amount.toString());
+        group.leaveDays.push({
+            leaveRequestId: leave.leaveRequestId,
+            leaveDate: dateFromDb(leave.leaveDate).toString(),
+            amount: toNumber(leave.amount),
+        });
+        groups.set(leave.timeTypeId, group);
+    }
+
+    return [...groups.values()]
+        .map(({ minutes, ...group }) => ({
+            ...group,
+            days: group.leaveDays.length,
+            hours: minutesToHours(minutes),
+            amount: toNumber(group.amount),
+        }))
+        .sort((a, b) => a.typeName.localeCompare(b.typeName));
+}
+
+function toNumber(value: DecimalLike) {
+    return Number(value.toString());
+}
 
 function serializeEntry<T extends { totalAmount: DecimalLike; hourlyRate: DecimalLike }>(entry: T) {
     return {
@@ -190,11 +249,12 @@ export class PayrollEntryService {
         const employee = { id: entry.employeeId, companyId: actor.companyId };
         if (!(await this.personalData.mayAccess(actor, employee, "salary", "view"))) notFound();
 
-        const { times, adjustments, ...rest } = entry;
+        const { times, leaves, adjustments, ...rest } = entry;
 
         return {
             ...serializeEntry(rest),
             lines: groupTimesByType(times, entry.hourlyRate),
+            leaveLines: groupLeavesByType(leaves, entry.hourlyRate),
             adjustments: adjustments.map(({ adjustment }) => ({
                 ...adjustment,
                 amount: toNumber(adjustment.amount),
@@ -261,6 +321,63 @@ export class PayrollEntryService {
         await this.recalculateTotal(companyId, entryId, tx);
 
         return true;
+    }
+
+    // Called when a paid leave request is approved. Each day goes to the payroll containing its
+    // start, which the caller has opened; a CLOSED or PAID one refuses the approval (409).
+    async addPaidLeave(companyId: string, leave: PaidLeave, tx: Client) {
+        const counted = new Set(
+            (await this.repository.listCountedLeaveDates(companyId, leave.leaveRequestId, tx)).map(
+                (day) => day.getTime(),
+            ),
+        );
+        const touched = new Set<string>();
+        for (const day of leave.days) {
+            if (counted.has(day.getTime())) continue;
+
+            const payroll = await this.repository.findActivePayrollAt(
+                companyId,
+                workDayStart(day),
+                tx,
+            );
+            if (!payroll) {
+                throw new ApiError(HttpStatus.CONFLICT, PAYROLL_ENTRY_MESSAGES.NO_PAYROLL);
+            }
+            assertOpen(payroll.status);
+
+            const entry = await this.ensureEntry(companyId, leave.employeeId, payroll, tx);
+            await this.repository.createLeave(
+                {
+                    leaveRequestId: leave.leaveRequestId,
+                    leaveDate: day,
+                    payrollEntryId: entry.id,
+                    timeTypeId: leave.timeTypeId,
+                    companyId,
+                    typeName: leave.typeName,
+                    payMultiplier: leave.payMultiplier,
+                    minutes: PAID_LEAVE_DAY_MINUTES,
+                    amount: calculateTimeAmount(
+                        PAID_LEAVE_DAY_MINUTES,
+                        leave.payMultiplier,
+                        entry.hourlyRate,
+                    ),
+                },
+                tx,
+            );
+            touched.add(entry.id);
+        }
+
+        for (const entryId of touched) await this.recalculateTotal(companyId, entryId, tx);
+    }
+
+    // Called when an approved leave request is cancelled; its days leave OPEN payrolls only.
+    async removePaidLeave(companyId: string, leaveRequestId: string, tx: Client) {
+        const days = await this.repository.listLeaveDays(companyId, leaveRequestId, tx);
+        for (const day of days) assertOpen(day.payrollEntry.payroll.status);
+
+        await this.repository.deleteLeaveDays(companyId, leaveRequestId, tx);
+        const entryIds = new Set(days.map((day) => day.payrollEntryId));
+        for (const entryId of entryIds) await this.recalculateTotal(companyId, entryId, tx);
     }
 
     // Returns the payroll id, or null when no active payroll covers effectiveAt.
@@ -394,6 +511,12 @@ export class PayrollEntryService {
         entry: {
             id: string;
             times: { timeEntryId: string; minutes: number; multiplier: Prisma.Decimal }[];
+            leaves: {
+                leaveRequestId: string;
+                leaveDate: Date;
+                minutes: number;
+                payMultiplier: Prisma.Decimal;
+            }[];
         },
         data: { hourlyRate: Prisma.Decimal; currency?: Currency },
         tx: Client,
@@ -403,6 +526,13 @@ export class PayrollEntryService {
             await this.repository.updateTimeAmount(
                 time.timeEntryId,
                 calculateTimeAmount(time.minutes, time.multiplier, data.hourlyRate),
+                tx,
+            );
+        }
+        for (const leave of entry.leaves) {
+            await this.repository.updateLeaveAmount(
+                { leaveRequestId: leave.leaveRequestId, leaveDate: leave.leaveDate },
+                calculateTimeAmount(leave.minutes, leave.payMultiplier, data.hourlyRate),
                 tx,
             );
         }
