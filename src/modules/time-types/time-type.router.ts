@@ -7,7 +7,7 @@ import { validateBody, validateParams } from "#middlewares/validate.middleware.j
 import { uuidSchema } from "#schemas/id.schema.js";
 
 import { timeTypeController } from "./time-type.controller.js";
-import { timeTypeUpdateSchema } from "./time-type.schema.js";
+import { leavePolicyUpdateSchema, timeTypeUpdateSchema } from "./time-type.schema.js";
 
 const router = Router();
 const write = [accessFor(["OWNER", "MANAGER"]), checkAuthOrigin];
@@ -25,6 +25,13 @@ router.patch(
     validateParams(uuidSchema),
     validateBody(timeTypeUpdateSchema),
     asyncCatch(timeTypeController.update),
+);
+router.patch(
+    "/:id/leave-policy",
+    ...write,
+    validateParams(uuidSchema),
+    validateBody(leavePolicyUpdateSchema),
+    asyncCatch(timeTypeController.updateLeavePolicy),
 );
 
 export default router;

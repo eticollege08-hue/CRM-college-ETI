@@ -12,6 +12,7 @@ export class TimeTypeController {
         this.getAll = this.getAll.bind(this);
         this.getById = this.getById.bind(this);
         this.update = this.update.bind(this);
+        this.updateLeavePolicy = this.updateLeavePolicy.bind(this);
     }
 
     async getAll(req: Request, res: Response) {
@@ -39,6 +40,20 @@ export class TimeTypeController {
         res.status(HttpStatus.OK).json({
             success: true,
             message: TIME_TYPE_MESSAGES.UPDATED,
+            timeType,
+        });
+    }
+
+    async updateLeavePolicy(req: Request, res: Response) {
+        const timeType = await this.service.updateLeavePolicy(
+            getAuthUser(req).companyId,
+            String(req.params.id),
+            req.body,
+        );
+
+        res.status(HttpStatus.OK).json({
+            success: true,
+            message: TIME_TYPE_MESSAGES.LEAVE_POLICY_UPDATED,
             timeType,
         });
     }

@@ -31,6 +31,7 @@ model Company {
 
   timeTypes        TimeType[]
   workTimePolicies WorkTimePolicy[]
+  leavePolicies    LeavePolicy[]
   projectTimeTypes ProjectTimeType[]
   teams            Team[]
   employees        Employee[]
@@ -143,6 +144,7 @@ model TimeType {
 
   company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   workPolicy       WorkTimePolicy?
+  leavePolicy      LeavePolicy?
   projectTimeTypes ProjectTimeType[]
 
   @@unique([id, companyId])
@@ -170,6 +172,44 @@ model WorkTimePolicy {
   @@unique([timeTypeId, companyId, timeTypeCategory])
   @@index([companyId])
   @@map("work_time_policies")
+}
+
+enum LeaveAccrualUnit {
+  DAY
+  WEEK
+  MONTH
+  YEAR
+}
+
+// How a LEAVE type is earned and paid; one per type, shared by every employee of the company.
+// Consistency rules (no accrual without an interval, nothing to earn without a balance, no pay
+// multiplier for unpaid leave) are CHECK constraints in the migration.
+model LeavePolicy {
+  timeTypeId           String            @id @map("time_type_id")
+  companyId            String            @map("company_id")
+  // Always LEAVE (CHECK in the migration); part of the key so a WORK type cannot get a policy.
+  timeTypeCategory     TimeTypeCategory  @default(LEAVE) @map("time_type_category")
+  hasBalance           Boolean           @map("has_balance")
+  // Days granted when an employee receives the policy.
+  initialGrant         Decimal           @default(0) @map("initial_grant") @db.Decimal(6, 2)
+  // Days earned per completed interval; 0 with no interval means no recurring accrual.
+  accrualAmount        Decimal           @default(0) @map("accrual_amount") @db.Decimal(6, 2)
+  accrualInterval      Int?              @map("accrual_interval")
+  // Months and years are calendar units, never converted to days.
+  accrualUnit          LeaveAccrualUnit? @map("accrual_unit")
+  allowNegativeBalance Boolean           @default(false) @map("allow_negative_balance")
+  isPaid               Boolean           @map("is_paid")
+  // Paid leave counts 8 hours a day at the hourly rate times this multiplier.
+  payMultiplier        Decimal           @default(0) @map("pay_multiplier") @db.Decimal(5, 2)
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  timeType TimeType @relation(fields: [timeTypeId, companyId, timeTypeCategory], references: [id, companyId, type], onDelete: Cascade)
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([timeTypeId, companyId, timeTypeCategory])
+  @@index([companyId])
+  @@map("leave_policies")
 }
 
 // A company WORK type attached to a project with the multiplier paid there. Changing the

@@ -4,9 +4,91 @@ import { ApiError } from "#utils/error.util.js";
 import { TIME_TYPE_MESSAGES } from "./time-type.constants.js";
 import { timeTypeRepository } from "./time-type.repository.js";
 
-import type { TimeTypeCategory } from "@prisma/client";
+import type { LeaveAccrualUnit, TimeTypeCategory } from "@prisma/client";
 import type { TimeTypeRepository } from "./time-type.repository.js";
-import type { TimeTypeUpdateInput } from "./time-type.types.js";
+import type { LeavePolicyUpdateInput, TimeTypeUpdateInput } from "./time-type.types.js";
+
+type DecimalLike = { toString(): string };
+
+type LeavePolicyRow = {
+    hasBalance: boolean;
+    initialGrant: DecimalLike;
+    accrualAmount: DecimalLike;
+    accrualInterval: number | null;
+    accrualUnit: LeaveAccrualUnit | null;
+    allowNegativeBalance: boolean;
+    isPaid: boolean;
+    payMultiplier: DecimalLike;
+    updatedAt: Date;
+};
+
+type LeavePolicyValues = Omit<
+    LeavePolicyRow,
+    "initialGrant" | "accrualAmount" | "payMultiplier" | "updatedAt"
+> & { initialGrant: number; accrualAmount: number; payMultiplier: number };
+
+const toNumber = (value: DecimalLike) => Number(value.toString());
+
+function toLeavePolicyValues(row: LeavePolicyRow): LeavePolicyValues {
+    return {
+        hasBalance: row.hasBalance,
+        initialGrant: toNumber(row.initialGrant),
+        accrualAmount: toNumber(row.accrualAmount),
+        accrualInterval: row.accrualInterval,
+        accrualUnit: row.accrualUnit,
+        allowNegativeBalance: row.allowNegativeBalance,
+        isPaid: row.isPaid,
+        payMultiplier: toNumber(row.payMultiplier),
+    };
+}
+
+function serializeLeavePolicy(row: LeavePolicyRow) {
+    return { ...toLeavePolicyValues(row), updatedAt: row.updatedAt };
+}
+
+// Fields the request leaves out follow a switched-off balance, accrual or pay, so turning one
+// off takes a single field; values sent explicitly are kept and checked as they are.
+function mergeLeavePolicy(current: LeavePolicyValues, data: LeavePolicyUpdateInput) {
+    const merged: LeavePolicyValues = { ...current };
+    for (const [key, value] of Object.entries(data)) {
+        if (value !== undefined) Object.assign(merged, { [key]: value });
+    }
+
+    if (data.hasBalance === false) {
+        merged.initialGrant = data.initialGrant ?? 0;
+        merged.accrualAmount = data.accrualAmount ?? 0;
+        merged.allowNegativeBalance = data.allowNegativeBalance ?? false;
+    }
+    if (merged.accrualAmount === 0) {
+        if (data.accrualInterval === undefined) merged.accrualInterval = null;
+        if (data.accrualUnit === undefined) merged.accrualUnit = null;
+    }
+    if (data.isPaid === false && data.payMultiplier === undefined) merged.payMultiplier = 0;
+
+    return merged;
+}
+
+// Mirrors the CHECK constraints of leave_policies, so a bad combination is a 422, not a 500.
+function assertLeavePolicy(policy: LeavePolicyValues) {
+    const unprocessable = (message: string) =>
+        new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, message);
+
+    if (
+        !policy.hasBalance &&
+        (policy.initialGrant > 0 || policy.accrualAmount > 0 || policy.allowNegativeBalance)
+    ) {
+        throw unprocessable(TIME_TYPE_MESSAGES.BALANCE_REQUIRED);
+    }
+    const accrues = policy.accrualAmount > 0;
+    const hasSchedule = policy.accrualInterval !== null && policy.accrualUnit !== null;
+    const noSchedule = policy.accrualInterval === null && policy.accrualUnit === null;
+    if (accrues ? !hasSchedule : !noSchedule) {
+        throw unprocessable(TIME_TYPE_MESSAGES.ACCRUAL_INCOMPLETE);
+    }
+    if (policy.isPaid !== policy.payMultiplier > 0) {
+        throw unprocessable(TIME_TYPE_MESSAGES.PAY_MULTIPLIER_MISMATCH);
+    }
+}
 
 type TimeTypeRow = {
     id: string;
@@ -16,7 +98,8 @@ type TimeTypeRow = {
     isActive: boolean;
     createdAt: Date;
     updatedAt: Date;
-    workPolicy: { defaultMultiplier: { toString(): string } } | null;
+    workPolicy: { defaultMultiplier: DecimalLike } | null;
+    leavePolicy: LeavePolicyRow | null;
 };
 
 export function serializeTimeType(row: TimeTypeRow) {
@@ -27,9 +110,9 @@ export function serializeTimeType(row: TimeTypeRow) {
         codeName: row.codeName,
         isActive: row.isActive,
         // Only a suggestion for projects; LEAVE types have none.
-        defaultMultiplier: row.workPolicy
-            ? Number(row.workPolicy.defaultMultiplier.toString())
-            : null,
+        defaultMultiplier: row.workPolicy ? toNumber(row.workPolicy.defaultMultiplier) : null,
+        // LEAVE only: how the type is earned and paid.
+        leavePolicy: row.leavePolicy ? serializeLeavePolicy(row.leavePolicy) : null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     };
@@ -56,6 +139,21 @@ export class TimeTypeService {
         if (data.name !== undefined) await this.assertNameFree(companyId, data.name, id);
 
         return serializeTimeType(await this.repository.update(companyId, id, data));
+    }
+
+    async updateLeavePolicy(companyId: string, id: string, data: LeavePolicyUpdateInput) {
+        const current = await this.getOrThrow(companyId, id);
+        if (!current.leavePolicy) {
+            throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, TIME_TYPE_MESSAGES.NOT_LEAVE_TYPE);
+        }
+
+        const policy = mergeLeavePolicy(toLeavePolicyValues(current.leavePolicy), data);
+        assertLeavePolicy(policy);
+
+        const updated = await this.repository.updateLeavePolicy(companyId, id, policy);
+        if (!updated) throw new ApiError(HttpStatus.NOT_FOUND, TIME_TYPE_MESSAGES.NOT_FOUND);
+
+        return serializeTimeType(updated);
     }
 
     private async getOrThrow(companyId: string, id: string) {

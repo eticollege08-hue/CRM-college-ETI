@@ -46,6 +46,7 @@ function makeService() {
         getById: vi.fn(),
         findByName: vi.fn().mockResolvedValue(null),
         update: vi.fn(),
+        updateLeavePolicy: vi.fn(),
     };
     const service = new TimeTypeService(repository as unknown as TimeTypeRepository);
 
@@ -72,6 +73,7 @@ describe("TimeTypeService", () => {
                 codeName: "work",
                 isActive: true,
                 defaultMultiplier: 2,
+                leavePolicy: null,
                 createdAt,
                 updatedAt,
             },
@@ -151,5 +153,189 @@ describe("TimeTypeService", () => {
             message: TIME_TYPE_MESSAGES.NOT_WORK_TYPE,
         });
         expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    describe("leave policy", () => {
+        const decimal = (value: number) => ({ toString: () => String(value) });
+
+        function leaveRow(
+            policy: Partial<{
+                hasBalance: boolean;
+                initialGrant: number;
+                accrualAmount: number;
+                accrualInterval: number | null;
+                accrualUnit: "DAY" | "WEEK" | "MONTH" | "YEAR" | null;
+                allowNegativeBalance: boolean;
+                isPaid: boolean;
+                payMultiplier: number;
+            }> = {},
+        ) {
+            const values = {
+                hasBalance: true,
+                initialGrant: 0,
+                accrualAmount: 2,
+                accrualInterval: 1,
+                accrualUnit: "MONTH" as const,
+                allowNegativeBalance: false,
+                isPaid: true,
+                payMultiplier: 1,
+                ...policy,
+            };
+
+            return {
+                ...row({ type: "LEAVE", name: "Paid Time Off", defaultMultiplier: null }),
+                leavePolicy: {
+                    ...values,
+                    initialGrant: decimal(values.initialGrant),
+                    accrualAmount: decimal(values.accrualAmount),
+                    payMultiplier: decimal(values.payMultiplier),
+                    updatedAt,
+                },
+            };
+        }
+
+        function stubbed(current = leaveRow()) {
+            const made = makeService();
+            made.repository.getById.mockResolvedValue(current);
+            made.repository.updateLeavePolicy.mockResolvedValue(current);
+
+            return made;
+        }
+
+        const savedPolicy = (repository: ReturnType<typeof makeService>["repository"]) =>
+            repository.updateLeavePolicy.mock.calls[0]?.[2];
+
+        it("returns the policy of a LEAVE type with numbers", async () => {
+            const { service } = stubbed();
+
+            await expect(service.getById(COMPANY_ID, TYPE_ID)).resolves.toMatchObject({
+                defaultMultiplier: null,
+                leavePolicy: {
+                    hasBalance: true,
+                    initialGrant: 0,
+                    accrualAmount: 2,
+                    accrualInterval: 1,
+                    accrualUnit: "MONTH",
+                    isPaid: true,
+                    payMultiplier: 1,
+                    updatedAt,
+                },
+            });
+        });
+
+        it("refuses a policy for a WORK type with 422", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(row());
+
+            await expect(
+                service.updateLeavePolicy(COMPANY_ID, TYPE_ID, { hasBalance: false }),
+            ).rejects.toMatchObject({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                message: TIME_TYPE_MESSAGES.NOT_LEAVE_TYPE,
+            });
+            expect(repository.updateLeavePolicy).not.toHaveBeenCalled();
+        });
+
+        it("returns 404 for a type of another company", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(null);
+
+            await expect(
+                service.updateLeavePolicy(COMPANY_ID, TYPE_ID, { isPaid: false }),
+            ).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
+        });
+
+        it("stores the whole merged policy, keeping fields that were not sent", async () => {
+            const { repository, service } = stubbed();
+
+            await service.updateLeavePolicy(COMPANY_ID, TYPE_ID, {
+                accrualAmount: 1.5,
+                accrualInterval: 14,
+                accrualUnit: "DAY",
+            });
+
+            expect(repository.updateLeavePolicy).toHaveBeenCalledWith(COMPANY_ID, TYPE_ID, {
+                hasBalance: true,
+                initialGrant: 0,
+                accrualAmount: 1.5,
+                accrualInterval: 14,
+                accrualUnit: "DAY",
+                allowNegativeBalance: false,
+                isPaid: true,
+                payMultiplier: 1,
+            });
+        });
+
+        it("switching the balance off clears grant, accrual and overdraft", async () => {
+            const { repository, service } = stubbed(
+                leaveRow({ initialGrant: 3, allowNegativeBalance: true }),
+            );
+
+            await service.updateLeavePolicy(COMPANY_ID, TYPE_ID, { hasBalance: false });
+
+            expect(savedPolicy(repository)).toMatchObject({
+                hasBalance: false,
+                initialGrant: 0,
+                accrualAmount: 0,
+                accrualInterval: null,
+                accrualUnit: null,
+                allowNegativeBalance: false,
+            });
+        });
+
+        it("a zero accrual drops its interval", async () => {
+            const { repository, service } = stubbed();
+
+            await service.updateLeavePolicy(COMPANY_ID, TYPE_ID, { accrualAmount: 0 });
+
+            expect(savedPolicy(repository)).toMatchObject({
+                accrualAmount: 0,
+                accrualInterval: null,
+                accrualUnit: null,
+            });
+        });
+
+        it("making leave unpaid zeroes its multiplier", async () => {
+            const { repository, service } = stubbed();
+
+            await service.updateLeavePolicy(COMPANY_ID, TYPE_ID, { isPaid: false });
+
+            expect(savedPolicy(repository)).toMatchObject({ isPaid: false, payMultiplier: 0 });
+        });
+
+        it.each([
+            [
+                "a grant without a balance",
+                { hasBalance: false, initialGrant: 2 },
+                TIME_TYPE_MESSAGES.BALANCE_REQUIRED,
+            ],
+            [
+                "an accrual without a unit",
+                { accrualUnit: null },
+                TIME_TYPE_MESSAGES.ACCRUAL_INCOMPLETE,
+            ],
+            [
+                "an interval without an accrual",
+                { accrualAmount: 0, accrualInterval: 2, accrualUnit: "WEEK" as const },
+                TIME_TYPE_MESSAGES.ACCRUAL_INCOMPLETE,
+            ],
+            [
+                "paid leave with a zero multiplier",
+                { payMultiplier: 0 },
+                TIME_TYPE_MESSAGES.PAY_MULTIPLIER_MISMATCH,
+            ],
+            [
+                "unpaid leave with a multiplier",
+                { isPaid: false, payMultiplier: 1 },
+                TIME_TYPE_MESSAGES.PAY_MULTIPLIER_MISMATCH,
+            ],
+        ])("rejects %s with 422", async (_case, data, message) => {
+            const { repository, service } = stubbed();
+
+            await expect(
+                service.updateLeavePolicy(COMPANY_ID, TYPE_ID, data),
+            ).rejects.toMatchObject({ status: HttpStatus.UNPROCESSABLE_ENTITY, message });
+            expect(repository.updateLeavePolicy).not.toHaveBeenCalled();
+        });
     });
 });

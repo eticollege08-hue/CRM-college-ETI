@@ -14,9 +14,10 @@ const TYPE_ID = "type-1";
 
 function makeRepository() {
     const timeType = { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn() };
-    const repository = new TimeTypeRepository({ timeType } as unknown as PrismaClient);
+    const leavePolicy = { update: vi.fn() };
+    const repository = new TimeTypeRepository({ timeType, leavePolicy } as unknown as PrismaClient);
 
-    return { timeType, repository };
+    return { timeType, leavePolicy, repository };
 }
 
 describe("TimeTypeRepository", () => {
@@ -81,6 +82,24 @@ describe("TimeTypeRepository", () => {
         ).rejects.toMatchObject({
             status: HttpStatus.CONFLICT,
             message: TIME_TYPE_MESSAGES.NAME_TAKEN,
+        });
+    });
+
+    it("updates the leave policy of the company's type and returns the type", async () => {
+        const { timeType, leavePolicy, repository } = makeRepository();
+        timeType.findFirst.mockResolvedValue({ id: TYPE_ID });
+
+        await expect(
+            repository.updateLeavePolicy(COMPANY_ID, TYPE_ID, { hasBalance: false }),
+        ).resolves.toEqual({ id: TYPE_ID });
+
+        expect(leavePolicy.update).toHaveBeenCalledWith({
+            where: { timeTypeId: TYPE_ID, companyId: COMPANY_ID },
+            data: { hasBalance: false },
+        });
+        expect(timeType.findFirst.mock.calls[0]?.[0].where).toEqual({
+            id: TYPE_ID,
+            companyId: COMPANY_ID,
         });
     });
 });

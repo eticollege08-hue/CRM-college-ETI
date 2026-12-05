@@ -22,6 +22,19 @@ export const timeTypeSelect = {
     createdAt: true,
     updatedAt: true,
     workPolicy: { select: { defaultMultiplier: true } },
+    leavePolicy: {
+        select: {
+            hasBalance: true,
+            initialGrant: true,
+            accrualAmount: true,
+            accrualInterval: true,
+            accrualUnit: true,
+            allowNegativeBalance: true,
+            isPaid: true,
+            payMultiplier: true,
+            updatedAt: true,
+        },
+    },
 } satisfies Prisma.TimeTypeSelect;
 
 export class TimeTypeRepository {
@@ -75,6 +88,17 @@ export class TimeTypeRepository {
             }
             throw error;
         }
+    }
+
+    // Only future accruals read the policy, so changing it in place rewrites no history.
+    async updateLeavePolicy(
+        companyId: string,
+        timeTypeId: string,
+        data: Prisma.LeavePolicyUpdateInput,
+    ) {
+        await this.db.leavePolicy.update({ where: { timeTypeId, companyId }, data });
+
+        return await this.getById(companyId, timeTypeId);
     }
 }
 
