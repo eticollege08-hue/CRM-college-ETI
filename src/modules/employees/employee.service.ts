@@ -1,6 +1,7 @@
 import { hashPassword } from "#utils/password.util.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
+import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
 import { userAccountService } from "#modules/user-accounts/user-account.service.js";
 import { ApiError } from "#utils/error.util.js";
@@ -11,6 +12,7 @@ import { employeeRepository } from "./employee.repository.js";
 
 import type { Prisma } from "@prisma/client";
 import type { HierarchyService } from "#modules/hierarchy/hierarchy.service.js";
+import type { LeaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import type { PayrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
 import type { JWT } from "#types/common.types.js";
 import type { UserAccountService } from "#modules/user-accounts/user-account.service.js";
@@ -32,6 +34,7 @@ export class EmployeeService {
         private readonly userAccounts: UserAccountService = userAccountService,
         private readonly personalData: EmployeePersonalDataService = employeePersonalDataService,
         private readonly payrollEntries: PayrollEntryService = payrollEntryService,
+        private readonly leaveBalances: LeaveBalanceService = leaveBalanceService,
     ) {}
 
     async getAll(actor: EmployeeActor | string) {
@@ -110,6 +113,8 @@ export class EmployeeService {
                 actor.companyId,
                 employeeData,
                 await hashPassword(password),
+                (employeeId, tx) =>
+                    this.leaveBalances.initializeEmployee(actor.companyId, employeeId, tx),
             );
         } catch (error) {
             if (error && typeof error === "object" && "code" in error && error.code === "P2002")

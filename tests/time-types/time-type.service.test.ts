@@ -5,6 +5,7 @@ import { TIME_TYPE_MESSAGES } from "../../src/modules/time-types/time-type.const
 import { TimeTypeService } from "../../src/modules/time-types/time-type.service.js";
 
 import type { TimeTypeCategory } from "@prisma/client";
+import type { LeaveBalanceService } from "../../src/modules/leave-balances/leave-balance.service.js";
 import type { TimeTypeRepository } from "../../src/modules/time-types/time-type.repository.js";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
@@ -48,9 +49,20 @@ function makeService() {
         update: vi.fn(),
         updateLeavePolicy: vi.fn(),
     };
-    const service = new TimeTypeService(repository as unknown as TimeTypeRepository);
+    const tx = { tx: true };
+    const leaveBalances = {
+        transaction: vi.fn(async (operation: (client: unknown) => Promise<unknown>) =>
+            operation(tx),
+        ),
+        beforePolicyChange: vi.fn(),
+        afterPolicyChange: vi.fn(),
+    };
+    const service = new TimeTypeService(
+        repository as unknown as TimeTypeRepository,
+        leaveBalances as unknown as LeaveBalanceService,
+    );
 
-    return { repository, service };
+    return { repository, leaveBalances, service, tx };
 }
 
 describe("TimeTypeService", () => {
@@ -254,16 +266,47 @@ describe("TimeTypeService", () => {
                 accrualUnit: "DAY",
             });
 
-            expect(repository.updateLeavePolicy).toHaveBeenCalledWith(COMPANY_ID, TYPE_ID, {
-                hasBalance: true,
-                initialGrant: 0,
-                accrualAmount: 1.5,
-                accrualInterval: 14,
-                accrualUnit: "DAY",
-                allowNegativeBalance: false,
-                isPaid: true,
-                payMultiplier: 1,
+            expect(repository.updateLeavePolicy).toHaveBeenCalledWith(
+                COMPANY_ID,
+                TYPE_ID,
+                {
+                    hasBalance: true,
+                    initialGrant: 0,
+                    accrualAmount: 1.5,
+                    accrualInterval: 14,
+                    accrualUnit: "DAY",
+                    allowNegativeBalance: false,
+                    isPaid: true,
+                    payMultiplier: 1,
+                },
+                { tx: true },
+            );
+        });
+
+        it("settles balances under the old policy before the write and moves them after", async () => {
+            const { leaveBalances, repository, service, tx } = stubbed();
+            const order: string[] = [];
+            leaveBalances.beforePolicyChange.mockImplementation(async () => {
+                order.push("before");
             });
+            repository.updateLeavePolicy.mockImplementation(async () => {
+                order.push("write");
+                return leaveRow();
+            });
+            leaveBalances.afterPolicyChange.mockImplementation(async () => {
+                order.push("after");
+            });
+
+            await service.updateLeavePolicy(COMPANY_ID, TYPE_ID, { accrualUnit: "WEEK" });
+
+            expect(order).toEqual(["before", "write", "after"]);
+            expect(repository.getById).toHaveBeenCalledWith(COMPANY_ID, TYPE_ID, tx);
+            expect(leaveBalances.beforePolicyChange).toHaveBeenCalledWith(COMPANY_ID, TYPE_ID, tx);
+            expect(leaveBalances.afterPolicyChange.mock.calls[0]?.slice(2)).toEqual([
+                expect.objectContaining({ accrualUnit: "MONTH" }),
+                expect.objectContaining({ accrualUnit: "WEEK" }),
+                tx,
+            ]);
         });
 
         it("switching the balance off clears grant, accrual and overdraft", async () => {

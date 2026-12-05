@@ -29,6 +29,7 @@ const employee = (id: string) => ({
     certifications: [],
     experience: null,
     deletedAt: null,
+    hireDate: new Date("2026-12-05T00:00:00.000Z"),
     position: null,
     phoneNumber: null,
     slack: null,

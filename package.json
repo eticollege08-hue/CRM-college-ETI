@@ -20,6 +20,7 @@
         "docker:prod": "docker compose -f docker-compose.yaml up --build -d",
         "docker:prod:down": "docker compose -f docker-compose.yaml down",
         "db:seed": "tsx src/scripts/auth-seed.script.ts",
+        "leave:process": "tsx src/scripts/leave-process.script.ts",
         "google:auth": "tsx src/scripts/google-oauth.script.ts"
     },
     "keywords": [],

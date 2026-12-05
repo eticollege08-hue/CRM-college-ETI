@@ -29,21 +29,23 @@ model Company {
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
 
-  timeTypes        TimeType[]
-  workTimePolicies WorkTimePolicy[]
-  leavePolicies    LeavePolicy[]
-  projectTimeTypes ProjectTimeType[]
-  teams            Team[]
-  employees        Employee[]
-  userAccounts     UserAccount[]
-  hierarchy        Hierarchy[]
-  aboutUs          AboutUs[]
-  events           Event[]
-  projects         Project[]
-  projectLinks     ProjectLink[]
-  estimates        Estimate[]
-  compensations    EmployeeCompensation[]
-  EmployeePayroll  EmployeePayroll[]
+  timeTypes         TimeType[]
+  workTimePolicies  WorkTimePolicy[]
+  leavePolicies     LeavePolicy[]
+  leaveBalances     EmployeeLeaveBalance[]
+  leaveTransactions EmployeeLeaveTransaction[]
+  projectTimeTypes  ProjectTimeType[]
+  teams             Team[]
+  employees         Employee[]
+  userAccounts      UserAccount[]
+  hierarchy         Hierarchy[]
+  aboutUs           AboutUs[]
+  events            Event[]
+  projects          Project[]
+  projectLinks      ProjectLink[]
+  estimates         Estimate[]
+  compensations     EmployeeCompensation[]
+  EmployeePayroll   EmployeePayroll[]
 
   employeeTimeEntries          EmployeeTimeEntry[]
   employeeFinancialAdjustments EmployeeFinancialAdjustment[]
@@ -72,6 +74,8 @@ model Employee {
   companyId      String    @map("company_id")
   fullName       String?   @map("full_name")
   deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+  // Anchors leave accrual; employees that existed before it was added got the migration date.
+  hireDate       DateTime  @default(now()) @map("hire_date") @db.Date
   experience     Float?
   certifications String[]  @default([])
   imageId        String?   @map("image_id")
@@ -99,6 +103,7 @@ model Employee {
   approvedTimeEntries         EmployeeTimeEntry[]           @relation("TimeEntryApprover")
   EmployeeFinancialAdjustment EmployeeFinancialAdjustment[]
   EmployeePayrollEntry        EmployeePayrollEntry[]
+  leaveBalances               EmployeeLeaveBalance[]
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -142,9 +147,10 @@ model TimeType {
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company          Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
   workPolicy       WorkTimePolicy?
   leavePolicy      LeavePolicy?
+  leaveBalances    EmployeeLeaveBalance[]
   projectTimeTypes ProjectTimeType[]
 
   @@unique([id, companyId])
@@ -210,6 +216,66 @@ model LeavePolicy {
   @@unique([timeTypeId, companyId, timeTypeCategory])
   @@index([companyId])
   @@map("leave_policies")
+}
+
+// Actual leave days of one employee for one LEAVE type: accrued minus used. Every change is an
+// EmployeeLeaveTransaction written in the same database transaction. Balances exist for every
+// LEAVE type, including ones whose policy keeps no balance (those are never accrued or checked).
+model EmployeeLeaveBalance {
+  id               String           @id @default(dbgenerated("gen_random_uuid()"))
+  companyId        String           @map("company_id")
+  employeeId       String           @map("employee_id")
+  timeTypeId       String           @map("time_type_id")
+  // Always LEAVE (CHECK in the migration); part of the type key.
+  timeTypeCategory TimeTypeCategory @default(LEAVE) @map("time_type_category")
+  balance          Decimal          @default(0) @db.Decimal(8, 2)
+  // Accrual periods end at anchor + n × the policy interval; a schedule change moves the anchor
+  // to the last completed period end and restarts the count.
+  accrualAnchor    DateTime         @map("accrual_anchor") @db.Date
+  accruedPeriods   Int              @default(0) @map("accrued_periods")
+  // When the policy's initial grant was applied; null until a grant applies.
+  grantedAt        DateTime?        @map("granted_at") @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee     Employee                   @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  timeType     TimeType                   @relation(fields: [timeTypeId, companyId, timeTypeCategory], references: [id, companyId, type], onDelete: Restrict)
+  company      Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  transactions EmployeeLeaveTransaction[]
+
+  @@unique([employeeId, timeTypeId])
+  @@unique([employeeId, timeTypeId, companyId])
+  @@index([timeTypeId, companyId])
+  @@index([companyId])
+  @@map("employee_leave_balances")
+}
+
+enum LeaveTransactionType {
+  ACCRUAL
+  USAGE
+}
+
+// Immutable history of a leave balance (a trigger in the migration rejects UPDATE and DELETE).
+// ACCRUAL amounts are positive, USAGE amounts negative.
+model EmployeeLeaveTransaction {
+  id             String               @id @default(dbgenerated("gen_random_uuid()"))
+  companyId      String               @map("company_id")
+  employeeId     String               @map("employee_id")
+  timeTypeId     String               @map("time_type_id")
+  type           LeaveTransactionType
+  amount         Decimal              @db.Decimal(8, 2)
+  description    String?
+  // Names the grant or period a row is for, so retries can never record it twice.
+  idempotencyKey String               @map("idempotency_key")
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  balance EmployeeLeaveBalance @relation(fields: [employeeId, timeTypeId, companyId], references: [employeeId, timeTypeId, companyId], onDelete: Restrict)
+  company Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, idempotencyKey])
+  @@index([employeeId, timeTypeId, createdAt])
+  @@index([companyId])
+  @@map("employee_leave_transactions")
 }
 
 // A company WORK type attached to a project with the multiplier paid there. Changing the

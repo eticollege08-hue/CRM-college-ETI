@@ -41,6 +41,8 @@ tags:
       description: Company catalogue of WORK and LEAVE types with a stable codeName
     - name: Project Time Types
       description: Company WORK types added to a project with the multiplier paid there
+    - name: Leave Balances
+      description: Leave days of employees per LEAVE type and their immutable history
     - name: Profile
       description: The authenticated user's own profile
     - name: Estimates
@@ -1892,13 +1894,137 @@ paths:
                                     maximum: 999.99
                                     multipleOf: 0.01
                             additionalProperties: false
+    /leave-balances:
+        get:
+            operationId: listLeaveBalances
+            summary: List leave balances of an employee
+            tags:
+                - Leave Balances
+            description: Available to all authenticated roles. Without employeeId the balances of the signed-in employee are returned. OWNER and HR see every employee of the company, a MANAGER also sees direct subordinates, everyone sees themselves; any other employee responds 404. There is one balance per LEAVE type. Balances are settled on read in a Serializable transaction (missing balances are opened, pending initial grants applied and every accrual period that ended is accrued; a period is earned on the day it ends, counted from the hire date in Europe/Kyiv, and accrual stops at dismissal). `npm run leave:process` does the same for all companies.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: employeeId
+                  in: query
+                  required: false
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: List leave balances of an employee
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - leaveBalances
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    leaveBalances:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/LeaveBalance"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: A concurrent change of the balance conflicted; retry the request.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /leave-balances/transactions:
+        get:
+            operationId: listLeaveTransactions
+            summary: List the leave balance history of an employee
+            tags:
+                - Leave Balances
+            description: Same access and settlement as GET /leave-balances. Rows are immutable and newest first; hasNext tells whether another page exists.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: employeeId
+                  in: query
+                  required: false
+                  schema:
+                      type: string
+                      format: uuid
+                - name: timeTypeId
+                  in: query
+                  required: false
+                  schema:
+                      type: string
+                      format: uuid
+                - name: page
+                  in: query
+                  required: false
+                  schema:
+                      type: integer
+                      minimum: 1
+                      default: 1
+                - name: limit
+                  in: query
+                  required: false
+                  schema:
+                      type: integer
+                      minimum: 1
+                      maximum: 100
+                      default: 25
+            responses:
+                "200":
+                    description: List the leave balance history of an employee
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - transactions
+                                    - hasNext
+                                    - page
+                                    - limit
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    transactions:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/LeaveTransaction"
+                                    hasNext:
+                                        type: boolean
+                                    page:
+                                        type: integer
+                                    limit:
+                                        type: integer
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: A concurrent change of the balance conflicted; retry the request.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
     /time-types/{id}/leave-policy:
         patch:
             operationId: updateLeavePolicy
             summary: Change the leave policy of a LEAVE type
             tags:
                 - Time Types
-            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Only LEAVE types have a policy (WORK responds 422). Fields that are sent are merged into the current policy and the result is checked as a whole (422 when inconsistent). Leaving fields out follows a switch-off, so hasBalance false also clears initialGrant, accrualAmount, the accrual schedule and allowNegativeBalance, accrualAmount 0 clears the schedule, and isPaid false sets payMultiplier to 0. The policy changes in place, and accruals already recorded are never rewritten; new settings apply to future accruals. A CUSTOM interval in the UI is sent as accrualInterval days with accrualUnit DAY.
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Only LEAVE types have a policy (WORK responds 422). Fields that are sent are merged into the current policy and the result is checked as a whole (422 when inconsistent). Leaving fields out follows a switch-off, so hasBalance false also clears initialGrant, accrualAmount, the accrual schedule and allowNegativeBalance, accrualAmount 0 clears the schedule, and isPaid false sets payMultiplier to 0. The policy changes in place, and accruals already recorded are never rewritten. In the same transaction, balances of the type are first accrued under the old policy; a changed accrual schedule then counts from the last period the old schedule completed (or from today when the old policy did not accrue), and an initial grant that was not applied yet is applied to current employees. A CUSTOM interval in the UI is sent as accrualInterval days with accrualUnit DAY.
             security:
                 - cookieAuth: []
             parameters:
@@ -1939,6 +2065,12 @@ paths:
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
+                "409":
+                    description: A concurrent change of the type's leave balances conflicted; retry the request.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "422":
                     $ref: "#/components/responses/ValidationError"
             requestBody:
@@ -5002,6 +5134,66 @@ components:
                     type: string
                     format: date-time
             additionalProperties: false
+        LeaveBalance:
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - employeeId
+                - timeTypeId
+                - name
+                - codeName
+                - timeTypeIsActive
+                - hasBalance
+                - allowNegativeBalance
+                - balance
+                - nextAccrualDate
+                - updatedAt
+            properties:
+                id: { type: string, format: uuid }
+                employeeId: { type: string, format: uuid }
+                timeTypeId: { type: string, format: uuid }
+                name: { type: string, description: Name of the company LEAVE type. }
+                codeName: { type: string }
+                timeTypeIsActive: { type: boolean }
+                hasBalance:
+                    type: boolean
+                    description: false for types that are not limited; their balance stays 0.
+                allowNegativeBalance: { type: boolean }
+                balance: { type: number, description: Days available. }
+                nextAccrualDate:
+                    type: string
+                    format: date
+                    nullable: true
+                    description: Day the next accrual period ends (Europe/Kyiv); null without accrual or after dismissal.
+                updatedAt: { type: string, format: date-time }
+        LeaveTransaction:
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - employeeId
+                - timeTypeId
+                - name
+                - codeName
+                - type
+                - amount
+                - description
+                - createdAt
+            properties:
+                id: { type: string, format: uuid }
+                employeeId: { type: string, format: uuid }
+                timeTypeId: { type: string, format: uuid }
+                name: { type: string }
+                codeName: { type: string }
+                type:
+                    type: string
+                    enum: [ACCRUAL, USAGE]
+                amount:
+                    type: number
+                    description: Days; positive for ACCRUAL, negative for USAGE.
+                description: { type: string, nullable: true }
+                createdAt: { type: string, format: date-time }
         LeavePolicy:
             type: object
             description: How a LEAVE type is earned and paid; shared by every employee of the company.
@@ -5634,6 +5826,10 @@ components:
                 position:
                     type: string
                     nullable: true
+                hireDate:
+                    type: string
+                    format: date-time
+                    description: Calendar date at UTC midnight; anchors leave accrual.
         EmployeeInput:
             type: object
             additionalProperties: false
@@ -5652,6 +5848,10 @@ components:
                 salary: { type: number, minimum: 0 }
                 experience: { type: number, minimum: 0, maximum: 100 }
                 managerId: { type: string, format: uuid }
+                hireDate:
+                    type: string
+                    format: date
+                    description: Anchors leave accrual. Defaults to today in Europe/Kyiv. Leave balances for every LEAVE type, with the policies' initial grants, are opened in the same transaction.
         EmployeeUpdateInput:
             type: object
             additionalProperties: false

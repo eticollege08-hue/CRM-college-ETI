@@ -48,8 +48,8 @@ export class TimeTypeRepository {
         });
     }
 
-    async getById(companyId: string, id: string) {
-        return await this.db.timeType.findFirst({
+    async getById(companyId: string, id: string, db: Prisma.TransactionClient = this.db) {
+        return await db.timeType.findFirst({
             where: { id, companyId },
             select: timeTypeSelect,
         });
@@ -95,10 +95,11 @@ export class TimeTypeRepository {
         companyId: string,
         timeTypeId: string,
         data: Prisma.LeavePolicyUpdateInput,
+        tx: Prisma.TransactionClient,
     ) {
-        await this.db.leavePolicy.update({ where: { timeTypeId, companyId }, data });
+        await tx.leavePolicy.update({ where: { timeTypeId, companyId }, data });
 
-        return await this.getById(companyId, timeTypeId);
+        return await this.getById(companyId, timeTypeId, tx);
     }
 }
 

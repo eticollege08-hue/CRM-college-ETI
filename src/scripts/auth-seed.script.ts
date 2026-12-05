@@ -6,6 +6,7 @@ import { Role } from "@prisma/client";
 import prisma from "#config/prisma.config.js";
 import { MOCK_SEED_ACCOUNTS, MOCK_SEED_PROJECTS } from "#config/seed.config.js";
 import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
+import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import { userAccountService } from "#modules/user-accounts/user-account.service.js";
 import { hashPassword } from "#utils/password.util.js";
 
@@ -216,6 +217,8 @@ export async function seedMockAccounts() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     seedMockAccounts()
         .then(() => seedTimeTypes())
+        // Seeded employees get their leave balances and initial grants.
+        .then(() => leaveBalanceService.processAll())
         .then(() => {
             console.log("Seed completed.");
         })

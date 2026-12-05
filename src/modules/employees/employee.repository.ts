@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { Temporal } from "@js-temporal/polyfill";
 import { Currency, Prisma } from "@prisma/client";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
+import { dateToDb, todayLocal } from "#utils/leave-accrual.util.js";
 import prisma from "#config/prisma.config.js";
 
 import { EMPLOYEE_MESSAGES, EMPLOYEE_TRANSACTION_MAX_ATTEMPTS } from "./employee.constants.js";
@@ -118,14 +120,22 @@ export class EmployeeRepository {
         companyId: string,
         data: Omit<EmployeeCreateInput, "password">,
         passwordHash: string,
+        // Runs last in the same transaction, e.g. to open the employee's leave balances.
+        onCreated?: (employeeId: string, tx: Prisma.TransactionClient) => Promise<void>,
     ) {
-        const { email, role, salary, managerId, ...fields } = data;
+        const { email, role, salary, managerId, hireDate, ...fields } = data;
         return this.db.$transaction(
             async (tx) => {
                 if (managerId && !(await this.getById(managerId, companyId, tx)))
                     throw new ApiError(HttpStatus.NOT_FOUND, "Not found");
                 const employee = await tx.employee.create({
-                    data: { ...fields, companyId },
+                    data: {
+                        ...fields,
+                        companyId,
+                        hireDate: dateToDb(
+                            hireDate ? Temporal.PlainDate.from(hireDate) : todayLocal(),
+                        ),
+                    },
                     select: { id: true },
                 });
                 const employeeId = employee.id;
@@ -137,6 +147,7 @@ export class EmployeeRepository {
                     await tx.hierarchy.create({
                         data: { companyId, employeeId: managerId, subordinateId: employeeId },
                     });
+                if (onCreated) await onCreated(employeeId, tx);
                 return employee;
             },
             { isolationLevel: "Serializable" },

@@ -1,10 +1,12 @@
 import { HttpStatus } from "#constants/http-status.constants.js";
+import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import { ApiError } from "#utils/error.util.js";
 
 import { TIME_TYPE_MESSAGES } from "./time-type.constants.js";
 import { timeTypeRepository } from "./time-type.repository.js";
 
-import type { LeaveAccrualUnit, TimeTypeCategory } from "@prisma/client";
+import type { LeaveAccrualUnit, Prisma, TimeTypeCategory } from "@prisma/client";
+import type { LeaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import type { TimeTypeRepository } from "./time-type.repository.js";
 import type { LeavePolicyUpdateInput, TimeTypeUpdateInput } from "./time-type.types.js";
 
@@ -121,7 +123,10 @@ export function serializeTimeType(row: TimeTypeRow) {
 // Company catalogue of WORK and LEAVE types. Types come from the seed; they are renamed or
 // switched off here, never created or deleted, so every record pointing to one keeps it.
 export class TimeTypeService {
-    constructor(private readonly repository: TimeTypeRepository = timeTypeRepository) {}
+    constructor(
+        private readonly repository: TimeTypeRepository = timeTypeRepository,
+        private readonly leaveBalances: LeaveBalanceService = leaveBalanceService,
+    ) {}
 
     async getAll(companyId: string) {
         return (await this.repository.getList(companyId)).map(serializeTimeType);
@@ -141,23 +146,33 @@ export class TimeTypeService {
         return serializeTimeType(await this.repository.update(companyId, id, data));
     }
 
+    // Balances are settled under the old policy first, so the change only affects what is
+    // earned from now on; everything runs in one transaction with the balances.
     async updateLeavePolicy(companyId: string, id: string, data: LeavePolicyUpdateInput) {
-        const current = await this.getOrThrow(companyId, id);
-        if (!current.leavePolicy) {
-            throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, TIME_TYPE_MESSAGES.NOT_LEAVE_TYPE);
-        }
+        return await this.leaveBalances.transaction(async (tx) => {
+            const current = await this.getOrThrow(companyId, id, tx);
+            if (!current.leavePolicy) {
+                throw new ApiError(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    TIME_TYPE_MESSAGES.NOT_LEAVE_TYPE,
+                );
+            }
 
-        const policy = mergeLeavePolicy(toLeavePolicyValues(current.leavePolicy), data);
-        assertLeavePolicy(policy);
+            const previous = toLeavePolicyValues(current.leavePolicy);
+            const policy = mergeLeavePolicy(previous, data);
+            assertLeavePolicy(policy);
 
-        const updated = await this.repository.updateLeavePolicy(companyId, id, policy);
-        if (!updated) throw new ApiError(HttpStatus.NOT_FOUND, TIME_TYPE_MESSAGES.NOT_FOUND);
+            await this.leaveBalances.beforePolicyChange(companyId, id, tx);
+            const updated = await this.repository.updateLeavePolicy(companyId, id, policy, tx);
+            if (!updated) throw new ApiError(HttpStatus.NOT_FOUND, TIME_TYPE_MESSAGES.NOT_FOUND);
+            await this.leaveBalances.afterPolicyChange(companyId, id, previous, policy, tx);
 
-        return serializeTimeType(updated);
+            return serializeTimeType(updated);
+        });
     }
 
-    private async getOrThrow(companyId: string, id: string) {
-        const row = await this.repository.getById(companyId, id);
+    private async getOrThrow(companyId: string, id: string, tx?: Prisma.TransactionClient) {
+        const row = await this.repository.getById(companyId, id, tx);
         if (!row) throw new ApiError(HttpStatus.NOT_FOUND, TIME_TYPE_MESSAGES.NOT_FOUND);
 
         return row;

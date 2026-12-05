@@ -45,6 +45,8 @@ export const employeeCreateSchema = z.strictObject({
     managerId: z.uuid().optional(),
     experience: z.number().nonnegative().max(100).optional(),
     salary: z.number().nonnegative().max(9999999999.99).optional(),
+    // Anchors leave accrual; defaults to today (Europe/Kyiv).
+    hireDate: z.iso.date().optional(),
 });
 export const employeeListSchema = z.strictObject({
     page: z.coerce.number().int().min(1).max(1000000).default(1),

@@ -88,9 +88,10 @@ describe("TimeTypeRepository", () => {
     it("updates the leave policy of the company's type and returns the type", async () => {
         const { timeType, leavePolicy, repository } = makeRepository();
         timeType.findFirst.mockResolvedValue({ id: TYPE_ID });
+        const tx = { timeType, leavePolicy } as unknown as Prisma.TransactionClient;
 
         await expect(
-            repository.updateLeavePolicy(COMPANY_ID, TYPE_ID, { hasBalance: false }),
+            repository.updateLeavePolicy(COMPANY_ID, TYPE_ID, { hasBalance: false }, tx),
         ).resolves.toEqual({ id: TYPE_ID });
 
         expect(leavePolicy.update).toHaveBeenCalledWith({
