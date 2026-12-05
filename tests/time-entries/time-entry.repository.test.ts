@@ -3,10 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HttpStatus } from "../../src/constants/http-status.constants.js";
 import { TIME_ENTRY_MESSAGES } from "../../src/modules/time-entries/time-entry.constants.js";
-import {
-    isOverlapViolation,
-    TimeEntryRepository,
-} from "../../src/modules/time-entries/time-entry.repository.js";
+import { TimeEntryRepository } from "../../src/modules/time-entries/time-entry.repository.js";
 
 import type { PrismaClient } from "@prisma/client";
 
@@ -15,13 +12,14 @@ vi.mock("#config/prisma.config.js", () => ({ default: {} }));
 const COMPANY_ID = "company-1";
 const ID = "11111111-1111-4111-8111-111111111111";
 const EMPLOYEE_ID = "22222222-2222-4222-8222-222222222222";
-const at = (time: string) => new Date(`2026-11-27T${time}:00.000Z`);
+const day = (date: string) => new Date(`${date}T00:00:00.000Z`);
 
 function makeRepository() {
     const tx = {
         employeeTimeEntry: {
             findFirst: vi.fn().mockResolvedValue(null),
             findMany: vi.fn().mockResolvedValue([]),
+            aggregate: vi.fn().mockResolvedValue({ _sum: { minutes: null } }),
             create: vi.fn().mockResolvedValue({}),
             updateMany: vi.fn().mockResolvedValue({ count: 1 }),
             deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -44,57 +42,72 @@ describe("TimeEntryRepository", () => {
         vi.clearAllMocks();
     });
 
-    it("checks overlap with the half-open condition, excluding the edited entry", async () => {
+    it("finds a not rejected entry of the same day, project and type, except the edited one", async () => {
         const { raw, tx, repository } = makeRepository();
+        const slot = { workDate: day("2026-11-27"), projectId: "project", typeId: "type" };
+        raw.employeeTimeEntry.findFirst.mockResolvedValueOnce({ id: "other" });
 
-        await repository.findOverlap(
-            COMPANY_ID,
-            EMPLOYEE_ID,
-            { startedAt: at("10:00"), endedAt: at("11:00") },
-            ID,
-            tx,
+        await expect(repository.hasDuplicate(COMPANY_ID, EMPLOYEE_ID, slot, ID, tx)).resolves.toBe(
+            true,
         );
-
         expect(raw.employeeTimeEntry.findFirst).toHaveBeenCalledWith({
             where: {
                 companyId: COMPANY_ID,
                 employeeId: EMPLOYEE_ID,
-                // Strict comparisons: an entry ending at 10:00 is adjacent, not overlapping.
-                startedAt: { lt: at("11:00") },
-                endedAt: { gt: at("10:00") },
+                ...slot,
+                status: { not: "REJECTED" },
                 id: { not: ID },
             },
             select: { id: true },
         });
+        await expect(
+            repository.hasDuplicate(COMPANY_ID, EMPLOYEE_ID, slot, null, tx),
+        ).resolves.toBe(false);
+        expect(raw.employeeTimeEntry.findFirst.mock.calls[1][0].where).not.toHaveProperty("id");
     });
 
-    it("does not exclude anything on create", async () => {
+    it("sums minutes of the other not rejected entries of the day", async () => {
         const { raw, tx, repository } = makeRepository();
+        raw.employeeTimeEntry.aggregate.mockResolvedValueOnce({ _sum: { minutes: 600 } });
 
-        await repository.findOverlap(
-            COMPANY_ID,
-            EMPLOYEE_ID,
-            { startedAt: at("10:00"), endedAt: at("11:00") },
-            null,
-            tx,
-        );
-
-        expect(raw.employeeTimeEntry.findFirst.mock.calls[0][0].where).not.toHaveProperty("id");
+        await expect(
+            repository.getDayMinutes(COMPANY_ID, EMPLOYEE_ID, day("2026-11-27"), ID, tx),
+        ).resolves.toBe(600);
+        expect(raw.employeeTimeEntry.aggregate).toHaveBeenCalledWith({
+            where: {
+                companyId: COMPANY_ID,
+                employeeId: EMPLOYEE_ID,
+                workDate: day("2026-11-27"),
+                status: { not: "REJECTED" },
+                id: { not: ID },
+            },
+            _sum: { minutes: true },
+        });
+        await expect(
+            repository.getDayMinutes(COMPANY_ID, EMPLOYEE_ID, day("2026-11-27"), null, tx),
+        ).resolves.toBe(0);
     });
 
-    it("lists by startedAt within the inclusive range only, sorted ascending", async () => {
+    it("lists by work date within the inclusive range, sorted ascending", async () => {
         const { raw, repository } = makeRepository();
 
-        await repository.listByStart(COMPANY_ID, EMPLOYEE_ID, at("09:00"), at("18:00"), 25, 26);
+        await repository.listByDate(
+            COMPANY_ID,
+            EMPLOYEE_ID,
+            day("2026-11-01"),
+            day("2026-11-30"),
+            25,
+            26,
+        );
 
         expect(raw.employeeTimeEntry.findMany).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: {
                     companyId: COMPANY_ID,
                     employeeId: EMPLOYEE_ID,
-                    startedAt: { gte: at("09:00"), lte: at("18:00") },
+                    workDate: { gte: day("2026-11-01"), lte: day("2026-11-30") },
                 },
-                orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+                orderBy: [{ workDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
                 skip: 25,
                 take: 26,
             }),
@@ -132,8 +145,8 @@ describe("TimeEntryRepository", () => {
             employeeId: EMPLOYEE_ID,
             typeId: "type",
             projectId: "project",
-            startedAt: at("09:00"),
-            endedAt: at("10:00"),
+            workDate: day("2026-11-27"),
+            minutes: 437,
         };
 
         await repository.create(COMPANY_ID, data, tx);
@@ -143,15 +156,15 @@ describe("TimeEntryRepository", () => {
         );
     });
 
-    it("updates the interval only for DRAFT/REJECTED and resets review fields", async () => {
+    it("updates only DRAFT/REJECTED entries and resets review fields", async () => {
         const { raw, tx, repository } = makeRepository();
-        const interval = { startedAt: at("09:00"), endedAt: at("10:00") };
+        const changes = { workDate: day("2026-11-28"), minutes: 61 };
 
-        await expect(repository.updateInterval(COMPANY_ID, ID, interval, tx)).resolves.toBe(true);
+        await expect(repository.update(COMPANY_ID, ID, changes, tx)).resolves.toBe(true);
         expect(raw.employeeTimeEntry.updateMany).toHaveBeenCalledWith({
             where: { id: ID, companyId: COMPANY_ID, status: { in: ["DRAFT", "REJECTED"] } },
             data: {
-                ...interval,
+                ...changes,
                 status: "DRAFT",
                 rejectionReason: null,
                 approvedAt: null,
@@ -216,19 +229,29 @@ describe("TimeEntryRepository", () => {
             });
         });
 
-        it("maps the exclusion constraint violation to 409 overlap", async () => {
+        it("maps a lost race on the daily unique index to 409 duplicate", async () => {
             const { db, repository } = makeRepository();
             db.$transaction.mockRejectedValue(
-                new Error(
-                    'conflicting key value violates exclusion constraint "employee_time_entry_no_overlap"',
-                ),
+                new Prisma.PrismaClientKnownRequestError("failed", {
+                    code: "P2002",
+                    clientVersion: "5",
+                    meta: { target: "employee_time_entry_daily_unique" },
+                }),
             );
 
             await expect(repository.transaction(async () => 1)).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
-                message: TIME_ENTRY_MESSAGES.OVERLAP,
+                message: TIME_ENTRY_MESSAGES.DUPLICATE,
             });
             expect(db.$transaction).toHaveBeenCalledTimes(1);
+        });
+
+        it("rethrows other unique violations", async () => {
+            const { db, repository } = makeRepository();
+            const error = knownError("P2002");
+            db.$transaction.mockRejectedValue(error);
+
+            await expect(repository.transaction(async () => 1)).rejects.toBe(error);
         });
 
         it("rethrows unrelated errors", async () => {
@@ -238,11 +261,5 @@ describe("TimeEntryRepository", () => {
 
             await expect(repository.transaction(async () => 1)).rejects.toBe(error);
         });
-    });
-
-    it("recognises only the overlap constraint", () => {
-        expect(isOverlapViolation(new Error("employee_time_entry_no_overlap"))).toBe(true);
-        expect(isOverlapViolation(new Error("other"))).toBe(false);
-        expect(isOverlapViolation("employee_time_entry_no_overlap")).toBe(false);
     });
 });

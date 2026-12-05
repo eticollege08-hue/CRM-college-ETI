@@ -2,10 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpStatus } from "../../src/constants/http-status.constants.js";
 import { TIME_ENTRY_MESSAGES } from "../../src/modules/time-entries/time-entry.constants.js";
-import {
-    TimeEntryService,
-    validateInterval,
-} from "../../src/modules/time-entries/time-entry.service.js";
+import { TimeEntryService } from "../../src/modules/time-entries/time-entry.service.js";
 
 import type { Prisma, Role, TimeEntryStatus } from "@prisma/client";
 import type { HierarchyService } from "../../src/modules/hierarchy/hierarchy.service.js";
@@ -24,7 +21,9 @@ const PROJECT_ID = "66666666-6666-4666-8666-666666666666";
 const tx = {} as Prisma.TransactionClient;
 const NOW = new Date("2026-11-27T12:00:00.000Z");
 
-const at = (time: string) => new Date(`2026-11-27T${time}:00.000Z`);
+const day = (date: string) => new Date(`${date}T00:00:00.000Z`);
+// Friday.
+const WORK_DATE = day("2026-11-27");
 
 function actor(role: Role = "OWNER") {
     return { userId: "user-1", role, companyId: COMPANY_ID };
@@ -36,8 +35,8 @@ function entry(status: TimeEntryStatus = "DRAFT", employeeId = EMPLOYEE_ID) {
         employeeId,
         typeId: TYPE_ID,
         projectId: PROJECT_ID,
-        startedAt: at("09:00"),
-        endedAt: at("10:00"),
+        workDate: WORK_DATE,
+        minutes: 60,
         status,
         rejectionReason: status === "REJECTED" ? "Wrong project" : null,
         approvedAt: null,
@@ -46,6 +45,12 @@ function entry(status: TimeEntryStatus = "DRAFT", employeeId = EMPLOYEE_ID) {
         updatedAt: NOW,
     };
 }
+
+// Responses carry the work date as a plain calendar day.
+const serialized = (value: ReturnType<typeof entry>) => ({
+    ...value,
+    workDate: value.workDate.toISOString().slice(0, 10),
+});
 
 function makeService() {
     const repository = {
@@ -58,11 +63,12 @@ function makeService() {
         activeTypeExists: vi.fn().mockResolvedValue(true),
         activeProjectOfEmployeeExists: vi.fn().mockResolvedValue(true),
         getById: vi.fn(),
-        findOverlap: vi.fn().mockResolvedValue(null),
+        hasDuplicate: vi.fn().mockResolvedValue(false),
+        getDayMinutes: vi.fn().mockResolvedValue(0),
         hasLeaveOn: vi.fn().mockResolvedValue(false),
-        listByStart: vi.fn(),
-        create: vi.fn(),
-        updateInterval: vi.fn().mockResolvedValue(true),
+        listByDate: vi.fn(),
+        create: vi.fn().mockResolvedValue(entry()),
+        update: vi.fn().mockResolvedValue(true),
         deleteDraft: vi.fn().mockResolvedValue(true),
         transition: vi.fn().mockResolvedValue(true),
     };
@@ -82,65 +88,14 @@ function makeService() {
     return { repository, hierarchy, payrollEntries, payrolls, service };
 }
 
-const interval = { startedAt: at("09:00"), endedAt: at("10:00") };
 const createInput = {
     employeeId: EMPLOYEE_ID,
     typeId: TYPE_ID,
     projectId: PROJECT_ID,
-    ...interval,
+    workDate: WORK_DATE,
+    minutes: 437,
 };
-
-describe("validateInterval", () => {
-    it("rejects a start later than the end", () => {
-        expect(() => validateInterval({ startedAt: at("10:00"), endedAt: at("09:00") })).toThrow(
-            TIME_ENTRY_MESSAGES.INVALID_INTERVAL,
-        );
-    });
-
-    it("rejects equal start and end", () => {
-        expect(() => validateInterval({ startedAt: at("09:00"), endedAt: at("09:00") })).toThrow(
-            TIME_ENTRY_MESSAGES.INVALID_INTERVAL,
-        );
-    });
-
-    it("rejects a duration shorter than 30 minutes", () => {
-        expect(() => validateInterval({ startedAt: at("09:00"), endedAt: at("09:20") })).toThrow(
-            TIME_ENTRY_MESSAGES.TOO_SHORT,
-        );
-    });
-
-    it.each(["09:45", "10:10", "10:59"])(
-        "rejects a duration not in 30-minute steps (until %s)",
-        (end) => {
-            expect(() => validateInterval({ startedAt: at("09:00"), endedAt: at(end) })).toThrow(
-                TIME_ENTRY_MESSAGES.NOT_IN_STEPS,
-            );
-        },
-    );
-
-    it("accepts 30-minute steps from any start, e.g. 09:15–10:45", () => {
-        expect(() =>
-            validateInterval({ startedAt: at("09:15"), endedAt: at("10:45") }),
-        ).not.toThrow();
-    });
-
-    it("accepts exactly 30 minutes", () => {
-        expect(() =>
-            validateInterval({ startedAt: at("09:00"), endedAt: at("09:30") }),
-        ).not.toThrow();
-    });
-
-    it("responds 422 with a field detail", () => {
-        try {
-            validateInterval({ startedAt: at("09:00"), endedAt: at("09:05") });
-        } catch (error) {
-            expect(error).toMatchObject({
-                status: HttpStatus.UNPROCESSABLE_ENTITY,
-                details: [{ field: "endedAt", message: TIME_ENTRY_MESSAGES.TOO_SHORT }],
-            });
-        }
-    });
-});
+const slot = { workDate: WORK_DATE, projectId: PROJECT_ID, typeId: TYPE_ID };
 
 describe("TimeEntryService", () => {
     beforeEach(() => {
@@ -159,7 +114,10 @@ describe("TimeEntryService", () => {
             repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.create.mockResolvedValue(entry());
 
-            await expect(service.create(actor(), createInput)).resolves.toEqual(entry());
+            await expect(service.create(actor(), createInput)).resolves.toEqual({
+                ...entry(),
+                workDate: "2026-11-27",
+            });
             expect(repository.employeeExists).toHaveBeenCalledWith(COMPANY_ID, EMPLOYEE_ID, tx);
             expect(repository.activeTypeExists).toHaveBeenCalledWith(
                 COMPANY_ID,
@@ -173,26 +131,65 @@ describe("TimeEntryService", () => {
                 PROJECT_ID,
                 tx,
             );
-            expect(repository.findOverlap).toHaveBeenCalledWith(
+            expect(repository.hasDuplicate).toHaveBeenCalledWith(
                 COMPANY_ID,
                 EMPLOYEE_ID,
-                createInput,
+                slot,
                 null,
+                tx,
+            );
+            expect(repository.getDayMinutes).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                WORK_DATE,
+                null,
+                tx,
+            );
+            expect(repository.hasLeaveOn).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                [WORK_DATE],
                 tx,
             );
             expect(repository.create).toHaveBeenCalledWith(COMPANY_ID, createInput, tx);
         });
 
-        it("rejects an overlapping entry with 409", async () => {
+        it("rejects a second entry of the same day, project and type with 409", async () => {
             const { repository, service } = makeService();
             repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
-            repository.findOverlap.mockResolvedValue({ id: "other" });
+            repository.hasDuplicate.mockResolvedValue(true);
 
             await expect(service.create(actor(), createInput)).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
-                message: TIME_ENTRY_MESSAGES.OVERLAP,
+                message: TIME_ENTRY_MESSAGES.DUPLICATE,
             });
             expect(repository.create).not.toHaveBeenCalled();
+        });
+
+        it("accepts up to 24 hours a day and rejects one minute more", async () => {
+            const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
+            repository.getDayMinutes.mockResolvedValue(1440 - 437);
+
+            await expect(service.create(actor(), createInput)).resolves.toBeDefined();
+
+            repository.getDayMinutes.mockResolvedValue(1440 - 436);
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: TIME_ENTRY_MESSAGES.DAY_LIMIT,
+            });
+            expect(repository.create).toHaveBeenCalledTimes(1);
+        });
+
+        it("allows weekend work under leave without asking for leave", async () => {
+            const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
+            repository.hasLeaveOn.mockResolvedValue(true);
+
+            await service.create(actor(), { ...createInput, workDate: day("2026-11-28") });
+
+            expect(repository.hasLeaveOn).not.toHaveBeenCalled();
+            expect(repository.create).toHaveBeenCalled();
         });
 
         it("rejects work on a weekday under leave with 409", async () => {
@@ -205,16 +202,6 @@ describe("TimeEntryService", () => {
                 message: TIME_ENTRY_MESSAGES.ON_LEAVE,
             });
             expect(repository.create).not.toHaveBeenCalled();
-        });
-
-        it("rejects an invalid interval before touching the database", async () => {
-            const { repository, service } = makeService();
-            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
-
-            await expect(
-                service.create(actor(), { ...createInput, endedAt: at("09:05") }),
-            ).rejects.toMatchObject({ status: HttpStatus.UNPROCESSABLE_ENTITY });
-            expect(repository.transaction).not.toHaveBeenCalled();
         });
 
         it("rejects an employee of another company", async () => {
@@ -281,23 +268,30 @@ describe("TimeEntryService", () => {
     });
 
     describe("update", () => {
-        const next = { startedAt: at("10:00"), endedAt: at("11:00") };
+        const next = { workDate: day("2026-11-26"), minutes: 90 };
 
-        it("updates a DRAFT entry and excludes it from the overlap check", async () => {
+        it("updates a DRAFT entry and excludes it from the day checks", async () => {
             const { repository, service } = makeService();
             repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValueOnce(entry()).mockResolvedValueOnce(entry());
 
             await service.update(actor(), ENTRY_ID, next);
 
-            expect(repository.findOverlap).toHaveBeenCalledWith(
+            expect(repository.hasDuplicate).toHaveBeenCalledWith(
                 COMPANY_ID,
                 EMPLOYEE_ID,
-                next,
+                { ...slot, workDate: next.workDate },
                 ENTRY_ID,
                 tx,
             );
-            expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, next, tx);
+            expect(repository.getDayMinutes).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                next.workDate,
+                ENTRY_ID,
+                tx,
+            );
+            expect(repository.update).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, next, tx);
         });
 
         it("lets a draft move to another own project together with a type of that project", async () => {
@@ -324,7 +318,7 @@ describe("TimeEntryService", () => {
                 data.typeId,
                 tx,
             );
-            expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
+            expect(repository.update).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
         });
 
         it("requires a type of the new project when the project changes", async () => {
@@ -341,7 +335,7 @@ describe("TimeEntryService", () => {
                 status: HttpStatus.UNPROCESSABLE_ENTITY,
                 message: TIME_ENTRY_MESSAGES.TYPE_REQUIRED_FOR_PROJECT,
             });
-            expect(repository.updateInterval).not.toHaveBeenCalled();
+            expect(repository.update).not.toHaveBeenCalled();
         });
 
         it("accepts the entry's own project again without asking for a new type", async () => {
@@ -352,7 +346,7 @@ describe("TimeEntryService", () => {
             await service.update(actor(), ENTRY_ID, { ...next, projectId: PROJECT_ID });
 
             expect(repository.activeProjectOfEmployeeExists).not.toHaveBeenCalled();
-            expect(repository.updateInterval).toHaveBeenCalled();
+            expect(repository.update).toHaveBeenCalled();
         });
 
         it("keeps the current project when none is sent", async () => {
@@ -381,7 +375,7 @@ describe("TimeEntryService", () => {
                 status: HttpStatus.NOT_FOUND,
                 message: TIME_ENTRY_MESSAGES.PROJECT_NOT_FOUND,
             });
-            expect(repository.updateInterval).not.toHaveBeenCalled();
+            expect(repository.update).not.toHaveBeenCalled();
         });
 
         it("lets a draft change its time type to an active type of its project", async () => {
@@ -398,7 +392,7 @@ describe("TimeEntryService", () => {
                 data.typeId,
                 tx,
             );
-            expect(repository.updateInterval).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
+            expect(repository.update).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, data, tx);
         });
 
         it("rejects an inactive time type or one of another project on update", async () => {
@@ -410,7 +404,7 @@ describe("TimeEntryService", () => {
             await expect(
                 service.update(actor(), ENTRY_ID, { ...next, typeId: TYPE_ID }),
             ).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
-            expect(repository.updateInterval).not.toHaveBeenCalled();
+            expect(repository.update).not.toHaveBeenCalled();
         });
 
         it("does not look up a type when the update keeps it", async () => {
@@ -431,8 +425,10 @@ describe("TimeEntryService", () => {
                 .mockResolvedValueOnce(entry("REJECTED"))
                 .mockResolvedValueOnce(updated);
 
-            await expect(service.update(actor(), ENTRY_ID, next)).resolves.toEqual(updated);
-            expect(repository.updateInterval).toHaveBeenCalled();
+            await expect(service.update(actor(), ENTRY_ID, next)).resolves.toEqual(
+                serialized(updated),
+            );
+            expect(repository.update).toHaveBeenCalled();
         });
 
         it.each(["PENDING", "APPROVED"] as const)("rejects editing a %s entry", async (status) => {
@@ -444,25 +440,44 @@ describe("TimeEntryService", () => {
                 status: HttpStatus.CONFLICT,
                 message: TIME_ENTRY_MESSAGES.NOT_EDITABLE,
             });
-            expect(repository.updateInterval).not.toHaveBeenCalled();
+            expect(repository.update).not.toHaveBeenCalled();
         });
 
-        it("rejects an update that overlaps another entry", async () => {
+        it("rejects an update that would duplicate another entry of the day", async () => {
             const { repository, service } = makeService();
             repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
-            repository.findOverlap.mockResolvedValue({ id: "other" });
+            repository.hasDuplicate.mockResolvedValue(true);
 
             await expect(service.update(actor(), ENTRY_ID, next)).rejects.toMatchObject({
-                message: TIME_ENTRY_MESSAGES.OVERLAP,
+                message: TIME_ENTRY_MESSAGES.DUPLICATE,
             });
+        });
+
+        it("checks the day limit with the kept day and the new minutes", async () => {
+            const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
+            repository.getById.mockResolvedValue(entry());
+            repository.getDayMinutes.mockResolvedValue(1000);
+
+            await expect(service.update(actor(), ENTRY_ID, { minutes: 441 })).rejects.toMatchObject(
+                { message: TIME_ENTRY_MESSAGES.DAY_LIMIT },
+            );
+            expect(repository.getDayMinutes).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                WORK_DATE,
+                ENTRY_ID,
+                tx,
+            );
+            expect(repository.update).not.toHaveBeenCalled();
         });
 
         it("reports a status change that raced the update", async () => {
             const { repository, service } = makeService();
             repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
             repository.getById.mockResolvedValue(entry());
-            repository.updateInterval.mockResolvedValue(false);
+            repository.update.mockResolvedValue(false);
 
             await expect(service.update(actor(), ENTRY_ID, next)).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
@@ -514,20 +529,16 @@ describe("TimeEntryService", () => {
                 const { repository, hierarchy, service } = makeService();
                 hierarchy.isManager.mockResolvedValue(true);
                 repository.getById.mockResolvedValue(entry());
-                const interval = { startedAt: at("10:00"), endedAt: at("11:00") };
-
-                await expect(service.update(actor(role), ENTRY_ID, interval)).rejects.toMatchObject(
-                    {
-                        status: HttpStatus.NOT_FOUND,
-                    },
-                );
+                await expect(
+                    service.update(actor(role), ENTRY_ID, { minutes: 30 }),
+                ).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
                 await expect(service.delete(actor(role), ENTRY_ID)).rejects.toMatchObject({
                     status: HttpStatus.NOT_FOUND,
                 });
                 await expect(service.submit(actor(role), ENTRY_ID)).rejects.toMatchObject({
                     status: HttpStatus.NOT_FOUND,
                 });
-                expect(repository.updateInterval).not.toHaveBeenCalled();
+                expect(repository.update).not.toHaveBeenCalled();
                 expect(repository.deleteDraft).not.toHaveBeenCalled();
                 expect(repository.transition).not.toHaveBeenCalled();
             },
@@ -640,9 +651,10 @@ describe("TimeEntryService", () => {
                 },
                 tx,
             );
+            // Start of the Kyiv work day.
             expect(payrolls.ensurePayrollAt).toHaveBeenCalledWith(
                 COMPANY_ID,
-                entry("PENDING").startedAt,
+                new Date("2026-11-26T22:00:00.000Z"),
                 tx,
             );
             expect(payrollEntries.addApprovedTime).toHaveBeenCalledWith(
@@ -828,19 +840,19 @@ describe("TimeEntryService", () => {
     describe("list", () => {
         const query = {
             employeeId: EMPLOYEE_ID,
-            from: at("00:00"),
-            to: at("23:59"),
+            from: day("2026-11-01"),
+            to: day("2026-11-30"),
             page: 2,
             limit: 2,
         };
 
-        it("paginates by startedAt and reports hasNext", async () => {
+        it("paginates by work date and reports hasNext", async () => {
             const { repository, service } = makeService();
-            repository.listByStart.mockResolvedValue([entry(), entry(), entry()]);
+            repository.listByDate.mockResolvedValue([entry(), entry(), entry()]);
 
             const result = await service.list(actor(), query);
 
-            expect(repository.listByStart).toHaveBeenCalledWith(
+            expect(repository.listByDate).toHaveBeenCalledWith(
                 COMPANY_ID,
                 EMPLOYEE_ID,
                 query.from,
@@ -858,7 +870,7 @@ describe("TimeEntryService", () => {
             await expect(
                 service.list(actor(), { ...query, from: query.to, to: query.from }),
             ).rejects.toMatchObject({ status: HttpStatus.UNPROCESSABLE_ENTITY });
-            expect(repository.listByStart).not.toHaveBeenCalled();
+            expect(repository.listByDate).not.toHaveBeenCalled();
         });
 
         it("hides another employee's entries from a WORKER", async () => {
@@ -882,7 +894,7 @@ describe("TimeEntryService", () => {
             });
             expect(payrollEntries.isPeriodOpen).toHaveBeenCalledWith(
                 COMPANY_ID,
-                createInput.startedAt,
+                new Date("2026-11-26T22:00:00.000Z"),
                 tx,
             );
             expect(repository.create).not.toHaveBeenCalled();
@@ -895,9 +907,9 @@ describe("TimeEntryService", () => {
             payrollEntries.isPeriodOpen.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 
             await expect(
-                service.update(actor(), ENTRY_ID, { startedAt: at("10:00"), endedAt: at("11:00") }),
+                service.update(actor(), ENTRY_ID, { workDate: day("2026-12-01") }),
             ).rejects.toMatchObject({ message: TIME_ENTRY_MESSAGES.PAYROLL_CLOSED });
-            expect(repository.updateInterval).not.toHaveBeenCalled();
+            expect(repository.update).not.toHaveBeenCalled();
         });
 
         it("refuses to submit an entry of a closed period", async () => {

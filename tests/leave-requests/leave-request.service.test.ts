@@ -62,7 +62,7 @@ function makeService() {
         getBalance: vi.fn().mockResolvedValue({ balance: { toString: () => "10" } }),
         getReservedDays: vi.fn().mockResolvedValue(0),
         hasOverlap: vi.fn().mockResolvedValue(false),
-        getWorkTimeStarts: vi.fn().mockResolvedValue([]),
+        getWorkDates: vi.fn().mockResolvedValue([]),
         hasManager: vi.fn().mockResolvedValue(true),
         create: vi.fn().mockResolvedValue(requestRow()),
         getById: vi.fn().mockResolvedValue(requestRow()),
@@ -210,23 +210,19 @@ describe("LeaveRequestService", () => {
 
         it("refuses weekday work in the period but allows weekend work", async () => {
             const { repository, service } = makeService();
-            // Sunday 2026-12-20, 10:00 Kyiv.
-            repository.getWorkTimeStarts.mockResolvedValueOnce([
-                new Date("2026-12-20T08:00:00.000Z"),
-            ]);
+            // Sunday 2026-12-20.
+            repository.getWorkDates.mockResolvedValueOnce([new Date("2026-12-20T00:00:00.000Z")]);
             await expect(service.create(actor(), createInput)).resolves.toBeDefined();
 
-            // Monday 2026-12-14, 00:30 Kyiv (still Sunday in UTC).
-            repository.getWorkTimeStarts.mockResolvedValueOnce([
-                new Date("2026-12-13T22:30:00.000Z"),
-            ]);
+            // Monday 2026-12-14.
+            repository.getWorkDates.mockResolvedValueOnce([new Date("2026-12-14T00:00:00.000Z")]);
             await expect(service.create(actor(), createInput)).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
                 message: LEAVE_REQUEST_MESSAGES.WORK_TIME_CONFLICT,
             });
-            expect(repository.getWorkTimeStarts.mock.calls[0]?.slice(2, 4)).toEqual([
-                new Date("2026-12-13T22:00:00.000Z"),
-                new Date("2026-12-20T22:00:00.000Z"),
+            expect(repository.getWorkDates.mock.calls[0]?.slice(2, 4)).toEqual([
+                new Date("2026-12-14T00:00:00.000Z"),
+                new Date("2026-12-20T00:00:00.000Z"),
             ]);
         });
 
@@ -277,7 +273,7 @@ describe("LeaveRequestService", () => {
             await service.approve(actor("MANAGER"), REQUEST_ID);
 
             expect(hierarchy.isManager).toHaveBeenCalledWith(EMPLOYEE_ID, MANAGER_ID, COMPANY_ID);
-            expect(repository.getWorkTimeStarts).toHaveBeenCalled();
+            expect(repository.getWorkDates).toHaveBeenCalled();
             expect(repository.getReservedDays).toHaveBeenCalledWith(
                 COMPANY_ID,
                 EMPLOYEE_ID,

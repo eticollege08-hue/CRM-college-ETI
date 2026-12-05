@@ -4,13 +4,13 @@ import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.serv
 import { payrollService } from "#modules/payrolls/payroll.service.js";
 import { TIME_TYPE_MESSAGES } from "#modules/time-types/time-type.constants.js";
 import { ApiError } from "#utils/error.util.js";
-import { dateToDb, localDate } from "#utils/leave-accrual.util.js";
+import { dateFromDb } from "#utils/leave-accrual.util.js";
+import { workDayStart } from "#utils/work-date.util.js";
 
 import {
     TIME_ENTRY_COMPANY_WIDE_ROLES,
     TIME_ENTRY_MESSAGES,
-    TIME_ENTRY_MIN_DURATION_MS,
-    TIME_ENTRY_STEP_MS,
+    TIME_ENTRY_MINUTES_PER_DAY,
 } from "./time-entry.constants.js";
 import { timeEntryRepository } from "./time-entry.repository.js";
 
@@ -28,27 +28,15 @@ import type {
 } from "./time-entry.types.js";
 
 type Actor = Pick<JWT, "userId" | "role" | "companyId">;
-type Interval = { startedAt: Date; endedAt: Date };
+// One day of work of one type in one project.
+type DayWork = { workDate: Date; minutes: number; projectId: string; typeId: string };
 
 const EDITABLE_STATUSES: readonly TimeEntryStatus[] = ["DRAFT", "REJECTED"];
+const SATURDAY = 6;
 
-export function validateInterval({ startedAt, endedAt }: Interval) {
-    const duration = endedAt.getTime() - startedAt.getTime();
-    if (duration <= 0) {
-        throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, TIME_ENTRY_MESSAGES.INVALID_INTERVAL, [
-            { field: "endedAt", message: TIME_ENTRY_MESSAGES.INVALID_INTERVAL },
-        ]);
-    }
-    if (duration < TIME_ENTRY_MIN_DURATION_MS) {
-        throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, TIME_ENTRY_MESSAGES.TOO_SHORT, [
-            { field: "endedAt", message: TIME_ENTRY_MESSAGES.TOO_SHORT },
-        ]);
-    }
-    if (duration % TIME_ENTRY_STEP_MS !== 0) {
-        throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, TIME_ENTRY_MESSAGES.NOT_IN_STEPS, [
-            { field: "endedAt", message: TIME_ENTRY_MESSAGES.NOT_IN_STEPS },
-        ]);
-    }
+// Work dates go out as plain calendar days, like leave request dates.
+function serialize<T extends { workDate: Date }>(entry: T) {
+    return { ...entry, workDate: dateFromDb(entry.workDate).toString() };
 }
 
 function notFound(): never {
@@ -72,7 +60,7 @@ export class TimeEntryService {
         if (!entry) notFound();
         await this.assertCanAccess(actor, entry.employeeId);
 
-        return entry;
+        return serialize(entry);
     }
 
     async list(actor: Actor, query: TimeEntryListQuery) {
@@ -83,7 +71,7 @@ export class TimeEntryService {
         }
         await this.assertCanAccess(actor, query.employeeId);
 
-        const rows = await this.repository.listByStart(
+        const rows = await this.repository.listByDate(
             actor.companyId,
             query.employeeId,
             query.from,
@@ -93,7 +81,7 @@ export class TimeEntryService {
         );
 
         return {
-            timeEntries: rows.slice(0, query.limit),
+            timeEntries: rows.slice(0, query.limit).map(serialize),
             hasNext: rows.length > query.limit,
             page: query.page,
             limit: query.limit,
@@ -101,7 +89,6 @@ export class TimeEntryService {
     }
 
     async create(actor: Actor, data: TimeEntryCreateInput) {
-        validateInterval(data);
         await this.assertIsOwn(actor, data.employeeId);
 
         return await this.repository.transaction(async (tx) => {
@@ -110,23 +97,18 @@ export class TimeEntryService {
             }
             await this.assertOwnProject(actor.companyId, data.employeeId, data.projectId, tx);
             await this.assertProjectType(actor.companyId, data.projectId, data.typeId, tx);
-            await this.assertNoOverlap(actor.companyId, data.employeeId, data, null, tx);
-            await this.assertPeriodOpen(actor.companyId, data.startedAt, tx);
+            await this.assertDayFree(actor.companyId, data.employeeId, data, null, tx);
+            await this.assertPeriodOpen(actor.companyId, data.workDate, tx);
 
-            return await this.repository.create(actor.companyId, data, tx);
+            return serialize(await this.repository.create(actor.companyId, data, tx));
         });
     }
 
     async update(actor: Actor, id: string, data: TimeEntryUpdateInput) {
-        validateInterval(data);
-
         return await this.repository.transaction(async (tx) => {
             const entry = await this.getOwnOrThrow(actor, id, tx);
             if (!EDITABLE_STATUSES.includes(entry.status))
                 conflict(TIME_ENTRY_MESSAGES.NOT_EDITABLE);
-            await this.assertNoOverlap(actor.companyId, entry.employeeId, data, id, tx);
-            await this.assertPeriodOpen(actor.companyId, entry.startedAt, tx);
-            await this.assertPeriodOpen(actor.companyId, data.startedAt, tx);
             // Types belong to projects, so a project change needs a type of the new project.
             const projectId = data.projectId ?? entry.projectId;
             if (projectId !== entry.projectId) {
@@ -147,8 +129,17 @@ export class TimeEntryService {
             if (data.typeId) {
                 await this.assertProjectType(actor.companyId, projectId, data.typeId, tx);
             }
+            const next: DayWork = {
+                workDate: data.workDate ?? entry.workDate,
+                minutes: data.minutes ?? entry.minutes,
+                projectId,
+                typeId: data.typeId ?? entry.typeId,
+            };
+            await this.assertDayFree(actor.companyId, entry.employeeId, next, id, tx);
+            await this.assertPeriodOpen(actor.companyId, entry.workDate, tx);
+            await this.assertPeriodOpen(actor.companyId, next.workDate, tx);
 
-            if (!(await this.repository.updateInterval(actor.companyId, id, data, tx))) {
+            if (!(await this.repository.update(actor.companyId, id, data, tx))) {
                 conflict(TIME_ENTRY_MESSAGES.NOT_EDITABLE);
             }
 
@@ -170,7 +161,7 @@ export class TimeEntryService {
     async submit(actor: Actor, id: string) {
         return await this.repository.transaction(async (tx) => {
             const entry = await this.getOwnOrThrow(actor, id, tx);
-            await this.assertPeriodOpen(actor.companyId, entry.startedAt, tx);
+            await this.assertPeriodOpen(actor.companyId, entry.workDate, tx);
 
             const changed = await this.repository.transition(
                 actor.companyId,
@@ -204,9 +195,9 @@ export class TimeEntryService {
                 tx,
             );
             if (!changed) conflict(TIME_ENTRY_MESSAGES.NOT_REVIEWABLE);
-            // Approved hours always belong to a payroll: the one covering startedAt, opened
-            // from the company's payroll settings if it does not exist yet.
-            await this.payrolls.ensurePayrollAt(actor.companyId, entry.startedAt, tx);
+            // Approved hours always belong to a payroll: the one containing the start of the work
+            // day, opened from the company's payroll settings if it does not exist yet.
+            await this.payrolls.ensurePayrollAt(actor.companyId, workDayStart(entry.workDate), tx);
             if (!(await this.payrollEntries.addApprovedTime(actor.companyId, entry, tx))) {
                 conflict(TIME_ENTRY_MESSAGES.NO_PAYROLL);
             }
@@ -308,13 +299,17 @@ export class TimeEntryService {
         const entry = await this.repository.getById(companyId, id, tx);
         if (!entry) notFound();
 
-        return entry;
+        return serialize(entry);
     }
 
     // A closed payroll can no longer take approvals, so entries of its period must not reach
     // PENDING (or be moved into it) and get stuck there. Periods without a payroll are fine.
-    private async assertPeriodOpen(companyId: string, at: Date, tx: Prisma.TransactionClient) {
-        if (!(await this.payrollEntries.isPeriodOpen(companyId, at, tx))) {
+    private async assertPeriodOpen(
+        companyId: string,
+        workDate: Date,
+        tx: Prisma.TransactionClient,
+    ) {
+        if (!(await this.payrollEntries.isPeriodOpen(companyId, workDayStart(workDate), tx))) {
             conflict(TIME_ENTRY_MESSAGES.PAYROLL_CLOSED);
         }
     }
@@ -349,24 +344,33 @@ export class TimeEntryService {
         }
     }
 
-    private async assertNoOverlap(
+    // One not rejected row per day, project and type; at most 24 h a day; no work on weekdays
+    // under a pending or approved leave request (weekends may take work).
+    private async assertDayFree(
         companyId: string,
         employeeId: string,
-        interval: Interval,
+        work: DayWork,
         excludeId: string | null,
         tx: Prisma.TransactionClient,
     ) {
-        if (await this.repository.findOverlap(companyId, employeeId, interval, excludeId, tx)) {
-            conflict(TIME_ENTRY_MESSAGES.OVERLAP);
+        const { workDate, projectId, typeId } = work;
+        const slot = { workDate, projectId, typeId };
+        if (await this.repository.hasDuplicate(companyId, employeeId, slot, excludeId, tx)) {
+            conflict(TIME_ENTRY_MESSAGES.DUPLICATE);
         }
-        // Weekdays under a pending or approved leave request take no work; weekends may.
-        const days = [interval.startedAt, new Date(interval.endedAt.getTime() - 1)]
-            .map(localDate)
-            .filter((day) => day.dayOfWeek < 6)
-            .map(dateToDb);
+        const logged = await this.repository.getDayMinutes(
+            companyId,
+            employeeId,
+            workDate,
+            excludeId,
+            tx,
+        );
+        if (logged + work.minutes > TIME_ENTRY_MINUTES_PER_DAY) {
+            conflict(TIME_ENTRY_MESSAGES.DAY_LIMIT);
+        }
         if (
-            days.length > 0 &&
-            (await this.repository.hasLeaveOn(companyId, employeeId, days, tx))
+            dateFromDb(workDate).dayOfWeek < SATURDAY &&
+            (await this.repository.hasLeaveOn(companyId, employeeId, [workDate], tx))
         ) {
             conflict(TIME_ENTRY_MESSAGES.ON_LEAVE);
         }

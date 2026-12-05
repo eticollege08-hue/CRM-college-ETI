@@ -8,4 +8,4 @@ export const PAYROLL_ENTRY_MESSAGES = {
 
 // Used for employees without compensation; their hourly rate is 0.
 export const PAYROLL_DEFAULT_CURRENCY: Currency = "UAH";
-export const MS_PER_HOUR = 60 * 60 * 1000;
+export const MINUTES_PER_HOUR = 60;

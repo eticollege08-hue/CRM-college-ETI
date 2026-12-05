@@ -8,7 +8,7 @@ import {
     calculateHourlyRate,
     calculateTimeAmount,
     calculateTotal,
-    durationHours,
+    minutesToHours,
     groupTimesByType,
 } from "../../src/modules/payroll-entries/payroll-entry.service.js";
 
@@ -41,8 +41,8 @@ const time = {
     id: TIME_ID,
     employeeId: EMPLOYEE_ID,
     typeId: TYPE_ID,
-    startedAt: at("09:00"),
-    endedAt: at("11:30"),
+    workDate: new Date("2026-11-27T00:00:00.000Z"),
+    minutes: 150,
 };
 
 function makeService() {
@@ -97,8 +97,10 @@ describe("payroll formulas", () => {
         expect(calculateHourlyRate(D(30000), 0).toString()).toBe("0");
     });
 
-    it("time amount = hours × multiplier × rate, 2 decimals", () => {
-        expect(calculateTimeAmount(D("2.5"), D("1.5"), D("178.5714")).toString()).toBe("669.64");
+    it("time amount = minutes / 60 × multiplier × rate, rounded once to 2 decimals", () => {
+        expect(calculateTimeAmount(150, D("1.5"), D("178.5714")).toString()).toBe("669.64");
+        // 7 min × 1 × 100 / 60 = 11.666…, not 0.12 h × 100.
+        expect(calculateTimeAmount(7, D(1), D(100)).toString()).toBe("11.67");
     });
 
     it("total = counted times + bonuses − deductions", () => {
@@ -113,8 +115,9 @@ describe("payroll formulas", () => {
         expect(total.toString()).toBe("1600");
     });
 
-    it("measures duration in hours", () => {
-        expect(durationHours(time).toString()).toBe("2.5");
+    it("shows minutes as hours with 2 decimals", () => {
+        expect(minutesToHours(150)).toBe(2.5);
+        expect(minutesToHours(437)).toBe(7.28);
     });
 });
 
@@ -133,9 +136,10 @@ describe("PayrollEntryService", () => {
 
             await expect(service.addApprovedTime(COMPANY_ID, time, tx)).resolves.toBe(true);
 
+            // The Kyiv start of the work day decides the payroll.
             expect(repository.findActivePayrollAt).toHaveBeenCalledWith(
                 COMPANY_ID,
-                time.startedAt,
+                new Date("2026-11-26T22:00:00.000Z"),
                 tx,
             );
             expect(repository.isTimeCounted).toHaveBeenCalledWith(TIME_ID, tx);
@@ -147,7 +151,7 @@ describe("PayrollEntryService", () => {
                     companyId: COMPANY_ID,
                     typeName: "Overtime",
                     multiplier: D("1.50"),
-                    hours: D("2.5"),
+                    minutes: 150,
                     // 2.5 h × 1.5 × 200
                     amount: D("750"),
                 },
@@ -336,7 +340,7 @@ describe("PayrollEntryService", () => {
             {
                 id: ENTRY_ID,
                 employeeId: EMPLOYEE_ID,
-                times: [{ timeEntryId: TIME_ID, hours: D(10), multiplier: D(2) }],
+                times: [{ timeEntryId: TIME_ID, minutes: 600, multiplier: D(2) }],
             },
         ]);
 
@@ -376,25 +380,25 @@ describe("PayrollEntryService", () => {
                 {
                     timeTypeId: TYPE_ID,
                     typeName: "Work",
-                    hours: D("1.5"),
+                    minutes: 90,
                     multiplier: D("1.5"),
                     amount: D("450.00"),
                     timeEntry: {
                         id: TIME_ID,
-                        startedAt: at("09:00"),
-                        endedAt: at("10:30"),
+                        workDate: new Date("2026-11-26T00:00:00.000Z"),
+                        projectId: "project-1",
                     },
                 },
                 {
                     timeTypeId: TYPE_ID,
                     typeName: "Work",
-                    hours: D("1"),
+                    minutes: 60,
                     multiplier: D("1.5"),
                     amount: D("300.00"),
                     timeEntry: {
                         id: "time-9",
-                        startedAt: at("11:00"),
-                        endedAt: at("12:00"),
+                        workDate: new Date("2026-11-27T00:00:00.000Z"),
+                        projectId: "project-1",
                     },
                 },
             ],
@@ -436,8 +440,8 @@ describe("PayrollEntryService", () => {
                         hourlyRate: 200,
                         amount: 750,
                         timeEntries: [
-                            { id: TIME_ID, hours: 1.5, amount: 450 },
-                            { id: "time-9", hours: 1, amount: 300 },
+                            { id: TIME_ID, minutes: 90, hours: 1.5, amount: 450 },
+                            { id: "time-9", minutes: 60, hours: 1, amount: 300 },
                         ],
                     },
                 ],
@@ -504,7 +508,7 @@ describe("PayrollEntryService.applySalaryChange", () => {
             id: ENTRY_ID,
             currency: overrides.currency ?? "UAH",
             payroll: { workingHours: 160 },
-            times: [{ timeEntryId: TIME_ID, hours: D(10), multiplier: D("1.5") }],
+            times: [{ timeEntryId: TIME_ID, minutes: 600, multiplier: D("1.5") }],
             _count: { adjustments: overrides.adjustments ?? 0 },
         };
     }
@@ -634,8 +638,8 @@ describe("PayrollEntryService with a closed payroll", () => {
         id: "time-2",
         employeeId: EMPLOYEE_ID,
         typeId: TYPE_ID,
-        startedAt: new Date("2026-11-20T09:00:00.000Z"),
-        endedAt: new Date("2026-11-20T10:00:00.000Z"),
+        workDate: new Date("2026-11-20T00:00:00.000Z"),
+        minutes: 60,
     };
     const adjustment = {
         id: "adj-1",
@@ -719,28 +723,40 @@ describe("PayrollEntryService with a closed payroll", () => {
         repository.findActivePayrollAt.mockResolvedValueOnce(null);
         repository.findActivePayrollAt.mockResolvedValueOnce(payroll);
 
-        await expect(service.isPeriodOpen(COMPANY_ID, time.startedAt, tx)).resolves.toBe(false);
-        await expect(service.isPeriodOpen(COMPANY_ID, time.startedAt, tx)).resolves.toBe(true);
-        await expect(service.isPeriodOpen(COMPANY_ID, time.startedAt, tx)).resolves.toBe(true);
+        await expect(service.isPeriodOpen(COMPANY_ID, adjustment.effectiveAt, tx)).resolves.toBe(
+            false,
+        );
+        await expect(service.isPeriodOpen(COMPANY_ID, adjustment.effectiveAt, tx)).resolves.toBe(
+            true,
+        );
+        await expect(service.isPeriodOpen(COMPANY_ID, adjustment.effectiveAt, tx)).resolves.toBe(
+            true,
+        );
     });
 });
 
 describe("groupTimesByType", () => {
-    const counted = (typeId: string, name: string, hours: string, amount: string, id: string) => ({
+    const counted = (
+        typeId: string,
+        name: string,
+        minutes: number,
+        amount: string,
+        id: string,
+    ) => ({
         timeTypeId: typeId,
         typeName: name,
-        hours: D(hours),
+        minutes,
         multiplier: D(typeId === "t2" ? 2 : 1),
         amount: D(amount),
-        timeEntry: { id, startedAt: at("09:00"), endedAt: at("10:00") },
+        timeEntry: { id, workDate: new Date("2026-11-27T00:00:00.000Z"), projectId: "p" },
     });
 
     it("sums hours and amounts per type and keeps each entry", () => {
         const groups = groupTimesByType(
             [
-                counted("t1", "Робота", "4", "800", "a"),
-                counted("t2", "Понаднормові", "2", "800", "b"),
-                counted("t1", "Робота", "3.5", "700", "c"),
+                counted("t1", "Робота", 240, "800", "a"),
+                counted("t2", "Понаднормові", 120, "800", "b"),
+                counted("t1", "Робота", 210, "700", "c"),
             ],
             D(200),
         );
@@ -758,6 +774,7 @@ describe("groupTimesByType", () => {
             expect.objectContaining({
                 timeTypeId: "t1",
                 typeName: "Робота",
+                minutes: 450,
                 hours: 7.5,
                 amount: 1500,
                 timeEntries: [

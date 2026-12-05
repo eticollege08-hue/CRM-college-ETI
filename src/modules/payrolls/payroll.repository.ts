@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "#config/prisma.config.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
+import { workDatesStartingIn } from "#utils/work-date.util.js";
 
 import {
     PAYROLL_MESSAGES,
@@ -149,7 +150,10 @@ export class PayrollRepository {
                 where: {
                     companyId,
                     payrollEntry: { payrollId },
-                    timeEntry: { OR: outside.map((startedAt) => ({ startedAt })) },
+                    // A work day belongs to the period containing the instant it starts at.
+                    timeEntry: {
+                        NOT: { workDate: workDatesStartingIn(next.periodStart, next.periodEnd) },
+                    },
                 },
                 select: { timeEntryId: true },
             }),

@@ -5,8 +5,8 @@ import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
 
 import {
+    TIME_ENTRY_DAILY_UNIQUE_INDEX,
     TIME_ENTRY_MESSAGES,
-    TIME_ENTRY_OVERLAP_CONSTRAINT,
     TIME_ENTRY_TRANSACTION_MAX_ATTEMPTS,
 } from "./time-entry.constants.js";
 
@@ -17,8 +17,8 @@ const timeEntrySelect = {
     employeeId: true,
     typeId: true,
     projectId: true,
-    startedAt: true,
-    endedAt: true,
+    workDate: true,
+    minutes: true,
     status: true,
     rejectionReason: true,
     approvedAt: true,
@@ -27,20 +27,29 @@ const timeEntrySelect = {
     updatedAt: true,
 } satisfies Prisma.EmployeeTimeEntrySelect;
 
-type Interval = { startedAt: Date; endedAt: Date };
-type EntryLinks = {
+type EntryChanges = {
+    workDate?: Date;
+    minutes?: number;
     typeId?: string;
     projectId?: string;
 };
-type NewEntry = Interval & {
+type NewEntry = {
     employeeId: string;
     typeId: string;
     projectId: string;
+    workDate: Date;
+    minutes: number;
 };
+type DaySlot = { workDate: Date; projectId: string; typeId: string };
 
-// Prisma has no error code for exclusion constraints; the database message names the constraint.
-export function isOverlapViolation(error: unknown) {
-    return error instanceof Error && error.message.includes(TIME_ENTRY_OVERLAP_CONSTRAINT);
+// Prisma names a partial unique index either by name or by its columns, depending on the version.
+function isDailyDuplicate(error: Prisma.PrismaClientKnownRequestError) {
+    const details = `${error.message} ${JSON.stringify(error.meta ?? {})}`;
+
+    return (
+        error.code === "P2002" &&
+        (details.includes(TIME_ENTRY_DAILY_UNIQUE_INDEX) || details.includes("work_date"))
+    );
 }
 
 export class TimeEntryRepository {
@@ -53,10 +62,11 @@ export class TimeEntryRepository {
                     isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
                 });
             } catch (error: unknown) {
-                if (isOverlapViolation(error)) {
-                    throw new ApiError(HttpStatus.CONFLICT, TIME_ENTRY_MESSAGES.OVERLAP);
-                }
                 if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
+                // The partial unique index on day, project and type lost a concurrent race.
+                if (isDailyDuplicate(error)) {
+                    throw new ApiError(HttpStatus.CONFLICT, TIME_ENTRY_MESSAGES.DUPLICATE);
+                }
                 if (error.code !== "P2034") throw error;
             }
         }
@@ -161,27 +171,51 @@ export class TimeEntryRepository {
         });
     }
 
-    // Half-open intervals: touching entries do not overlap.
-    async findOverlap(
+    // Another not rejected entry of the same day, project and type.
+    async hasDuplicate(
         companyId: string,
         employeeId: string,
-        { startedAt, endedAt }: Interval,
+        slot: DaySlot,
         excludeId: string | null,
         tx: Prisma.TransactionClient,
     ) {
-        return await tx.employeeTimeEntry.findFirst({
+        const duplicate = await tx.employeeTimeEntry.findFirst({
             where: {
                 companyId,
                 employeeId,
-                startedAt: { lt: endedAt },
-                endedAt: { gt: startedAt },
+                ...slot,
+                status: { not: "REJECTED" },
                 ...(excludeId ? { id: { not: excludeId } } : {}),
             },
             select: { id: true },
         });
+
+        return duplicate !== null;
     }
 
-    async listByStart(
+    // Minutes of the employee's other not rejected entries on the day.
+    async getDayMinutes(
+        companyId: string,
+        employeeId: string,
+        workDate: Date,
+        excludeId: string | null,
+        tx: Prisma.TransactionClient,
+    ) {
+        const { _sum } = await tx.employeeTimeEntry.aggregate({
+            where: {
+                companyId,
+                employeeId,
+                workDate,
+                status: { not: "REJECTED" },
+                ...(excludeId ? { id: { not: excludeId } } : {}),
+            },
+            _sum: { minutes: true },
+        });
+
+        return _sum.minutes ?? 0;
+    }
+
+    async listByDate(
         companyId: string,
         employeeId: string,
         from: Date,
@@ -190,9 +224,9 @@ export class TimeEntryRepository {
         take: number,
     ) {
         return await this.db.employeeTimeEntry.findMany({
-            where: { companyId, employeeId, startedAt: { gte: from, lte: to } },
+            where: { companyId, employeeId, workDate: { gte: from, lte: to } },
             select: timeEntrySelect,
-            orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+            orderBy: [{ workDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
             skip,
             take,
         });
@@ -206,12 +240,7 @@ export class TimeEntryRepository {
     }
 
     // Editing returns a rejected entry to DRAFT and drops its review metadata.
-    async updateInterval(
-        companyId: string,
-        id: string,
-        data: Interval & EntryLinks,
-        tx: Prisma.TransactionClient,
-    ) {
+    async update(companyId: string, id: string, data: EntryChanges, tx: Prisma.TransactionClient) {
         const { count } = await tx.employeeTimeEntry.updateMany({
             where: { id, companyId, status: { in: ["DRAFT", "REJECTED"] } },
             data: {

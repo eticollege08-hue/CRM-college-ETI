@@ -371,8 +371,11 @@ model EmployeeTimeEntry {
   projectId  String @map("project_id")
   companyId  String @map("company_id")
 
-  startedAt DateTime @map("started_at") @db.Timestamptz(3)
-  endedAt   DateTime @map("ended_at") @db.Timestamptz(3)
+  // Calendar day in Europe/Kyiv and the minutes worked on it. The daily total of an employee's
+  // not rejected entries is at most 24 h (service check); one not rejected row per day,
+  // project and type is a partial unique index in the migration.
+  workDate DateTime @map("work_date") @db.Date
+  minutes  Int
 
   status          TimeEntryStatus @default(DRAFT)
   rejectionReason String?         @map("rejection_reason")
@@ -392,7 +395,7 @@ model EmployeeTimeEntry {
 
   @@unique([id, companyId])
   @@index([projectId, companyId])
-  @@index([employeeId, startedAt])
+  @@index([employeeId, workDate])
   @@index([companyId, status])
   @@index([companyId])
   @@map("employee_time_entry")
@@ -501,9 +504,10 @@ model PayrollEntryTime {
   typeName   String  @map("type_name")
   multiplier Decimal @db.Decimal(5, 2)
 
-  hours  Decimal @db.Decimal(10, 2)
-  // hours × multiplier × payroll entry hourlyRate; recalculated when that rate changes.
-  amount Decimal @db.Decimal(12, 2)
+  // Minutes of the time entry; hours are shown as minutes / 60.
+  minutes Int
+  // minutes / 60 × multiplier × payroll entry hourlyRate; recalculated when that rate changes.
+  amount  Decimal @db.Decimal(12, 2)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 

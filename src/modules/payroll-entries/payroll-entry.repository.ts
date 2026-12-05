@@ -1,4 +1,5 @@
 import prisma from "#config/prisma.config.js";
+import { workDatesStartingIn } from "#utils/work-date.util.js";
 
 import type { Currency, Prisma, PrismaClient } from "@prisma/client";
 
@@ -6,10 +7,10 @@ import type { Currency, Prisma, PrismaClient } from "@prisma/client";
 const timeSelect = {
     timeTypeId: true,
     typeName: true,
-    hours: true,
+    minutes: true,
     multiplier: true,
     amount: true,
-    timeEntry: { select: { id: true, startedAt: true, endedAt: true } },
+    timeEntry: { select: { id: true, workDate: true, projectId: true } },
 } satisfies Prisma.PayrollEntryTimeSelect;
 
 const entrySelect = {
@@ -25,7 +26,7 @@ const entrySelect = {
 
 const entryDetailsSelect = {
     ...entrySelect,
-    times: { select: timeSelect, orderBy: { timeEntry: { startedAt: "asc" } } },
+    times: { select: timeSelect, orderBy: { timeEntry: { workDate: "asc" } } },
     adjustments: {
         select: {
             adjustment: {
@@ -140,11 +141,11 @@ export class PayrollEntryRepository {
             where: {
                 companyId,
                 status: "APPROVED",
-                startedAt: { gte: from, lt: to },
+                workDate: workDatesStartingIn(from, to),
                 payrollTime: null,
             },
-            select: { id: true, employeeId: true, typeId: true, startedAt: true, endedAt: true },
-            orderBy: { startedAt: "asc" },
+            select: { id: true, employeeId: true, typeId: true, workDate: true, minutes: true },
+            orderBy: { workDate: "asc" },
         });
     }
 
@@ -214,7 +215,7 @@ export class PayrollEntryRepository {
             select: {
                 id: true,
                 employeeId: true,
-                times: { select: { timeEntryId: true, hours: true, multiplier: true } },
+                times: { select: { timeEntryId: true, minutes: true, multiplier: true } },
             },
         });
     }
@@ -241,7 +242,7 @@ export class PayrollEntryRepository {
                 id: true,
                 currency: true,
                 payroll: { select: { workingHours: true } },
-                times: { select: { timeEntryId: true, hours: true, multiplier: true } },
+                times: { select: { timeEntryId: true, minutes: true, multiplier: true } },
                 _count: { select: { adjustments: true } },
             },
         });
@@ -279,7 +280,7 @@ export class PayrollEntryRepository {
 
     async hasPendingTime(companyId: string, from: Date, to: Date, tx: Client) {
         const entry = await tx.employeeTimeEntry.findFirst({
-            where: { companyId, status: "PENDING", startedAt: { gte: from, lt: to } },
+            where: { companyId, status: "PENDING", workDate: workDatesStartingIn(from, to) },
             select: { id: true },
         });
 

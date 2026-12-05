@@ -144,7 +144,8 @@ describe("PayrollRepository", () => {
             where: {
                 companyId: COMPANY_ID,
                 payrollEntry: { payrollId: ID },
-                timeEntry: { OR: outside.map((startedAt) => ({ startedAt })) },
+                // UTC midnight is 02:00 in Kyiv, so the first whole work day starts a day later.
+                timeEntry: { NOT: { workDate: { gte: day(2), lt: day(11) } } },
             },
             select: { timeEntryId: true },
         });

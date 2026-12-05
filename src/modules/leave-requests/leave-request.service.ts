@@ -13,7 +13,6 @@ import { ApiError } from "#utils/error.util.js";
 import {
     dateFromDb,
     dateToDb,
-    localDate,
     startOfLocalDay,
     todayLocal,
     workingDays,
@@ -353,14 +352,14 @@ export class LeaveRequestService {
 
     // A leave day (Mon–Fri) cannot also carry logged work; weekend work inside the period is fine.
     private async assertNoWorkTime(companyId: string, employeeId: string, period: Period, tx: Tx) {
-        const starts = await this.repository.getWorkTimeStarts(
+        const workDates = await this.repository.getWorkDates(
             companyId,
             employeeId,
-            startOfLocalDay(period.startDate),
-            startOfLocalDay(period.endDate.add({ days: 1 })),
+            dateToDb(period.startDate),
+            dateToDb(period.endDate),
             tx,
         );
-        if (starts.some((startedAt) => localDate(startedAt).dayOfWeek < 6)) {
+        if (workDates.some((workDate) => dateFromDb(workDate).dayOfWeek < 6)) {
             conflict(LEAVE_REQUEST_MESSAGES.WORK_TIME_CONFLICT);
         }
     }

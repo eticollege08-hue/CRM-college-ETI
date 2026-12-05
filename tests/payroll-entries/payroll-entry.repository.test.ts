@@ -12,6 +12,10 @@ const PAYROLL_ID = "payroll-1";
 const ENTRY_ID = "entry-1";
 const EMPLOYEE_ID = "employee-1";
 const NOW = new Date("2026-11-29T12:00:00.000Z");
+const days = {
+    nov1: new Date("2026-11-01T00:00:00.000Z"),
+    dec1: new Date("2026-12-01T00:00:00.000Z"),
+};
 
 function makeRepository() {
     const client = {
@@ -131,8 +135,9 @@ describe("PayrollEntryRepository", () => {
 
     it("takes only APPROVED time of the period and only unlinked active adjustments", async () => {
         const { client, tx, repository } = makeRepository();
-        const from = new Date("2026-11-01T00:00:00.000Z");
-        const to = new Date("2026-12-01T00:00:00.000Z");
+        // Kyiv midnights of Nov 1 and Dec 1.
+        const from = new Date("2026-10-31T22:00:00.000Z");
+        const to = new Date("2026-11-30T22:00:00.000Z");
 
         await repository.listApprovedTime(COMPANY_ID, from, to, tx);
         await repository.listUnlinkedAdjustments(COMPANY_ID, from, to, tx);
@@ -142,7 +147,7 @@ describe("PayrollEntryRepository", () => {
                 where: {
                     companyId: COMPANY_ID,
                     status: "APPROVED",
-                    startedAt: { gte: from, lt: to },
+                    workDate: { gte: days.nov1, lt: days.dec1 },
                     payrollTime: null,
                 },
             }),
@@ -237,13 +242,18 @@ describe("PayrollEntryRepository", () => {
 
     it("detects PENDING time entries of the period", async () => {
         const { client, tx, repository } = makeRepository();
-        const from = new Date("2026-11-01T00:00:00.000Z");
-        const to = new Date("2026-12-01T00:00:00.000Z");
+        // Kyiv midnights of Nov 1 and Dec 1.
+        const from = new Date("2026-10-31T22:00:00.000Z");
+        const to = new Date("2026-11-30T22:00:00.000Z");
         client.employeeTimeEntry.findFirst.mockResolvedValue({ id: "t" });
 
         await expect(repository.hasPendingTime(COMPANY_ID, from, to, tx)).resolves.toBe(true);
         expect(client.employeeTimeEntry.findFirst).toHaveBeenCalledWith({
-            where: { companyId: COMPANY_ID, status: "PENDING", startedAt: { gte: from, lt: to } },
+            where: {
+                companyId: COMPANY_ID,
+                status: "PENDING",
+                workDate: { gte: days.nov1, lt: days.dec1 },
+            },
             select: { id: true },
         });
     });
@@ -271,7 +281,7 @@ describe("PayrollEntryRepository", () => {
             companyId: COMPANY_ID,
             typeName: "Work",
             multiplier: new Prisma.Decimal(1),
-            hours: new Prisma.Decimal("2.5"),
+            minutes: 150,
             amount: new Prisma.Decimal(500),
         };
 

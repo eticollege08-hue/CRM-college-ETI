@@ -1035,10 +1035,10 @@ paths:
     /time-entries:
         get:
             operationId: listTimeEntries
-            summary: List an employee's time entries by start time
+            summary: List an employee's daily time entries
             tags:
                 - Time Entries
-            description: Returns entries whose startedAt lies within [from, to] inclusive; entries that only overlap the range are excluded. Sorted by startedAt ascending. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404.
+            description: Returns entries whose workDate lies within [from, to] inclusive, sorted by workDate ascending. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404.
             security:
                 - cookieAuth: []
             parameters:
@@ -1053,13 +1053,13 @@ paths:
                   required: true
                   schema:
                       type: string
-                      format: date-time
+                      format: date
                 - name: to
                   in: query
                   required: true
                   schema:
                       type: string
-                      format: date-time
+                      format: date
                 - name: page
                   in: query
                   required: false
@@ -1114,7 +1114,7 @@ paths:
             summary: Create a time entry
             tags:
                 - Time Entries
-            description: Created as DRAFT. The employee and an active project must belong to the JWT company, and the time type must be an active type of that project whose company type is switched on. If a CLOSED or PAID payroll covers startedAt the request responds 409. Status and review fields cannot be sent. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
+            description: Created as DRAFT. One entry per day, project and type holds the minutes worked on that day (Europe/Kyiv calendar day), to the minute. The employee and an active project must belong to the JWT company, and the time type must be an active type of that project whose company type is switched on. If a CLOSED or PAID payroll covers the start of workDate the request responds 409. Status and review fields cannot be sent. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1133,8 +1133,8 @@ paths:
                                 - employeeId
                                 - typeId
                                 - projectId
-                                - startedAt
-                                - endedAt
+                                - workDate
+                                - minutes
                             properties:
                                 employeeId:
                                     type: string
@@ -1146,14 +1146,22 @@ paths:
                                     type: string
                                     format: uuid
                                     description: An active project of the company that the employee owns or is a member of; a time entry always belongs to one. Any other project is 404.
-                                startedAt:
+                                workDate:
                                     type: string
-                                    format: date-time
-                                endedAt:
-                                    type: string
-                                    format: date-time
-                                    description: At least 30 minutes after startedAt, in 30-minute steps (any start minute).
+                                    format: date
+                                    description: Calendar day of the work in Europe/Kyiv.
+                                minutes:
+                                    type: integer
+                                    minimum: 1
+                                    maximum: 1440
+                                    description: Minutes worked on the day. All not rejected entries of the employee on one day add up to at most 1440.
                             additionalProperties: false
+                            example:
+                                employeeId: 22222222-2222-4222-8222-222222222222
+                                typeId: 44444444-4444-4444-8444-444444444444
+                                projectId: 66666666-6666-4666-8666-666666666666
+                                workDate: "2026-11-27"
+                                minutes: 437
             responses:
                 "201":
                     description: Create a time entry
@@ -1183,7 +1191,7 @@ paths:
                 "422":
                     $ref: "#/components/responses/ValidationError"
                 "409":
-                    description: The interval overlaps another entry of the employee, a weekday it touches is under a pending, approved or completed leave request, or a concurrent change conflicted.
+                    description: The employee already has a not rejected entry for this day, project and type; the day would exceed 24 hours; the day is a weekday under a pending, approved or completed leave request; the payroll of the day is CLOSED or PAID; or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -1229,10 +1237,10 @@ paths:
                     $ref: "#/components/responses/ValidationError"
         patch:
             operationId: updateTimeEntry
-            summary: Change the interval, time type or project of a time entry
+            summary: Change the day, minutes, time type or project of a time entry
             tags:
                 - Time Entries
-            description: Only DRAFT and REJECTED entries, and neither the old nor the new startedAt may fall into a CLOSED or PAID payroll (409). A REJECTED entry returns to DRAFT and its rejection and approval metadata are cleared; it must be submitted again. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
+            description: Only DRAFT and REJECTED entries, and neither the old nor the new workDate may fall into a CLOSED or PAID payroll (409). Omitted fields keep their values; at least one field is required. A REJECTED entry returns to DRAFT and its rejection and approval metadata are cleared; it must be submitted again. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1253,9 +1261,7 @@ paths:
                     application/json:
                         schema:
                             type: object
-                            required:
-                                - startedAt
-                                - endedAt
+                            minProperties: 1
                             properties:
                                 typeId:
                                     type: string
@@ -1265,13 +1271,13 @@ paths:
                                     type: string
                                     format: uuid
                                     description: An active project the employee owns or is a member of. Omit to keep the current project; it cannot be cleared.
-                                startedAt:
+                                workDate:
                                     type: string
-                                    format: date-time
-                                endedAt:
-                                    type: string
-                                    format: date-time
-                                    description: At least 30 minutes after startedAt, in 30-minute steps (any start minute).
+                                    format: date
+                                minutes:
+                                    type: integer
+                                    minimum: 1
+                                    maximum: 1440
                             additionalProperties: false
             responses:
                 "200":
@@ -1302,7 +1308,7 @@ paths:
                 "422":
                     $ref: "#/components/responses/ValidationError"
                 "409":
-                    description: The entry is not editable, the interval overlaps another entry or a weekday under leave, or a concurrent change conflicted.
+                    description: The entry is not editable, would duplicate another entry of the day, project and type, would take the day over 24 hours, falls on a weekday under leave or into a closed payroll, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -1362,7 +1368,7 @@ paths:
             summary: Submit a time entry for approval
             tags:
                 - Time Entries
-            description: DRAFT to PENDING; refused (409) when a CLOSED or PAID payroll covers startedAt. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
+            description: DRAFT to PENDING; refused (409) when a CLOSED or PAID payroll covers the start of workDate. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1415,7 +1421,7 @@ paths:
             summary: Approve a time entry
             tags:
                 - Time Entries
-            description: PENDING to APPROVED. OWNER and HR for any employee, MANAGER for direct subordinates; nobody reviews their own entry, except that a manager's own entry may be approved by the manager themself or by their direct manager (HR and OWNER only if they manage that manager). approvedAt and approvedById are set from the server clock and the authenticated account. In the same transaction the hours are added to the line of this time type in the active payroll covering startedAt, and the entry total is recalculated; if no payroll covers startedAt yet, it is opened from the company's payroll settings in the same transaction; if it is CLOSED or PAID the approval responds 409. A trusted Origin is required.
+            description: PENDING to APPROVED. OWNER and HR for any employee, MANAGER for direct subordinates; nobody reviews their own entry, except that a manager's own entry may be approved by the manager themself or by their direct manager (HR and OWNER only if they manage that manager). approvedAt and approvedById are set from the server clock and the authenticated account. In the same transaction the minutes are counted in the active payroll covering the start of workDate (Kyiv midnight), and the entry total is recalculated; if no payroll covers it yet, it is opened from the company's payroll settings in the same transaction; if it is CLOSED or PAID the approval responds 409. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -5274,43 +5280,49 @@ components:
                     items:
                         type: object
                         required:
-                            [timeTypeId, typeName, hours, multiplier, hourlyRate, amount, timeEntries]
+                            [timeTypeId, typeName, minutes, hours, multiplier, hourlyRate, amount, timeEntries]
                         properties:
                             timeTypeId:
                                 type: string
                                 format: uuid
                             typeName:
                                 type: string
+                            minutes:
+                                type: integer
                             hours:
                                 type: number
+                                description: minutes / 60, rounded to 2 decimals for display.
                             multiplier:
                                 type: number
                             hourlyRate:
                                 type: number
                             amount:
                                 type: number
-                                description: hours × multiplier × hourlyRate.
+                                description: Sum of the counted entries' amounts.
                             timeEntries:
                                 type: array
                                 description: Approved time entries of this type counted in the payroll entry; each is counted exactly once.
                                 items:
                                     type: object
-                                    required: [id, startedAt, endedAt, hours, amount]
+                                    required: [id, workDate, projectId, minutes, hours, amount]
                                     properties:
                                         id:
                                             type: string
                                             format: uuid
-                                        startedAt:
+                                        workDate:
                                             type: string
-                                            format: date-time
-                                        endedAt:
+                                            format: date
+                                        projectId:
                                             type: string
-                                            format: date-time
+                                            format: uuid
+                                        minutes:
+                                            type: integer
                                         hours:
                                             type: number
+                                            description: minutes / 60, rounded to 2 decimals.
                                         amount:
                                             type: number
-                                            description: hours × multiplier × hourlyRate for this entry.
+                                            description: minutes / 60 × multiplier × hourlyRate, rounded once to 2 decimals.
                                     additionalProperties: false
                         additionalProperties: false
                 adjustments:
@@ -5371,8 +5383,8 @@ components:
                 - employeeId
                 - typeId
                 - projectId
-                - startedAt
-                - endedAt
+                - workDate
+                - minutes
                 - status
                 - rejectionReason
                 - approvedAt
@@ -5392,12 +5404,14 @@ components:
                 projectId:
                     type: string
                     format: uuid
-                startedAt:
+                workDate:
                     type: string
-                    format: date-time
-                endedAt:
-                    type: string
-                    format: date-time
+                    format: date
+                    description: Calendar day of the work in Europe/Kyiv.
+                minutes:
+                    type: integer
+                    minimum: 1
+                    maximum: 1440
                 status:
                     type: string
                     enum: [DRAFT, PENDING, APPROVED, REJECTED]

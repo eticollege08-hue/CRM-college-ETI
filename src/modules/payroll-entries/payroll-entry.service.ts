@@ -6,9 +6,11 @@ import {
     salaryScopeWhere,
 } from "#modules/employees/employee-personal-data.service.js";
 import { ApiError } from "#utils/error.util.js";
+import { dateFromDb } from "#utils/leave-accrual.util.js";
+import { workDayStart } from "#utils/work-date.util.js";
 
 import {
-    MS_PER_HOUR,
+    MINUTES_PER_HOUR,
     PAYROLL_DEFAULT_CURRENCY,
     PAYROLL_ENTRY_MESSAGES,
 } from "./payroll-entry.constants.js";
@@ -50,13 +52,21 @@ export function calculateHourlyRate(salary: Prisma.Decimal | null, workingHours:
     return salary.div(workingHours).toDecimalPlaces(4);
 }
 
-// Amount of one counted time entry: hours × multiplier × rate.
+// Amount of one counted time entry: minutes / 60 × multiplier × rate, rounded once at the end.
 export function calculateTimeAmount(
-    hours: Prisma.Decimal,
+    minutes: number,
     multiplier: Prisma.Decimal,
     hourlyRate: Prisma.Decimal,
 ) {
-    return hours.mul(multiplier).mul(hourlyRate).toDecimalPlaces(2);
+    return new Prisma.Decimal(minutes)
+        .mul(multiplier)
+        .mul(hourlyRate)
+        .div(MINUTES_PER_HOUR)
+        .toDecimalPlaces(2);
+}
+
+export function minutesToHours(minutes: number) {
+    return new Prisma.Decimal(minutes).div(MINUTES_PER_HOUR).toDecimalPlaces(2).toNumber();
 }
 
 // total = Σ counted time amounts + Σ bonuses − Σ deductions.
@@ -73,10 +83,10 @@ export function calculateTotal(timeAmounts: Prisma.Decimal[], adjustments: Linke
 type CountedTime = {
     timeTypeId: string;
     typeName: string;
-    hours: DecimalLike;
+    minutes: number;
     multiplier: DecimalLike;
     amount: DecimalLike;
-    timeEntry: { id: string; startedAt: Date; endedAt: Date };
+    timeEntry: { id: string; workDate: Date; projectId: string };
 };
 
 // Per-type totals for display, built from the counted entries so they can never disagree.
@@ -88,9 +98,14 @@ export function groupTimesByType(times: CountedTime[], hourlyRate: DecimalLike) 
             typeName: string;
             multiplier: number;
             hourlyRate: number;
-            hours: Prisma.Decimal;
+            minutes: number;
             amount: Prisma.Decimal;
-            timeEntries: (CountedTime["timeEntry"] & { hours: number; amount: number })[];
+            timeEntries: (Omit<CountedTime["timeEntry"], "workDate"> & {
+                workDate: string;
+                minutes: number;
+                hours: number;
+                amount: number;
+            })[];
         }
     >();
 
@@ -100,15 +115,17 @@ export function groupTimesByType(times: CountedTime[], hourlyRate: DecimalLike) 
             typeName: time.typeName,
             multiplier: toNumber(time.multiplier),
             hourlyRate: toNumber(hourlyRate),
-            hours: ZERO,
+            minutes: 0,
             amount: ZERO,
             timeEntries: [],
         };
-        group.hours = group.hours.add(time.hours.toString());
+        group.minutes += time.minutes;
         group.amount = group.amount.add(time.amount.toString());
         group.timeEntries.push({
             ...time.timeEntry,
-            hours: toNumber(time.hours),
+            workDate: dateFromDb(time.timeEntry.workDate).toString(),
+            minutes: time.minutes,
+            hours: minutesToHours(time.minutes),
             amount: toNumber(time.amount),
         });
         groups.set(time.timeTypeId, group);
@@ -117,14 +134,10 @@ export function groupTimesByType(times: CountedTime[], hourlyRate: DecimalLike) 
     return [...groups.values()]
         .map((group) => ({
             ...group,
-            hours: toNumber(group.hours),
+            hours: minutesToHours(group.minutes),
             amount: toNumber(group.amount),
         }))
         .sort((a, b) => a.typeName.localeCompare(b.typeName));
-}
-
-export function durationHours({ startedAt, endedAt }: Pick<ApprovedTime, "startedAt" | "endedAt">) {
-    return new Prisma.Decimal(endedAt.getTime() - startedAt.getTime()).div(MS_PER_HOUR);
 }
 
 const toNumber = (value: DecimalLike) => Number(value.toString());
@@ -236,7 +249,11 @@ export class PayrollEntryService {
 
     // Called when a time entry becomes APPROVED; returns false if no payroll covers it yet.
     async addApprovedTime(companyId: string, time: ApprovedTime, tx: Client) {
-        const payroll = await this.repository.findActivePayrollAt(companyId, time.startedAt, tx);
+        const payroll = await this.repository.findActivePayrollAt(
+            companyId,
+            workDayStart(time.workDate),
+            tx,
+        );
         if (!payroll) return false;
         assertOpen(payroll.status);
 
@@ -376,7 +393,7 @@ export class PayrollEntryService {
         companyId: string,
         entry: {
             id: string;
-            times: { timeEntryId: string; hours: Prisma.Decimal; multiplier: Prisma.Decimal }[];
+            times: { timeEntryId: string; minutes: number; multiplier: Prisma.Decimal }[];
         },
         data: { hourlyRate: Prisma.Decimal; currency?: Currency },
         tx: Client,
@@ -385,7 +402,7 @@ export class PayrollEntryService {
         for (const time of entry.times) {
             await this.repository.updateTimeAmount(
                 time.timeEntryId,
-                calculateTimeAmount(time.hours, time.multiplier, data.hourlyRate),
+                calculateTimeAmount(time.minutes, time.multiplier, data.hourlyRate),
                 tx,
             );
         }
@@ -423,7 +440,6 @@ export class PayrollEntryService {
         const type = await this.repository.getTimeType(companyId, time.typeId, tx);
         if (!type) throw new ApiError(HttpStatus.NOT_FOUND, PAYROLL_ENTRY_MESSAGES.NOT_FOUND);
 
-        const hours = durationHours(time).toDecimalPlaces(2);
         await this.repository.createTime(
             {
                 timeEntryId: time.id,
@@ -432,8 +448,8 @@ export class PayrollEntryService {
                 companyId,
                 typeName: type.name,
                 multiplier: type.multiplier,
-                hours,
-                amount: calculateTimeAmount(hours, type.multiplier, entry.hourlyRate),
+                minutes: time.minutes,
+                amount: calculateTimeAmount(time.minutes, type.multiplier, entry.hourlyRate),
             },
             tx,
         );

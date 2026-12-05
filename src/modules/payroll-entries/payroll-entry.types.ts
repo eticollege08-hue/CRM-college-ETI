@@ -16,8 +16,8 @@ export type ApprovedTime = {
     id: string;
     employeeId: string;
     typeId: string;
-    startedAt: Date;
-    endedAt: Date;
+    workDate: Date;
+    minutes: number;
 };
 
 export type AdjustmentToLink = {
