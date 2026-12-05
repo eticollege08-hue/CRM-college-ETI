@@ -5,8 +5,10 @@ import {
     employeePersonalDataService,
     salaryScopeWhere,
 } from "#modules/employees/employee-personal-data.service.js";
+import { eventService } from "#modules/events/event.service.js";
 import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
 import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
+import { leaveEventType } from "#modules/time-types/time-type.constants.js";
 import { ApiError } from "#utils/error.util.js";
 import {
     dateFromDb,
@@ -16,12 +18,14 @@ import {
     todayLocal,
     workingDays,
 } from "#utils/leave-accrual.util.js";
+import { WORKING_TIME_ZONE } from "#utils/working-hours.util.js";
 
 import { LEAVE_REQUEST_MAX_SPAN_DAYS, LEAVE_REQUEST_MESSAGES } from "./leave-request.constants.js";
 import { leaveRequestRepository } from "./leave-request.repository.js";
 
 import type { Prisma } from "@prisma/client";
 import type { EmployeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
+import type { CalendarUndo, EventService } from "#modules/events/event.service.js";
 import type { HierarchyService } from "#modules/hierarchy/hierarchy.service.js";
 import type { LeaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import type { JWT } from "#types/common.types.js";
@@ -69,6 +73,7 @@ export class LeaveRequestService {
         private readonly leaveBalances: LeaveBalanceService = leaveBalanceService,
         private readonly hierarchy: HierarchyService = hierarchyService,
         private readonly personalData: EmployeePersonalDataService = employeePersonalDataService,
+        private readonly events: EventService = eventService,
     ) {}
 
     async create(actor: Actor, data: LeaveRequestCreateInput) {
@@ -175,7 +180,7 @@ export class LeaveRequestService {
     async approve(actor: Actor, id: string) {
         const reviewerId = await this.getActorEmployeeIdOrThrow(actor);
 
-        return await this.repository.transaction(async (tx) => {
+        return await this.withCalendar(async (tx, setUndo) => {
             const request = await this.getReviewableOrThrow(actor, reviewerId, id, tx);
             const type = await this.repository.getLeaveType(
                 actor.companyId,
@@ -215,6 +220,7 @@ export class LeaveRequestService {
                 { employeeId: request.employeeId, timeTypeId: request.timeTypeId },
                 tx,
             );
+            setUndo(await this.createEvent(actor, request, period, tx));
 
             return await this.getUpdatedOrThrow(actor.companyId, id, tx);
         });
@@ -248,7 +254,7 @@ export class LeaveRequestService {
     async cancel(actor: Actor, id: string) {
         const employeeId = await this.getActorEmployeeIdOrThrow(actor);
 
-        return await this.repository.transaction(async (tx) => {
+        return await this.withCalendar(async (tx, setUndo) => {
             const request = await this.repository.getById(actor.companyId, id, tx);
             if (!request || request.employeeId !== employeeId) notFound();
 
@@ -266,9 +272,56 @@ export class LeaveRequestService {
                 tx,
             );
             if (!changed) conflict(LEAVE_REQUEST_MESSAGES.NOT_CANCELLABLE);
+            setUndo(await this.events.deleteLeaveEvent(id, actor.companyId, tx));
 
             return await this.getUpdatedOrThrow(actor.companyId, id, tx);
         });
+    }
+
+    /*
+     * Approval and cancellation change the calendar in the same transaction; Google is written
+     * last, and if the transaction still fails the recorded undo restores it (best effort).
+     */
+    private async withCalendar<T>(
+        operation: (tx: Tx, setUndo: (undo: CalendarUndo) => void) => Promise<T>,
+    ): Promise<T> {
+        // Held in an object: TypeScript does not see assignments made inside the callback.
+        const recorded: { undo: CalendarUndo } = { undo: null };
+        try {
+            return await this.repository.transaction((tx) =>
+                operation(tx, (value) => {
+                    recorded.undo ??= value;
+                }),
+            );
+        } catch (error: unknown) {
+            if (recorded.undo) await recorded.undo().catch(() => undefined);
+            throw error;
+        }
+    }
+
+    // Whole days in the working time zone, the same shape the calendar uses for absences:
+    // from the first midnight to the one after the last day. The employee's account owns it.
+    private async createEvent(actor: Actor, request: LeaveRequestRow, period: Period, tx: Tx) {
+        const ownerAccountId =
+            (await this.repository.getEmployeeAccountId(actor.companyId, request.employeeId, tx)) ??
+            actor.userId;
+        const { name, codeName } = request.balance.timeType;
+
+        return await this.events.createLeaveEvent(
+            {
+                leaveRequestId: request.id,
+                companyId: actor.companyId,
+                ownerAccountId,
+                employeeId: request.employeeId,
+                type: leaveEventType(codeName),
+                title: name,
+                description: request.comment ?? "",
+                startsAt: startOfLocalDay(period.startDate),
+                endsAt: startOfLocalDay(period.endDate.add({ days: 1 })),
+                timeZone: WORKING_TIME_ZONE,
+            },
+            tx,
+        );
     }
 
     private countDays(period: Period) {

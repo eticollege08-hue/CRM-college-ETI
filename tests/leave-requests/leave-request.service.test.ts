@@ -6,6 +6,7 @@ import { LeaveRequestService } from "../../src/modules/leave-requests/leave-requ
 
 import type { LeaveRequestStatus, Role } from "@prisma/client";
 import type { EmployeePersonalDataService } from "../../src/modules/employees/employee-personal-data.service.js";
+import type { EventService } from "../../src/modules/events/event.service.js";
 import type { HierarchyService } from "../../src/modules/hierarchy/hierarchy.service.js";
 import type { LeaveBalanceService } from "../../src/modules/leave-balances/leave-balance.service.js";
 import type { LeaveRequestRepository } from "../../src/modules/leave-requests/leave-request.repository.js";
@@ -67,6 +68,7 @@ function makeService() {
         getById: vi.fn().mockResolvedValue(requestRow()),
         transition: vi.fn().mockResolvedValue(true),
         list: vi.fn().mockResolvedValue([]),
+        getEmployeeAccountId: vi.fn().mockResolvedValue("employee-account"),
     };
     const leaveBalances = { settle: vi.fn() };
     const hierarchy = { isManager: vi.fn().mockResolvedValue(true) };
@@ -74,14 +76,20 @@ function makeService() {
         mayAccess: vi.fn().mockResolvedValue(true),
         getSalaryViewScope: vi.fn().mockResolvedValue({ all: true }),
     };
+    const undo = vi.fn().mockResolvedValue(undefined);
+    const events = {
+        createLeaveEvent: vi.fn().mockResolvedValue(undo),
+        deleteLeaveEvent: vi.fn().mockResolvedValue(undo),
+    };
     const service = new LeaveRequestService(
         repository as unknown as LeaveRequestRepository,
         leaveBalances as unknown as LeaveBalanceService,
         hierarchy as unknown as HierarchyService,
         personalData as unknown as EmployeePersonalDataService,
+        events as unknown as EventService,
     );
 
-    return { hierarchy, leaveBalances, personalData, repository, service, tx };
+    return { events, hierarchy, leaveBalances, personalData, repository, service, tx, undo };
 }
 
 const createInput = { timeTypeId: TYPE_ID, startDate: "2026-12-14", endDate: "2026-12-20" };
@@ -288,6 +296,39 @@ describe("LeaveRequestService", () => {
             expect(leaveBalances.settle).toHaveBeenCalledTimes(2);
         });
 
+        it("puts approved leave in the calendar as whole Kyiv days owned by the employee", async () => {
+            const { events, service, tx } = asManager();
+
+            await service.approve(actor("MANAGER"), REQUEST_ID);
+
+            expect(events.createLeaveEvent).toHaveBeenCalledWith(
+                {
+                    leaveRequestId: REQUEST_ID,
+                    companyId: COMPANY_ID,
+                    ownerAccountId: "employee-account",
+                    employeeId: EMPLOYEE_ID,
+                    type: "VACATION",
+                    title: "Paid Time Off",
+                    description: "",
+                    startsAt: new Date("2026-12-13T22:00:00.000Z"),
+                    endsAt: new Date("2026-12-18T22:00:00.000Z"),
+                    timeZone: "Europe/Kyiv",
+                },
+                tx,
+            );
+        });
+
+        it("takes the Google copy back when the approval fails afterwards", async () => {
+            const { events, repository, service, undo } = asManager();
+            repository.getById.mockResolvedValueOnce(requestRow()).mockResolvedValueOnce(null);
+
+            await expect(service.approve(actor("MANAGER"), REQUEST_ID)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+            expect(events.createLeaveEvent).toHaveBeenCalled();
+            expect(undo).toHaveBeenCalledTimes(1);
+        });
+
         it("hides the request from anyone but the direct manager", async () => {
             const { hierarchy, repository, service } = asManager();
             hierarchy.isManager.mockResolvedValue(false);
@@ -367,6 +408,15 @@ describe("LeaveRequestService", () => {
                 expect.objectContaining({ status: "CANCELLED" }),
                 expect.anything(),
             );
+        });
+
+        it("removes the absence from the calendar", async () => {
+            const { events, repository, service, tx } = makeService();
+            repository.getById.mockResolvedValue(requestRow({ status: "APPROVED" }));
+
+            await service.cancel(actor(), REQUEST_ID);
+
+            expect(events.deleteLeaveEvent).toHaveBeenCalledWith(REQUEST_ID, COMPANY_ID, tx);
         });
 
         it("refuses an approved request that has started", async () => {

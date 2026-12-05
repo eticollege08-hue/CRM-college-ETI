@@ -158,6 +158,17 @@ export class EventRepository {
         });
     }
 
+    async getByLeaveRequest(
+        leaveRequestId: string,
+        companyId: string,
+        tx: Prisma.TransactionClient,
+    ) {
+        return await tx.event.findFirst({
+            where: { leaveRequestId, companyId },
+            include: eventInclude,
+        });
+    }
+
     async delete(id: string, companyId: string, tx: Prisma.TransactionClient) {
         await tx.event.delete({ where: { id, companyId } });
     }

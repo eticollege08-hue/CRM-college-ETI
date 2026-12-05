@@ -2,7 +2,7 @@ import { HttpStatus } from "#constants/http-status.constants.js";
 import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import { ApiError } from "#utils/error.util.js";
 
-import { TIME_TYPE_MESSAGES } from "./time-type.constants.js";
+import { leaveEventType, TIME_TYPE_MESSAGES } from "./time-type.constants.js";
 import { timeTypeRepository } from "./time-type.repository.js";
 
 import type { LeaveAccrualUnit, Prisma, TimeTypeCategory } from "@prisma/client";
@@ -115,6 +115,8 @@ export function serializeTimeType(row: TimeTypeRow) {
         defaultMultiplier: row.workPolicy ? toNumber(row.workPolicy.defaultMultiplier) : null,
         // LEAVE only: how the type is earned and paid.
         leavePolicy: row.leavePolicy ? serializeLeavePolicy(row.leavePolicy) : null,
+        // LEAVE only: the calendar absence approved requests of this type show as.
+        eventType: row.type === "LEAVE" ? leaveEventType(row.codeName) : null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     };

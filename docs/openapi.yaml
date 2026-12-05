@@ -2221,7 +2221,7 @@ paths:
             summary: Approve a pending leave request
             tags:
                 - Leave Requests
-            description: Only the employee's direct manager; an employee without a manager is reviewed by an OWNER. Anyone else gets 404, and nobody reviews their own request (409). A trusted Origin is required. In one Serializable transaction the type must still be active, the weekdays must still be free of logged work and the balance must still cover the days; days that have already come are consumed at once.
+            description: Only the employee's direct manager; an employee without a manager is reviewed by an OWNER. Anyone else gets 404, and nobody reviews their own request (409). A trusted Origin is required. In one Serializable transaction the type must still be active, the weekdays must still be free of logged work and the balance must still cover the days; days that have already come are consumed at once, and the absence is added to the calendar (and Google Calendar when enabled) as an event with leaveRequestId, typed by the time type's eventType and owned by the employee's account. Other events of the employee do not block it.
             security:
                 - cookieAuth: []
             parameters:
@@ -2343,7 +2343,7 @@ paths:
             summary: Cancel your own leave request
             tags:
                 - Leave Requests
-            description: Only the employee who requested it; a trusted Origin is required. A pending request, or an approved one before its first day (Europe/Kyiv), becomes CANCELLED. Started, completed, rejected and cancelled requests respond 409; days already used are never returned.
+            description: Only the employee who requested it; a trusted Origin is required. A pending request, or an approved one before its first day (Europe/Kyiv), becomes CANCELLED. Started, completed, rejected and cancelled requests respond 409; days already used are never returned. An approved request's calendar event (and its Google copy) is removed in the same transaction.
             security:
                 - cookieAuth: []
             parameters:
@@ -3754,7 +3754,9 @@ paths:
                 timeZone; an exclusive midnight end is allowed, an entire local day is not.
                 Conflicts are strict overlaps for any participant across every event type; adjoining
                 intervals are allowed. Serializable transactions prevent concurrent double-booking.
-                Room Booking is out of scope.
+                Room Booking is out of scope. Absence types (LEAVE, SICK_LEAVE, VACATION, TIME_OFF)
+                respond 422 on field type; absences are requested with POST /leave-requests and the
+                event is created when the request is approved.
             requestBody:
                 required: true
                 content:
@@ -3887,7 +3889,11 @@ paths:
             description:
                 Only the author can update, including participants. Requires at least one field.
                 participantIds replaces the full membership list. Checks the merged values against
-                the current schedule, excluding the event itself; ownerAccountId is immutable.
+                the current schedule, excluding the event itself; ownerAccountId is immutable. An
+                event cannot be changed into an absence type (422). The absence of a leave request
+                (leaveRequestId set) responds 409 here and on delete and participant changes;
+                cancel the request instead. Absence events created before leave requests stay
+                editable.
             requestBody:
                 required: true
                 content:
@@ -5471,6 +5477,7 @@ components:
                 - isActive
                 - defaultMultiplier
                 - leavePolicy
+                - eventType
                 - createdAt
                 - updatedAt
             properties:
@@ -5499,6 +5506,11 @@ components:
                         - $ref: "#/components/schemas/LeavePolicy"
                     nullable: true
                     description: LEAVE only; null for WORK.
+                eventType:
+                    type: string
+                    enum: [LEAVE, SICK_LEAVE, VACATION, TIME_OFF]
+                    nullable: true
+                    description: LEAVE only, the calendar absence approved requests show as (paid_time_off VACATION, sick leave SICK_LEAVE, days off TIME_OFF, anything else LEAVE); null for WORK.
                 createdAt:
                     type: string
                     format: date-time
@@ -5891,6 +5903,16 @@ components:
                     maxLength: 100
                     example: Europe/Kyiv
                     description: IANA time zone identifier or UTC; fixed-offset zone identifiers are rejected.
+                leaveRequestId:
+                    type: string
+                    format: uuid
+                    nullable: true
+                    description:
+                        Set on the absence created when a leave request is approved (the event id
+                        equals the request id); it is removed when the request is cancelled and
+                        cannot be changed through the events API. Whole days in Europe/Kyiv, from
+                        the first midnight to the one after the last day, owned by the employee's
+                        account with the employee as the only participant.
                 googleEventId:
                     type: string
                     nullable: true

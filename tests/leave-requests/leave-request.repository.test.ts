@@ -106,7 +106,7 @@ describe("LeaveRequestRepository", () => {
                 message: LEAVE_REQUEST_MESSAGES.TRANSACTION_CONFLICT,
             });
             expect(db.$transaction).toHaveBeenCalledTimes(3);
-            expect(db.$transaction.mock.calls[0]?.[1]).toEqual({
+            expect(db.$transaction.mock.calls[0]?.[1]).toMatchObject({
                 isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
             });
         });

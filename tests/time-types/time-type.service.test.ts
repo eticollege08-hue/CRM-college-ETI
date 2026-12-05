@@ -86,10 +86,17 @@ describe("TimeTypeService", () => {
                 isActive: true,
                 defaultMultiplier: 2,
                 leavePolicy: null,
+                eventType: null,
                 createdAt,
                 updatedAt,
             },
-            expect.objectContaining({ type: "LEAVE", isActive: false, defaultMultiplier: null }),
+            expect.objectContaining({
+                type: "LEAVE",
+                isActive: false,
+                defaultMultiplier: null,
+                // Not a mapped system code, so it shows as plain LEAVE.
+                eventType: "LEAVE",
+            }),
         ]);
         expect(repository.getList).toHaveBeenCalledWith(COMPANY_ID);
     });

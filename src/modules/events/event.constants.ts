@@ -13,6 +13,8 @@ export const EVENT_MESSAGES = {
     NOT_PARTICIPANT: "Employee is not a participant of this event.",
     PAST_DATE: "Events cannot be created or moved to a date before today.",
     PAST_EVENT_LOCKED: "Past events cannot be changed or deleted.",
+    LEAVE_MANAGED: "This absence belongs to a leave request; cancel the request instead.",
+    ABSENCE_VIA_LEAVE: "Absences are requested as leave requests and appear once approved.",
     DATE_RANGE:
         "Event must start before it ends. Meetings and room bookings must stay within one local day and cannot last a full day; absences may last up to 366 days.",
 };

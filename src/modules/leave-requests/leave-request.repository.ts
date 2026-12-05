@@ -5,6 +5,11 @@ import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
 
 import {
+    EVENT_TRANSACTION_MAX_WAIT_MS,
+    EVENT_TRANSACTION_TIMEOUT_MS,
+} from "#modules/events/event.constants.js";
+
+import {
     LEAVE_REQUEST_MESSAGES,
     LEAVE_REQUEST_OVERLAP_CONSTRAINT,
     LEAVE_REQUEST_TRANSACTION_MAX_ATTEMPTS,
@@ -51,8 +56,11 @@ export class LeaveRequestRepository {
     async transaction<T>(operation: (tx: Tx) => Promise<T>): Promise<T> {
         for (let attempt = 0; attempt < LEAVE_REQUEST_TRANSACTION_MAX_ATTEMPTS; attempt++) {
             try {
+                // Approval and cancellation write Google Calendar inside the transaction.
                 return await this.db.$transaction(operation, {
                     isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+                    timeout: EVENT_TRANSACTION_TIMEOUT_MS,
+                    maxWait: EVENT_TRANSACTION_MAX_WAIT_MS,
                 });
             } catch (error: unknown) {
                 if (isLeaveOverlapViolation(error)) {
@@ -72,6 +80,16 @@ export class LeaveRequestRepository {
         });
 
         return account?.employeeId ?? null;
+    }
+
+    // Active account of the employee: it owns their absence in the calendar.
+    async getEmployeeAccountId(companyId: string, employeeId: string, tx: Tx) {
+        const account = await tx.userAccount.findFirst({
+            where: { companyId, employeeId, isActive: true },
+            select: { id: true },
+        });
+
+        return account?.id ?? null;
     }
 
     async getEmployee(companyId: string, employeeId: string) {

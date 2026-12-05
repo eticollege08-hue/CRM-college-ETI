@@ -1,3 +1,5 @@
+import type { EventType } from "@prisma/client";
+
 export const TIME_TYPE_MESSAGES = {
     NOT_FOUND: "Time type not found",
     NAME_TAKEN: "Time type with this name already exists",
@@ -20,3 +22,16 @@ export const LEAVE_ACCRUAL_INTERVAL_MAX = 3650;
 
 // Matches Decimal(5, 2) in the database.
 export const TIME_TYPE_MULTIPLIER_MAX = 999.99;
+
+// Calendar absence a LEAVE type shows as; types not listed (e.g. custom ones) show as LEAVE.
+const LEAVE_EVENT_TYPES: Readonly<Record<string, EventType>> = {
+    paid_time_off: "VACATION",
+    paid_sick_leave: "SICK_LEAVE",
+    unpaid_sick_leave: "SICK_LEAVE",
+    paid_day_off: "TIME_OFF",
+    unpaid_day_off: "TIME_OFF",
+};
+
+export function leaveEventType(codeName: string): EventType {
+    return LEAVE_EVENT_TYPES[codeName] ?? "LEAVE";
+}

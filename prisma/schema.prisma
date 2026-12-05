@@ -321,6 +321,7 @@ model EmployeeLeaveRequest {
   reviewer     Employee?                  @relation("LeaveRequestReviewer", fields: [reviewedById, companyId], references: [id, companyId], onDelete: Restrict)
   company      Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict)
   transactions EmployeeLeaveTransaction[]
+  event        Event?
 
   @@unique([id, companyId])
   @@index([companyId, status])
@@ -619,14 +620,17 @@ enum EventType {
 }
 
 model Event {
-  id            String    @id @default(dbgenerated("gen_random_uuid()"))
-  type          EventType
-  title         String    @db.VarChar(200)
-  description   String    @db.VarChar(4000)
-  startsAt      DateTime  @map("starts_at") @db.Timestamptz(3)
-  endsAt        DateTime  @map("ends_at") @db.Timestamptz(3)
-  timeZone      String    @map("time_zone") @db.VarChar(100)
-  googleEventId String?   @unique @map("google_event_id") @db.VarChar(1024)
+  id             String    @id @default(dbgenerated("gen_random_uuid()"))
+  type           EventType
+  title          String    @db.VarChar(200)
+  description    String    @db.VarChar(4000)
+  startsAt       DateTime  @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime  @map("ends_at") @db.Timestamptz(3)
+  timeZone       String    @map("time_zone") @db.VarChar(100)
+  googleEventId  String?   @unique @map("google_event_id") @db.VarChar(1024)
+  // Absence created when a leave request is approved; the request owns it, so the events API
+  // cannot change or delete it, and cancelling the request removes it.
+  leaveRequestId String?   @map("leave_request_id")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -634,12 +638,14 @@ model Event {
   ownerAccountId String @map("owner_account_id")
   companyId      String @map("company_id")
 
-  company Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  owner   UserAccount @relation(fields: [ownerAccountId, companyId], references: [id, companyId], onDelete: Restrict)
+  company      Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  owner        UserAccount           @relation(fields: [ownerAccountId, companyId], references: [id, companyId], onDelete: Restrict)
+  leaveRequest EmployeeLeaveRequest? @relation(fields: [leaveRequestId, companyId], references: [id, companyId], onDelete: Restrict)
 
   participants EventParticipant[]
 
   @@unique([id, companyId])
+  @@unique([leaveRequestId, companyId])
   @@index([companyId, startsAt, endsAt])
   @@index([ownerAccountId])
   @@map("events")
