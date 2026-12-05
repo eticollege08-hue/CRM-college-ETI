@@ -10,22 +10,27 @@ import type { ProjectTimeTypeRepository } from "./project-time-type.repository.j
 import type {
     ProjectTimeTypeCreateInput,
     ProjectTimeTypeMultiplierInput,
-    ProjectTimeTypeRenameInput,
 } from "./project-time-type.types.js";
 
 type ProjectTimeTypeRow = {
     id: string;
     projectId: string;
-    name: string;
+    timeTypeId: string;
     multiplier: { toString(): string };
     createdAt: Date;
+    timeType: { name: string; codeName: string; isActive: boolean };
 };
 
 function serialize(row: ProjectTimeTypeRow) {
     return {
         id: row.id,
         projectId: row.projectId,
-        name: row.name,
+        timeTypeId: row.timeTypeId,
+        // Name and code always come from the company type.
+        name: row.timeType.name,
+        codeName: row.timeType.codeName,
+        // Hours cannot be logged while the company type is switched off.
+        timeTypeIsActive: row.timeType.isActive,
         multiplier: Number(row.multiplier.toString()),
         createdAt: row.createdAt,
     };
@@ -55,24 +60,44 @@ export class ProjectTimeTypeService {
     async create(companyId: string, projectId: string, data: ProjectTimeTypeCreateInput) {
         return await this.repository.transaction(async (tx) => {
             await this.assertProject(companyId, projectId, tx);
-            await this.assertNameFree(companyId, projectId, data.name, null, tx);
+            const companyType = await this.repository.getCompanyType(
+                companyId,
+                data.timeTypeId,
+                tx,
+            );
+            if (!companyType) {
+                throw new ApiError(HttpStatus.NOT_FOUND, PROJECT_TIME_TYPE_MESSAGES.NOT_FOUND);
+            }
+            if (companyType.type !== "WORK" || !companyType.workPolicy) {
+                throw new ApiError(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    PROJECT_TIME_TYPE_MESSAGES.NOT_WORK_TYPE,
+                );
+            }
+            if (!companyType.isActive) {
+                throw new ApiError(HttpStatus.CONFLICT, PROJECT_TIME_TYPE_MESSAGES.TYPE_INACTIVE);
+            }
+            if (
+                await this.repository.findActiveByTimeType(
+                    companyId,
+                    projectId,
+                    data.timeTypeId,
+                    tx,
+                )
+            ) {
+                throw new ApiError(HttpStatus.CONFLICT, PROJECT_TIME_TYPE_MESSAGES.ALREADY_ADDED);
+            }
 
-            return serialize(await this.repository.create(companyId, projectId, data, tx));
-        });
-    }
+            const multiplier = data.multiplier ?? companyType.workPolicy.defaultMultiplier;
 
-    async rename(
-        companyId: string,
-        projectId: string,
-        id: string,
-        { name }: ProjectTimeTypeRenameInput,
-    ) {
-        return await this.repository.transaction(async (tx) => {
-            await this.assertProject(companyId, projectId, tx);
-            await this.getActiveOrThrow(companyId, projectId, id, tx);
-            await this.assertNameFree(companyId, projectId, name, id, tx);
-
-            return serialize(await this.repository.rename(companyId, projectId, id, name, tx));
+            return serialize(
+                await this.repository.create(
+                    companyId,
+                    projectId,
+                    { timeTypeId: data.timeTypeId, multiplier },
+                    tx,
+                ),
+            );
         });
     }
 
@@ -81,13 +106,11 @@ export class ProjectTimeTypeService {
         companyId: string,
         projectId: string,
         id: string,
-        data: ProjectTimeTypeMultiplierInput,
+        { multiplier }: ProjectTimeTypeMultiplierInput,
     ) {
         return await this.repository.transaction(async (tx) => {
             await this.assertProject(companyId, projectId, tx);
             const current = await this.getActiveOrThrow(companyId, projectId, id, tx);
-            const name = data.name ?? current.name;
-            await this.assertNameFree(companyId, projectId, name, id, tx);
 
             await this.repository.deactivate(companyId, projectId, id, tx);
 
@@ -95,7 +118,7 @@ export class ProjectTimeTypeService {
                 await this.repository.create(
                     companyId,
                     projectId,
-                    { name, multiplier: data.multiplier },
+                    { timeTypeId: current.timeTypeId, multiplier },
                     tx,
                 ),
             );
@@ -130,19 +153,6 @@ export class ProjectTimeTypeService {
         if (!row) throw new ApiError(HttpStatus.NOT_FOUND, PROJECT_TIME_TYPE_MESSAGES.NOT_FOUND);
 
         return row;
-    }
-
-    private async assertNameFree(
-        companyId: string,
-        projectId: string,
-        name: string,
-        exceptId: string | null,
-        tx: Prisma.TransactionClient,
-    ) {
-        const existing = await this.repository.findActiveByName(companyId, projectId, name, tx);
-        if (existing && existing.id !== exceptId) {
-            throw new ApiError(HttpStatus.CONFLICT, PROJECT_TIME_TYPE_MESSAGES.NAME_TAKEN);
-        }
     }
 }
 

@@ -91,7 +91,8 @@ export class TimeEntryRepository {
         return employee !== null;
     }
 
-    // Hour types belong to projects: the type must be an active one of the entry's own project.
+    // Hour types belong to projects: the type must be an active version in the entry's own
+    // project, and its company type must not be switched off.
     async activeTypeExists(
         companyId: string,
         projectId: string,
@@ -99,7 +100,13 @@ export class TimeEntryRepository {
         tx: Prisma.TransactionClient,
     ) {
         const type = await tx.projectTimeType.findFirst({
-            where: { id: typeId, companyId, projectId, isActive: true },
+            where: {
+                id: typeId,
+                companyId,
+                projectId,
+                isActive: true,
+                timeType: { isActive: true },
+            },
             select: { id: true },
         });
 

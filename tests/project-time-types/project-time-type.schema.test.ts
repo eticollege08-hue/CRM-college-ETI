@@ -5,7 +5,6 @@ import {
     projectTimeTypeCreateSchema,
     projectTimeTypeMultiplierSchema,
     projectTimeTypeParamsSchema,
-    projectTimeTypeRenameSchema,
 } from "../../src/modules/project-time-types/project-time-type.schema.js";
 
 const UUID = "11111111-1111-4111-8111-111111111111";
@@ -20,30 +19,32 @@ describe("project time type schemas", () => {
         expect(projectTimeTypeParamsSchema.safeParse({ projectId: UUID }).success).toBe(false);
     });
 
-    it("creates with a name and a multiplier of at most two decimals", () => {
-        expect(projectTimeTypeCreateSchema.parse({ name: " Work ", multiplier: 1.25 })).toEqual({
-            name: "Work",
+    it("creates from a company type with an optional multiplier of at most two decimals", () => {
+        expect(projectTimeTypeCreateSchema.parse({ timeTypeId: UUID, multiplier: 1.25 })).toEqual({
+            timeTypeId: UUID,
             multiplier: 1.25,
         });
+        expect(projectTimeTypeCreateSchema.parse({ timeTypeId: UUID })).toEqual({
+            timeTypeId: UUID,
+        });
         expect(
-            projectTimeTypeCreateSchema.safeParse({ name: "A", multiplier: 1.234 }).success,
+            projectTimeTypeCreateSchema.safeParse({ timeTypeId: UUID, multiplier: 1.234 }).success,
         ).toBe(false);
-        expect(projectTimeTypeCreateSchema.safeParse({ name: "A" }).success).toBe(false);
+        expect(projectTimeTypeCreateSchema.safeParse({ timeTypeId: "1" }).success).toBe(false);
+        expect(projectTimeTypeCreateSchema.safeParse({ multiplier: 1 }).success).toBe(false);
     });
 
-    it("renames with a name only", () => {
-        expect(projectTimeTypeRenameSchema.safeParse({ name: "A" }).success).toBe(true);
-        expect(projectTimeTypeRenameSchema.safeParse({ name: "A", multiplier: 1 }).success).toBe(
-            false,
-        );
-        expect(projectTimeTypeRenameSchema.safeParse({ name: "  " }).success).toBe(false);
-    });
-
-    it("requires a multiplier to version a type and allows a new name", () => {
-        expect(projectTimeTypeMultiplierSchema.safeParse({ name: "A" }).success).toBe(false);
-        expect(projectTimeTypeMultiplierSchema.safeParse({ multiplier: 2 }).success).toBe(true);
+    it("takes no name: names come from the company type", () => {
+        expect(
+            projectTimeTypeCreateSchema.safeParse({ timeTypeId: UUID, name: "Work" }).success,
+        ).toBe(false);
         expect(
             projectTimeTypeMultiplierSchema.safeParse({ multiplier: 2, name: "B" }).success,
-        ).toBe(true);
+        ).toBe(false);
+    });
+
+    it("requires a multiplier to version a type", () => {
+        expect(projectTimeTypeMultiplierSchema.safeParse({}).success).toBe(false);
+        expect(projectTimeTypeMultiplierSchema.safeParse({ multiplier: 2 }).success).toBe(true);
     });
 });

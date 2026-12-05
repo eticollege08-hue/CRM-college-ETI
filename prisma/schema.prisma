@@ -29,7 +29,8 @@ model Company {
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
 
-  EmployeeTimeType EmployeeTimeType[]
+  timeTypes        TimeType[]
+  workTimePolicies WorkTimePolicy[]
   projectTimeTypes ProjectTimeType[]
   teams            Team[]
   employees        Employee[]
@@ -121,42 +122,80 @@ model EmployeeCompensation {
   @@map("employee_compensations")
 }
 
-model EmployeeTimeType {
-  id         String   @id @default(dbgenerated("gen_random_uuid()"))
-  companyId  String   @map("company_id")
-  name       String
-  multiplier Decimal  @db.Decimal(5, 2)
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  nameKey    String   @map("name_key")
-
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
-
-  @@unique([id, companyId])
-  @@unique([companyId, nameKey])
-  @@index([companyId, name])
-  @@map("employee_time_type")
+enum TimeTypeCategory {
+  WORK
+  LEAVE
 }
 
-model ProjectTimeType {
-  id         String   @id @default(dbgenerated("gen_random_uuid()"))
-  projectId  String   @map("project_id")
-  companyId  String   @map("company_id")
-  name       String
-  multiplier Decimal  @db.Decimal(5, 2)
-  isActive   Boolean  @default(true) @map("is_active")
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  activeName String?  @map("active_name")
+// Company catalogue of hour types: names and identity only. System types come from the seed;
+// codeName never changes, and deactivating keeps every row that points to the type.
+model TimeType {
+  id        String           @id @default(dbgenerated("gen_random_uuid()"))
+  companyId String           @map("company_id")
+  type      TimeTypeCategory
+  name      String
+  // lower(name): names are unique per company without regard to case.
+  nameKey   String           @map("name_key")
+  codeName  String           @map("code_name")
+  isActive  Boolean          @default(true) @map("is_active")
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  project Project @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Cascade)
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  workPolicy       WorkTimePolicy?
+  projectTimeTypes ProjectTimeType[]
+
+  @@unique([id, companyId])
+  @@unique([id, companyId, type])
+  @@unique([companyId, codeName])
+  @@unique([companyId, nameKey])
+  @@index([companyId, type])
+  @@map("time_types")
+}
+
+// Settings of a WORK type. The multiplier is only the default offered for a project; the
+// project's own type stores the multiplier that is paid.
+model WorkTimePolicy {
+  timeTypeId        String           @id @map("time_type_id")
+  companyId         String           @map("company_id")
+  // Always WORK (CHECK in the migration); part of the key so a LEAVE type cannot get a policy.
+  timeTypeCategory  TimeTypeCategory @default(WORK) @map("time_type_category")
+  defaultMultiplier Decimal          @map("default_multiplier") @db.Decimal(5, 2)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  timeType TimeType @relation(fields: [timeTypeId, companyId, timeTypeCategory], references: [id, companyId, type], onDelete: Cascade)
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([timeTypeId, companyId, timeTypeCategory])
+  @@index([companyId])
+  @@map("work_time_policies")
+}
+
+// A company WORK type attached to a project with the multiplier paid there. Changing the
+// multiplier creates a new version (the old row is deactivated), so logged hours keep theirs.
+model ProjectTimeType {
+  id               String   @id @default(dbgenerated("gen_random_uuid()"))
+  projectId        String   @map("project_id")
+  companyId        String   @map("company_id")
+  timeTypeId       String   @map("time_type_id")
+  multiplier       Decimal  @db.Decimal(5, 2)
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  // timeTypeId for the active version, NULL for inactive ones: one active version per type.
+  activeTimeTypeId String?  @map("active_time_type_id")
+
+  project  Project  @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Cascade)
+  timeType TimeType @relation(fields: [timeTypeId, companyId], references: [id, companyId], onDelete: Restrict)
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
   employeeTimeEntries EmployeeTimeEntry[]
   payrollEntryTimes   PayrollEntryTime[]
 
   @@unique([id, companyId])
   @@unique([id, projectId, companyId])
-  @@unique([projectId, activeName])
-  @@index([projectId, companyId, name])
+  @@unique([projectId, activeTimeTypeId])
+  @@index([timeTypeId, companyId])
   @@index([companyId])
   @@map("project_time_type")
 }

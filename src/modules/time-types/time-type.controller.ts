@@ -11,9 +11,7 @@ export class TimeTypeController {
     constructor(private readonly service: TimeTypeService = timeTypeService) {
         this.getAll = this.getAll.bind(this);
         this.getById = this.getById.bind(this);
-        this.create = this.create.bind(this);
         this.update = this.update.bind(this);
-        this.delete = this.delete.bind(this);
     }
 
     async getAll(req: Request, res: Response) {
@@ -31,16 +29,6 @@ export class TimeTypeController {
         res.status(HttpStatus.OK).json({ success: true, timeType });
     }
 
-    async create(req: Request, res: Response) {
-        const timeType = await this.service.create(getAuthUser(req).companyId, req.body);
-
-        res.status(HttpStatus.CREATED).json({
-            success: true,
-            message: TIME_TYPE_MESSAGES.CREATED,
-            timeType,
-        });
-    }
-
     async update(req: Request, res: Response) {
         const timeType = await this.service.update(
             getAuthUser(req).companyId,
@@ -53,12 +41,6 @@ export class TimeTypeController {
             message: TIME_TYPE_MESSAGES.UPDATED,
             timeType,
         });
-    }
-
-    async delete(req: Request, res: Response) {
-        await this.service.delete(getAuthUser(req).companyId, String(req.params.id));
-
-        res.status(HttpStatus.OK).json({ success: true, message: TIME_TYPE_MESSAGES.DELETED });
     }
 }
 

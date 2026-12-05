@@ -107,11 +107,14 @@ export class PayrollEntryRepository {
     }
 
     // Includes inactive versions: an approved entry keeps the multiplier it was logged with.
+    // The name is the company type's current one; payroll stores it as a snapshot.
     async getTimeType(companyId: string, typeId: string, tx: Client) {
-        return await tx.projectTimeType.findFirst({
+        const type = await tx.projectTimeType.findFirst({
             where: { id: typeId, companyId },
-            select: { name: true, multiplier: true },
+            select: { multiplier: true, timeType: { select: { name: true } } },
         });
+
+        return type ? { name: type.timeType.name, multiplier: type.multiplier } : null;
     }
 
     async isTimeCounted(timeEntryId: string, tx: Client) {

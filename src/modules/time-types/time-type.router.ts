@@ -7,7 +7,7 @@ import { validateBody, validateParams } from "#middlewares/validate.middleware.j
 import { uuidSchema } from "#schemas/id.schema.js";
 
 import { timeTypeController } from "./time-type.controller.js";
-import { timeTypeCreateSchema, timeTypeUpdateSchema } from "./time-type.schema.js";
+import { timeTypeUpdateSchema } from "./time-type.schema.js";
 
 const router = Router();
 const write = [accessFor(["OWNER", "MANAGER"]), checkAuthOrigin];
@@ -19,12 +19,6 @@ router.get(
     validateParams(uuidSchema),
     asyncCatch(timeTypeController.getById),
 );
-router.post(
-    "/",
-    ...write,
-    validateBody(timeTypeCreateSchema),
-    asyncCatch(timeTypeController.create),
-);
 router.patch(
     "/:id",
     ...write,
@@ -32,6 +26,5 @@ router.patch(
     validateBody(timeTypeUpdateSchema),
     asyncCatch(timeTypeController.update),
 );
-router.delete("/:id", ...write, validateParams(uuidSchema), asyncCatch(timeTypeController.delete));
 
 export default router;

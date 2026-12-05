@@ -38,9 +38,9 @@ tags:
     - name: Payroll Entries
       description: Per-employee payroll results with hour lines and adjustments
     - name: Time Types
-      description: Company preset of hour types (a settings table the frontend offers as a template)
+      description: Company catalogue of WORK and LEAVE types with a stable codeName
     - name: Project Time Types
-      description: Hour types of a project and their pay multipliers
+      description: Company WORK types added to a project with the multiplier paid there
     - name: Profile
       description: The authenticated user's own profile
     - name: Estimates
@@ -1110,7 +1110,7 @@ paths:
             summary: Create a time entry
             tags:
                 - Time Entries
-            description: Created as DRAFT. The employee and an active project must belong to the JWT company, and the time type must be an active type of that project. If a CLOSED or PAID payroll covers startedAt the request responds 409. Status and review fields cannot be sent. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
+            description: Created as DRAFT. The employee and an active project must belong to the JWT company, and the time type must be an active type of that project whose company type is switched on. If a CLOSED or PAID payroll covers startedAt the request responds 409. Status and review fields cannot be sent. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1256,7 +1256,7 @@ paths:
                                 typeId:
                                     type: string
                                     format: uuid
-                                    description: An active time type of the entry's project (of the new project when projectId changes). Required when projectId changes, because types belong to projects.
+                                    description: An active time type of the entry's project (of the new project when projectId changes) whose company type is switched on. Required when projectId changes, because types belong to projects.
                                 projectId:
                                     type: string
                                     format: uuid
@@ -1752,15 +1752,15 @@ paths:
     /time-types:
         get:
             operationId: listTimeTypes
-            summary: List the company's preset time types
+            summary: List the company's time types
             tags:
                 - Time Types
-            description: Available to all authenticated roles. The preset is a settings table that the frontend offers as a template when project types are set up; it is not linked to projects or time entries.
+            description: Available to all authenticated roles. WORK and LEAVE types of the company, active and inactive. Types come from the seed (system types with a stable codeName); there is no create or delete. A WORK type carries the default multiplier offered when it is added to a project.
             security:
                 - cookieAuth: []
             responses:
                 "200":
-                    description: List the company's preset time types
+                    description: List the company's time types
                     content:
                         application/json:
                             schema:
@@ -1779,76 +1779,10 @@ paths:
                                             $ref: "#/components/schemas/TimeType"
                 "401":
                     $ref: "#/components/responses/EmployeeUnauthorized"
-        post:
-            operationId: createTimeType
-            summary: Create a preset time type
-            tags:
-                - Time Types
-            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Projects are not affected.
-            security:
-                - cookieAuth: []
-            parameters:
-                - name: Origin
-                  in: header
-                  required: true
-                  schema:
-                      type: string
-            responses:
-                "201":
-                    description: Create a preset time type
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                    - timeType
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                                    timeType:
-                                        $ref: "#/components/schemas/TimeType"
-                "400":
-                    $ref: "#/components/responses/BadRequest"
-                "401":
-                    $ref: "#/components/responses/EmployeeUnauthorized"
-                "409":
-                    description: Another time type of the company already has this name (case-insensitive).
-                    content:
-                        application/json:
-                            schema:
-                                $ref: "#/components/schemas/ErrorResponse"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
-            requestBody:
-                required: true
-                content:
-                    application/json:
-                        schema:
-                            type: object
-                            required:
-                                - name
-                                - multiplier
-                            properties:
-                                name:
-                                    type: string
-                                    minLength: 1
-                                    maxLength: 100
-                                multiplier:
-                                    type: number
-                                    minimum: 0
-                                    maximum: 999.99
-                                    multipleOf: 0.01
-                            additionalProperties: false
     /time-types/{id}:
         get:
             operationId: getTimeType
-            summary: Get a preset time type
+            summary: Get a company time type
             tags:
                 - Time Types
             description: Available to all authenticated roles in the company.
@@ -1863,7 +1797,7 @@ paths:
                       format: uuid
             responses:
                 "200":
-                    description: Get a preset time type
+                    description: Get a company time type
                     content:
                         application/json:
                             schema:
@@ -1886,10 +1820,10 @@ paths:
                     $ref: "#/components/responses/ValidationError"
         patch:
             operationId: updateTimeType
-            summary: Change a preset time type in place
+            summary: Rename, switch on or off, or change the default multiplier of a time type
             tags:
                 - Time Types
-            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. The preset is not versioned, so the name and/or the multiplier change in place and the id stays the same. At least one field is required. Projects keep the values they were created with.
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Changes in place; type and codeName never change. At least one field is required. A switched-off type keeps every record that points to it, but no new hours can be logged on it and it cannot be added to projects. The new name shows everywhere the type is used, except payroll lines, which keep a snapshot. defaultMultiplier is for WORK types only (422 for LEAVE) and does not change projects that already use the type.
             security:
                 - cookieAuth: []
             parameters:
@@ -1906,7 +1840,7 @@ paths:
                       type: string
             responses:
                 "200":
-                    description: Change a preset time type in place
+                    description: Update a company time type
                     content:
                         application/json:
                             schema:
@@ -1944,67 +1878,27 @@ paths:
                     application/json:
                         schema:
                             type: object
+                            minProperties: 1
                             properties:
                                 name:
                                     type: string
                                     minLength: 1
                                     maxLength: 100
-                                multiplier:
+                                isActive:
+                                    type: boolean
+                                defaultMultiplier:
                                     type: number
                                     minimum: 0
                                     maximum: 999.99
                                     multipleOf: 0.01
                             additionalProperties: false
-        delete:
-            operationId: deleteTimeType
-            summary: Delete a preset time type
-            tags:
-                - Time Types
-            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Hard delete; project types are not affected.
-            security:
-                - cookieAuth: []
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                      type: string
-                      format: uuid
-                - name: Origin
-                  in: header
-                  required: true
-                  schema:
-                      type: string
-            responses:
-                "200":
-                    description: Delete a preset time type
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                "401":
-                    $ref: "#/components/responses/EmployeeUnauthorized"
-                "404":
-                    $ref: "#/components/responses/NotFound"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
     /projects/{projectId}/time-types:
         get:
             operationId: listProjectTimeTypes
             summary: List the active time types of a project
             tags:
                 - Project Time Types
-            description: Available to all authenticated roles. The project must belong to the authenticated company (otherwise 404). Only active types are returned. These are the types a time entry of the project can use. A new project has none until they are created with POST.
+            description: Available to all authenticated roles. The project must belong to the authenticated company (otherwise 404). Only active versions are returned, each with the name and codeName of its company type. A time entry can use one only while timeTypeIsActive is true. A new project has none until they are added with POST.
             security:
                 - cookieAuth: []
             parameters:
@@ -2044,7 +1938,7 @@ paths:
             summary: Add a time type to a project
             tags:
                 - Project Time Types
-            description: OWNER and MANAGER of the company. A trusted Origin is required. The project must belong to the authenticated company (otherwise 404).
+            description: OWNER and MANAGER of the company. A trusted Origin is required. The project and the company type must belong to the authenticated company (otherwise 404). Only an active WORK type can be added (LEAVE responds 422, an inactive type 409), once per project. Without multiplier the type's default multiplier is used.
             security:
                 - cookieAuth: []
             parameters:
@@ -2086,7 +1980,7 @@ paths:
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "409":
-                    description: Another active time type of the project already has this name (case-insensitive), or a concurrent change conflicted.
+                    description: The company type is inactive or already active in the project, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -2100,13 +1994,12 @@ paths:
                         schema:
                             type: object
                             required:
-                                - name
-                                - multiplier
+                                - timeTypeId
                             properties:
-                                name:
+                                timeTypeId:
                                     type: string
-                                    minLength: 1
-                                    maxLength: 100
+                                    format: uuid
+                                    description: An active WORK type of the company.
                                 multiplier:
                                     type: number
                                     minimum: 0
@@ -2207,88 +2100,13 @@ paths:
                     $ref: "#/components/responses/NotFound"
                 "422":
                     $ref: "#/components/responses/ValidationError"
-    /projects/{projectId}/time-types/{id}/name:
-        patch:
-            operationId: renameProjectTimeType
-            summary: Rename a project time type in place
-            tags:
-                - Project Time Types
-            description: OWNER and MANAGER of the company. A trusted Origin is required. The project must belong to the authenticated company (otherwise 404). Only the name changes; id and multiplier stay the same.
-            security:
-                - cookieAuth: []
-            parameters:
-                - name: projectId
-                  in: path
-                  required: true
-                  schema:
-                      type: string
-                      format: uuid
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                      type: string
-                      format: uuid
-                - name: Origin
-                  in: header
-                  required: true
-                  schema:
-                      type: string
-            responses:
-                "200":
-                    description: Rename a project time type in place
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                    - timeType
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                                    timeType:
-                                        $ref: "#/components/schemas/ProjectTimeType"
-                "400":
-                    $ref: "#/components/responses/BadRequest"
-                "401":
-                    $ref: "#/components/responses/EmployeeUnauthorized"
-                "404":
-                    $ref: "#/components/responses/NotFound"
-                "409":
-                    description: Another active time type of the project already has this name (case-insensitive), or a concurrent change conflicted.
-                    content:
-                        application/json:
-                            schema:
-                                $ref: "#/components/schemas/ErrorResponse"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
-            requestBody:
-                required: true
-                content:
-                    application/json:
-                        schema:
-                            type: object
-                            required:
-                                - name
-                            properties:
-                                name:
-                                    type: string
-                                    minLength: 1
-                                    maxLength: 100
-                            additionalProperties: false
     /projects/{projectId}/time-types/{id}/multiplier:
         patch:
             operationId: updateProjectTimeTypeMultiplier
             summary: Replace a project time type with a new multiplier version
             tags:
                 - Project Time Types
-            description: OWNER and MANAGER of the company. A trusted Origin is required. The project must belong to the authenticated company (otherwise 404). Creates a new active record (new id) with the multiplier and optional new name; the current record becomes inactive so entries already logged keep their multiplier. Draft entries that use the old record keep pointing to it until they are edited.
+            description: OWNER and MANAGER of the company. A trusted Origin is required. The project must belong to the authenticated company (otherwise 404). Creates a new active record (new id) with the multiplier; the current record becomes inactive so entries already logged keep their multiplier. Draft entries that use the old record keep pointing to it until they are edited.
             security:
                 - cookieAuth: []
             parameters:
@@ -2336,7 +2154,7 @@ paths:
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "409":
-                    description: Another active time type of the project already has this name (case-insensitive), or a concurrent change conflicted.
+                    description: A concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -2357,10 +2175,6 @@ paths:
                                     minimum: 0
                                     maximum: 999.99
                                     multipleOf: 0.01
-                                name:
-                                    type: string
-                                    minLength: 1
-                                    maxLength: 100
                             additionalProperties: false
     /teams:
         get:
@@ -5059,19 +4873,37 @@ components:
             type: object
             required:
                 - id
+                - type
                 - name
-                - multiplier
+                - codeName
+                - isActive
+                - defaultMultiplier
                 - createdAt
+                - updatedAt
             properties:
                 id:
                     type: string
                     format: uuid
+                type:
+                    type: string
+                    enum: [WORK, LEAVE]
                 name:
                     type: string
-                multiplier:
+                codeName:
+                    type: string
+                    description: Stable technical identifier, unique in the company; never changes.
+                    example: overtime_work
+                isActive:
+                    type: boolean
+                defaultMultiplier:
                     type: number
-                    example: 0.8
+                    nullable: true
+                    description: WORK only, offered when the type is added to a project; null for LEAVE.
+                    example: 2
                 createdAt:
+                    type: string
+                    format: date-time
+                updatedAt:
                     type: string
                     format: date-time
             additionalProperties: false
@@ -5080,18 +4912,31 @@ components:
             required:
                 - id
                 - projectId
+                - timeTypeId
                 - name
+                - codeName
+                - timeTypeIsActive
                 - multiplier
                 - createdAt
             properties:
                 id:
                     type: string
                     format: uuid
+                    description: Id of this multiplier version; time entries use it as typeId.
                 projectId:
+                    type: string
+                    format: uuid
+                timeTypeId:
                     type: string
                     format: uuid
                 name:
                     type: string
+                    description: Name of the company type.
+                codeName:
+                    type: string
+                timeTypeIsActive:
+                    type: boolean
+                    description: Whether the company type is switched on; hours cannot be logged otherwise.
                 multiplier:
                     type: number
                     example: 0.8

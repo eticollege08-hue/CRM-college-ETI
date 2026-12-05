@@ -11,7 +11,6 @@ import {
     projectTimeTypeCreateSchema,
     projectTimeTypeMultiplierSchema,
     projectTimeTypeParamsSchema,
-    projectTimeTypeRenameSchema,
 } from "./project-time-type.schema.js";
 
 // Mounted at /projects/:projectId/time-types.
@@ -36,13 +35,6 @@ router.post(
     validateParams(projectParamsSchema),
     validateBody(projectTimeTypeCreateSchema),
     asyncCatch(projectTimeTypeController.create),
-);
-router.patch(
-    "/:id/name",
-    ...write,
-    validateParams(projectTimeTypeParamsSchema),
-    validateBody(projectTimeTypeRenameSchema),
-    asyncCatch(projectTimeTypeController.rename),
 );
 router.patch(
     "/:id/multiplier",

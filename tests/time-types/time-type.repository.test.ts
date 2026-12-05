@@ -3,35 +3,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HttpStatus } from "../../src/constants/http-status.constants.js";
 import { TIME_TYPE_MESSAGES } from "../../src/modules/time-types/time-type.constants.js";
-import {
-    TimeTypeRepository,
-    toNameKey,
-} from "../../src/modules/time-types/time-type.repository.js";
+import { TimeTypeRepository } from "../../src/modules/time-types/time-type.repository.js";
 
 import type { PrismaClient } from "@prisma/client";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
 
 const COMPANY_ID = "company-1";
-const TYPE_ID = "11111111-1111-4111-8111-111111111111";
+const TYPE_ID = "type-1";
 
 function makeRepository() {
-    const model = {
-        findMany: vi.fn(),
-        findFirst: vi.fn(),
-        create: vi.fn(),
-        update: vi.fn(),
-        delete: vi.fn(),
-    };
-    const repository = new TimeTypeRepository({
-        employeeTimeType: model,
-    } as unknown as PrismaClient);
+    const timeType = { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn() };
+    const repository = new TimeTypeRepository({ timeType } as unknown as PrismaClient);
 
-    return { model, repository };
-}
-
-function prismaError(code: string) {
-    return new Prisma.PrismaClientKnownRequestError("error", { code, clientVersion: "5" });
+    return { timeType, repository };
 }
 
 describe("TimeTypeRepository", () => {
@@ -39,73 +24,63 @@ describe("TimeTypeRepository", () => {
         vi.clearAllMocks();
     });
 
-    it("lower-cases names for the unique key", () => {
-        expect(toNameKey("Paid Day Off")).toBe("paid day off");
-    });
+    it("reads only the caller's company", async () => {
+        const { timeType, repository } = makeRepository();
 
-    it("stores the name key on create and rename, but not on a multiplier-only update", async () => {
-        const { model, repository } = makeRepository();
-
-        await repository.create(COMPANY_ID, { name: "Paid Day Off", multiplier: 0.8 });
-        await repository.update(COMPANY_ID, TYPE_ID, { name: "Day Off" });
-        await repository.update(COMPANY_ID, TYPE_ID, { multiplier: 2 });
-
-        expect(model.create.mock.calls[0]?.[0].data).toEqual({
-            name: "Paid Day Off",
-            multiplier: 0.8,
-            companyId: COMPANY_ID,
-            nameKey: "paid day off",
-        });
-        expect(model.update.mock.calls[0]?.[0].data).toEqual({
-            name: "Day Off",
-            nameKey: "day off",
-        });
-        expect(model.update.mock.calls[1]?.[0].data).toEqual({ multiplier: 2 });
-    });
-
-    it("looks names up through the key and scopes everything to the company", async () => {
-        const { model, repository } = makeRepository();
-
-        await repository.findByName(COMPANY_ID, "Work");
-        await repository.getById(COMPANY_ID, TYPE_ID);
         await repository.getList(COMPANY_ID);
-        await repository.delete(COMPANY_ID, TYPE_ID);
+        await repository.getById(COMPANY_ID, TYPE_ID);
+        await repository.findByName(COMPANY_ID, "Overtime Work");
 
-        expect(model.findFirst.mock.calls[0]?.[0].where).toEqual({
-            companyId: COMPANY_ID,
-            nameKey: "work",
-        });
-        expect(model.findFirst.mock.calls[1]?.[0].where).toEqual({
+        expect(timeType.findMany.mock.calls[0]?.[0].where).toEqual({ companyId: COMPANY_ID });
+        expect(timeType.findFirst.mock.calls[0]?.[0].where).toEqual({
             id: TYPE_ID,
             companyId: COMPANY_ID,
         });
-        expect(model.findMany.mock.calls[0]?.[0].where).toEqual({ companyId: COMPANY_ID });
-        expect(model.delete).toHaveBeenCalledWith({
-            where: { id: TYPE_ID, companyId: COMPANY_ID },
+        expect(timeType.findFirst.mock.calls[1]?.[0].where).toEqual({
+            companyId: COMPANY_ID,
+            nameKey: "overtime work",
         });
     });
 
-    it("turns a unique violation into a name conflict", async () => {
-        const { model, repository } = makeRepository();
-        model.create.mockRejectedValue(prismaError("P2002"));
-        model.update.mockRejectedValue(prismaError("P2002"));
+    it("updates the name key with the name and the policy with the default multiplier", async () => {
+        const { timeType, repository } = makeRepository();
+
+        await repository.update(COMPANY_ID, TYPE_ID, {
+            name: "Over Time",
+            isActive: false,
+            defaultMultiplier: 1.5,
+        });
+
+        expect(timeType.update.mock.calls[0]?.[0]).toMatchObject({
+            where: { id: TYPE_ID, companyId: COMPANY_ID },
+            data: {
+                name: "Over Time",
+                nameKey: "over time",
+                isActive: false,
+                workPolicy: { update: { defaultMultiplier: 1.5 } },
+            },
+        });
+    });
+
+    it("leaves name key and policy alone when they are not changed", async () => {
+        const { timeType, repository } = makeRepository();
+
+        await repository.update(COMPANY_ID, TYPE_ID, { isActive: true });
+
+        expect(timeType.update.mock.calls[0]?.[0].data).toEqual({ isActive: true });
+    });
+
+    it("maps a concurrent duplicate name to 409", async () => {
+        const { timeType, repository } = makeRepository();
+        timeType.update.mockRejectedValue(
+            new Prisma.PrismaClientKnownRequestError("dup", { code: "P2002", clientVersion: "5" }),
+        );
 
         await expect(
-            repository.create(COMPANY_ID, { name: "A", multiplier: 1 }),
+            repository.update(COMPANY_ID, TYPE_ID, { name: "Work" }),
         ).rejects.toMatchObject({
             status: HttpStatus.CONFLICT,
             message: TIME_TYPE_MESSAGES.NAME_TAKEN,
         });
-        await expect(repository.update(COMPANY_ID, TYPE_ID, { name: "A" })).rejects.toMatchObject({
-            status: HttpStatus.CONFLICT,
-        });
-    });
-
-    it("lets other database errors through", async () => {
-        const { model, repository } = makeRepository();
-        const error = prismaError("P2025");
-        model.update.mockRejectedValue(error);
-
-        await expect(repository.update(COMPANY_ID, TYPE_ID, { name: "A" })).rejects.toBe(error);
     });
 });

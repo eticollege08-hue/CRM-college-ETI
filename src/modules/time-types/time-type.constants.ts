@@ -1,10 +1,9 @@
 export const TIME_TYPE_MESSAGES = {
     NOT_FOUND: "Time type not found",
     NAME_TAKEN: "Time type with this name already exists",
-    CREATED: "Time type created",
     UPDATED: "Time type updated",
-    DELETED: "Time type deleted",
-    NO_CHANGES: "At least one of name or multiplier is required",
+    NO_CHANGES: "At least one of name, isActive or defaultMultiplier is required",
+    NOT_WORK_TYPE: "Only work time types have a default multiplier",
 };
 
 // Matches Decimal(5, 2) in the database.

@@ -12,7 +12,6 @@ export class ProjectTimeTypeController {
         this.getAll = this.getAll.bind(this);
         this.getById = this.getById.bind(this);
         this.create = this.create.bind(this);
-        this.rename = this.rename.bind(this);
         this.updateMultiplier = this.updateMultiplier.bind(this);
         this.delete = this.delete.bind(this);
     }
@@ -46,21 +45,6 @@ export class ProjectTimeTypeController {
         res.status(HttpStatus.CREATED).json({
             success: true,
             message: PROJECT_TIME_TYPE_MESSAGES.CREATED,
-            timeType,
-        });
-    }
-
-    async rename(req: Request, res: Response) {
-        const timeType = await this.service.rename(
-            getAuthUser(req).companyId,
-            String(req.params.projectId),
-            String(req.params.id),
-            req.body,
-        );
-
-        res.status(HttpStatus.OK).json({
-            success: true,
-            message: PROJECT_TIME_TYPE_MESSAGES.RENAMED,
             timeType,
         });
     }

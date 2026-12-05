@@ -14,16 +14,17 @@ export const timeTypeMultiplierSchema = z
         message: "Multiplier must have at most 2 decimal places",
     });
 
-export const timeTypeCreateSchema = z.strictObject({
-    name: timeTypeNameSchema,
-    multiplier: timeTypeMultiplierSchema,
-});
-
+// type and codeName are fixed once a type exists; types themselves come only from the seed.
 export const timeTypeUpdateSchema = z
     .strictObject({
         name: timeTypeNameSchema.optional(),
-        multiplier: timeTypeMultiplierSchema.optional(),
+        isActive: z.boolean().optional(),
+        defaultMultiplier: timeTypeMultiplierSchema.optional(),
     })
-    .refine((value) => value.name !== undefined || value.multiplier !== undefined, {
-        message: TIME_TYPE_MESSAGES.NO_CHANGES,
-    });
+    .refine(
+        (value) =>
+            value.name !== undefined ||
+            value.isActive !== undefined ||
+            value.defaultMultiplier !== undefined,
+        { message: TIME_TYPE_MESSAGES.NO_CHANGES },
+    );

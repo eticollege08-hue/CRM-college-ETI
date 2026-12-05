@@ -21,7 +21,8 @@ function makeRepository() {
         update: vi.fn(),
     };
     const project = { findFirst: vi.fn() };
-    const raw = { projectTimeType, project };
+    const timeType = { findFirst: vi.fn() };
+    const raw = { projectTimeType, project, timeType };
     const db = { ...raw, $transaction: vi.fn() };
     const repository = new ProjectTimeTypeRepository(db as unknown as PrismaClient);
 
@@ -37,38 +38,44 @@ describe("ProjectTimeTypeRepository", () => {
         vi.clearAllMocks();
     });
 
-    it("stores the lower-cased active name on create and rename", async () => {
+    it("marks a new version as the active one of its company type", async () => {
         const { raw, repository, tx } = makeRepository();
 
         await repository.create(
             COMPANY_ID,
             PROJECT_ID,
-            { name: "Paid Day Off", multiplier: 0.8 },
+            { timeTypeId: "company-type", multiplier: 0.8 },
             tx,
         );
-        await repository.rename(COMPANY_ID, PROJECT_ID, TYPE_ID, "Day Off", tx);
 
         expect(raw.projectTimeType.create.mock.calls[0]?.[0].data).toEqual({
-            name: "Paid Day Off",
+            timeTypeId: "company-type",
             multiplier: 0.8,
             companyId: COMPANY_ID,
             projectId: PROJECT_ID,
-            activeName: "paid day off",
-        });
-        expect(raw.projectTimeType.update.mock.calls[0]?.[0]).toMatchObject({
-            where: { id: TYPE_ID, companyId: COMPANY_ID, projectId: PROJECT_ID },
-            data: { name: "Day Off", activeName: "day off" },
+            activeTimeTypeId: "company-type",
         });
     });
 
-    it("releases the active name on deactivate so old versions keep their name", async () => {
+    it("releases the active slot on deactivate so old versions stay as history", async () => {
         const { raw, repository, tx } = makeRepository();
 
         await repository.deactivate(COMPANY_ID, PROJECT_ID, TYPE_ID, tx);
 
         expect(raw.projectTimeType.update.mock.calls[0]?.[0].data).toEqual({
             isActive: false,
-            activeName: null,
+            activeTimeTypeId: null,
+        });
+    });
+
+    it("reads the company type only within the company", async () => {
+        const { raw, repository, tx } = makeRepository();
+
+        await repository.getCompanyType(COMPANY_ID, "company-type", tx);
+
+        expect(raw.timeType.findFirst.mock.calls[0]?.[0].where).toEqual({
+            id: "company-type",
+            companyId: COMPANY_ID,
         });
     });
 
@@ -77,7 +84,7 @@ describe("ProjectTimeTypeRepository", () => {
 
         await repository.getActiveList(COMPANY_ID, PROJECT_ID, tx);
         await repository.getActiveById(COMPANY_ID, PROJECT_ID, TYPE_ID, tx);
-        await repository.findActiveByName(COMPANY_ID, PROJECT_ID, "Work", tx);
+        await repository.findActiveByTimeType(COMPANY_ID, PROJECT_ID, "company-type", tx);
         await repository.projectExists(COMPANY_ID, PROJECT_ID, tx);
 
         expect(raw.projectTimeType.findMany.mock.calls[0]?.[0].where).toEqual({
@@ -94,7 +101,7 @@ describe("ProjectTimeTypeRepository", () => {
         expect(raw.projectTimeType.findFirst.mock.calls[1]?.[0].where).toEqual({
             companyId: COMPANY_ID,
             projectId: PROJECT_ID,
-            activeName: "work",
+            activeTimeTypeId: "company-type",
         });
         expect(raw.project.findFirst.mock.calls[0]?.[0].where).toEqual({
             id: PROJECT_ID,
@@ -117,13 +124,13 @@ describe("ProjectTimeTypeRepository", () => {
             });
         });
 
-        it("turns a unique violation into a name conflict", async () => {
+        it("turns a unique violation into an already-added conflict", async () => {
             const { db, repository } = makeRepository();
             db.$transaction.mockRejectedValue(prismaError("P2002"));
 
             await expect(repository.transaction(vi.fn())).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
-                message: PROJECT_TIME_TYPE_MESSAGES.NAME_TAKEN,
+                message: PROJECT_TIME_TYPE_MESSAGES.ALREADY_ADDED,
             });
             expect(db.$transaction).toHaveBeenCalledTimes(1);
         });

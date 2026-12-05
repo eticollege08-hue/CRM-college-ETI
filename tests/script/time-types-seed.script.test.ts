@@ -1,77 +1,90 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import prisma from "../../src/config/prisma.config.js";
-import { DEFAULT_TIME_TYPES, seedTimeTypes } from "../../src/scripts/time-types-seed.script.js";
+import {
+    provisionTimeTypes,
+    seedTimeTypes,
+    SYSTEM_TIME_TYPES,
+} from "../../src/scripts/time-types-seed.script.js";
 
 vi.mock("#config/prisma.config.js", () => ({
     default: {
         $disconnect: vi.fn(),
         company: { findMany: vi.fn() },
-        employeeTimeType: { findMany: vi.fn(), createMany: vi.fn() },
+        timeType: { createMany: vi.fn(), findMany: vi.fn() },
+        workTimePolicy: { createMany: vi.fn() },
     },
 }));
 
-describe("seedTimeTypes", () => {
+const COMPANY_ID = "company-1";
+
+describe("time types seed", () => {
     afterEach(() => {
         vi.mocked(prisma.company.findMany).mockReset();
-        vi.mocked(prisma.employeeTimeType.findMany).mockReset();
-        vi.mocked(prisma.employeeTimeType.createMany).mockReset();
+        vi.mocked(prisma.timeType.createMany).mockReset();
+        vi.mocked(prisma.timeType.findMany).mockReset();
+        vi.mocked(prisma.workTimePolicy.createMany).mockReset();
     });
 
-    it("creates all default time types for a company without types", async () => {
-        vi.mocked(prisma.company.findMany).mockResolvedValue([{ id: "company-1" }] as never);
-        vi.mocked(prisma.employeeTimeType.findMany).mockResolvedValue([]);
+    it("creates every system type and skips ones the company already has", async () => {
+        vi.mocked(prisma.timeType.findMany).mockResolvedValue([]);
 
-        await seedTimeTypes();
+        await provisionTimeTypes(COMPANY_ID);
 
-        expect(prisma.company.findMany).toHaveBeenCalledWith({
-            where: { deletedAt: null },
-            select: { id: true },
-        });
-        expect(prisma.employeeTimeType.createMany).toHaveBeenCalledWith({
-            data: DEFAULT_TIME_TYPES.map((type) => ({
-                ...type,
-                companyId: "company-1",
-                nameKey: type.name.toLowerCase(),
+        expect(prisma.timeType.createMany).toHaveBeenCalledWith({
+            data: SYSTEM_TIME_TYPES.map(({ codeName, type, name }) => ({
+                companyId: COMPANY_ID,
+                codeName,
+                type,
+                name,
+                nameKey: name.toLowerCase(),
             })),
+            skipDuplicates: true,
+        });
+        expect(prisma.workTimePolicy.createMany).not.toHaveBeenCalled();
+    });
+
+    it("adds default policies only to system WORK types that have none", async () => {
+        vi.mocked(prisma.timeType.findMany).mockResolvedValue([
+            { id: "type-overtime", codeName: "overtime_work" },
+        ] as never);
+
+        await provisionTimeTypes(COMPANY_ID);
+
+        expect(vi.mocked(prisma.timeType.findMany).mock.calls[0]?.[0]?.where).toMatchObject({
+            companyId: COMPANY_ID,
+            type: "WORK",
+            workPolicy: null,
+        });
+        expect(prisma.workTimePolicy.createMany).toHaveBeenCalledWith({
+            data: [{ timeTypeId: "type-overtime", companyId: COMPANY_ID, defaultMultiplier: 2 }],
             skipDuplicates: true,
         });
     });
 
-    it("skips names the company already has, whatever the case", async () => {
-        vi.mocked(prisma.company.findMany).mockResolvedValue([{ id: "company-1" }] as never);
-        vi.mocked(prisma.employeeTimeType.findMany).mockResolvedValue([
-            { name: "work" },
-            { name: "Training" },
+    it("provisions every company that is not deleted", async () => {
+        vi.mocked(prisma.company.findMany).mockResolvedValue([
+            { id: "company-1" },
+            { id: "company-2" },
         ] as never);
+        vi.mocked(prisma.timeType.findMany).mockResolvedValue([]);
 
         await seedTimeTypes();
 
-        const call = vi.mocked(prisma.employeeTimeType.createMany).mock.calls[0]?.[0];
-        const names = Array.isArray(call?.data) ? call.data.map((type) => type.name) : [];
-        expect(names).toHaveLength(DEFAULT_TIME_TYPES.length - 2);
-        expect(names).not.toContain("Work");
-        expect(names).not.toContain("Training");
+        expect(vi.mocked(prisma.company.findMany).mock.calls[0]?.[0]?.where).toEqual({
+            deletedAt: null,
+        });
+        expect(prisma.timeType.createMany).toHaveBeenCalledTimes(2);
     });
 
-    it("does not write when every default type already exists", async () => {
-        vi.mocked(prisma.company.findMany).mockResolvedValue([{ id: "company-1" }] as never);
-        vi.mocked(prisma.employeeTimeType.findMany).mockResolvedValue(
-            DEFAULT_TIME_TYPES.map((type) => ({ name: type.name })) as never,
-        );
+    it("defines unique code names, WORK multipliers and no LEAVE multipliers", () => {
+        const codes = SYSTEM_TIME_TYPES.map((type) => type.codeName);
 
-        await seedTimeTypes();
-
-        expect(prisma.employeeTimeType.createMany).not.toHaveBeenCalled();
-    });
-
-    it("keeps unique names with configured multipliers", () => {
-        const names = DEFAULT_TIME_TYPES.map((type) => type.name);
-
-        expect(new Set(names).size).toBe(names.length);
-        expect(DEFAULT_TIME_TYPES).toHaveLength(12);
-        expect(DEFAULT_TIME_TYPES.find((type) => type.name === "Paid Day Off")?.multiplier).toBe(
-            0.8,
-        );
+        expect(new Set(codes).size).toBe(codes.length);
+        expect(codes.every((code) => /^[a-z0-9_]+$/.test(code))).toBe(true);
+        for (const type of SYSTEM_TIME_TYPES) {
+            expect(type.defaultMultiplier !== undefined).toBe(type.type === "WORK");
+        }
+        expect(SYSTEM_TIME_TYPES.filter((type) => type.type === "LEAVE")).toHaveLength(7);
     });
 });
