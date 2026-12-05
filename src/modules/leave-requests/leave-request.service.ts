@@ -1,0 +1,389 @@
+import { Temporal } from "@js-temporal/polyfill";
+
+import { HttpStatus } from "#constants/http-status.constants.js";
+import {
+    employeePersonalDataService,
+    salaryScopeWhere,
+} from "#modules/employees/employee-personal-data.service.js";
+import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
+import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
+import { ApiError } from "#utils/error.util.js";
+import {
+    dateFromDb,
+    dateToDb,
+    localDate,
+    startOfLocalDay,
+    todayLocal,
+    workingDays,
+} from "#utils/leave-accrual.util.js";
+
+import { LEAVE_REQUEST_MAX_SPAN_DAYS, LEAVE_REQUEST_MESSAGES } from "./leave-request.constants.js";
+import { leaveRequestRepository } from "./leave-request.repository.js";
+
+import type { Prisma } from "@prisma/client";
+import type { EmployeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
+import type { HierarchyService } from "#modules/hierarchy/hierarchy.service.js";
+import type { LeaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
+import type { JWT } from "#types/common.types.js";
+import type { LeaveRequestRepository, LeaveRequestRow } from "./leave-request.repository.js";
+import type {
+    LeaveRequestCreateInput,
+    LeaveRequestListQuery,
+    LeaveRequestRejectInput,
+} from "./leave-request.types.js";
+
+type Actor = Pick<JWT, "userId" | "role" | "companyId">;
+type Tx = Prisma.TransactionClient;
+type Period = { startDate: Temporal.PlainDate; endDate: Temporal.PlainDate };
+
+function notFound(): never {
+    throw new ApiError(HttpStatus.NOT_FOUND, LEAVE_REQUEST_MESSAGES.NOT_FOUND);
+}
+
+function conflict(message: string): never {
+    throw new ApiError(HttpStatus.CONFLICT, message);
+}
+
+function unprocessable(message: string, field: string): never {
+    throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, message, [{ field, message }]);
+}
+
+export function serializeLeaveRequest(row: LeaveRequestRow) {
+    const { balance, startDate, endDate, ...rest } = row;
+
+    return {
+        ...rest,
+        startDate: dateFromDb(startDate).toString(),
+        endDate: dateFromDb(endDate).toString(),
+        name: balance.timeType.name,
+        codeName: balance.timeType.codeName,
+    };
+}
+
+// Whole-day leave of the signed-in employee: PENDING → APPROVED/REJECTED by the reviewer,
+// CANCELLED by the employee, COMPLETED after the last day (see LeaveBalanceService.settle,
+// which consumes approved days as they come).
+export class LeaveRequestService {
+    constructor(
+        private readonly repository: LeaveRequestRepository = leaveRequestRepository,
+        private readonly leaveBalances: LeaveBalanceService = leaveBalanceService,
+        private readonly hierarchy: HierarchyService = hierarchyService,
+        private readonly personalData: EmployeePersonalDataService = employeePersonalDataService,
+    ) {}
+
+    async create(actor: Actor, data: LeaveRequestCreateInput) {
+        const employeeId = await this.getActorEmployeeIdOrThrow(actor);
+        const period = {
+            startDate: Temporal.PlainDate.from(data.startDate),
+            endDate: Temporal.PlainDate.from(data.endDate),
+        };
+        const days = this.countDays(period);
+
+        return await this.repository.transaction(async (tx) => {
+            const type = await this.repository.getLeaveType(actor.companyId, data.timeTypeId, tx);
+            if (!type) {
+                throw new ApiError(HttpStatus.NOT_FOUND, LEAVE_REQUEST_MESSAGES.TYPE_NOT_FOUND);
+            }
+            if (type.type !== "LEAVE") {
+                unprocessable(LEAVE_REQUEST_MESSAGES.NOT_LEAVE_TYPE, "timeTypeId");
+            }
+            if (!type.isActive) conflict(LEAVE_REQUEST_MESSAGES.TYPE_INACTIVE);
+
+            // Opens the balance if it is missing and brings it up to date.
+            await this.leaveBalances.settle(actor.companyId, { employeeId }, tx);
+            await this.assertDaysFree(actor.companyId, employeeId, period, null, tx);
+            await this.assertBalance(
+                actor.companyId,
+                { employeeId, timeTypeId: data.timeTypeId, days },
+                null,
+                tx,
+            );
+
+            const created = await this.repository.create(
+                actor.companyId,
+                {
+                    employeeId,
+                    timeTypeId: data.timeTypeId,
+                    startDate: dateToDb(period.startDate),
+                    endDate: dateToDb(period.endDate),
+                    days,
+                    ...(data.comment === undefined ? {} : { comment: data.comment }),
+                },
+                tx,
+            );
+
+            return serializeLeaveRequest(created);
+        });
+    }
+
+    async getById(actor: Actor, id: string) {
+        const row = await this.repository.getById(actor.companyId, id);
+        if (!row) notFound();
+        await this.assertCanView(actor, row.employeeId);
+        const settled = await this.repository.transaction(async (tx) => {
+            await this.leaveBalances.settle(actor.companyId, { employeeId: row.employeeId }, tx);
+            return await this.repository.getById(actor.companyId, id, tx);
+        });
+        if (!settled) notFound();
+
+        return serializeLeaveRequest(settled);
+    }
+
+    // Without employeeId: every request the caller may see (OWNER/HR the company, a MANAGER also
+    // direct subordinates, everyone their own) — the reviewer's inbox with status=PENDING.
+    async list(actor: Actor, query: LeaveRequestListQuery) {
+        if (query.from && query.to && query.from > query.to) {
+            unprocessable(LEAVE_REQUEST_MESSAGES.INVALID_RANGE, "to");
+        }
+
+        let scope: Prisma.EmployeeLeaveRequestWhereInput;
+        if (query.employeeId) {
+            await this.assertCanView(actor, query.employeeId);
+            scope = { employeeId: query.employeeId };
+            await this.repository.transaction((tx) =>
+                this.leaveBalances.settle(actor.companyId, { employeeId: query.employeeId }, tx),
+            );
+        } else {
+            const viewScope = await this.personalData.getSalaryViewScope(actor);
+            if (!viewScope) notFound();
+            scope = { balance: { employee: salaryScopeWhere(viewScope) } };
+        }
+
+        const rows = await this.repository.list(
+            actor.companyId,
+            {
+                ...scope,
+                ...(query.status ? { status: query.status } : {}),
+                ...(query.to
+                    ? { startDate: { lte: dateToDb(Temporal.PlainDate.from(query.to)) } }
+                    : {}),
+                ...(query.from
+                    ? { endDate: { gte: dateToDb(Temporal.PlainDate.from(query.from)) } }
+                    : {}),
+            },
+            { skip: (query.page - 1) * query.limit, take: query.limit + 1 },
+        );
+
+        return {
+            leaveRequests: rows.slice(0, query.limit).map(serializeLeaveRequest),
+            hasNext: rows.length > query.limit,
+            page: query.page,
+            limit: query.limit,
+        };
+    }
+
+    async approve(actor: Actor, id: string) {
+        const reviewerId = await this.getActorEmployeeIdOrThrow(actor);
+
+        return await this.repository.transaction(async (tx) => {
+            const request = await this.getReviewableOrThrow(actor, reviewerId, id, tx);
+            const type = await this.repository.getLeaveType(
+                actor.companyId,
+                request.timeTypeId,
+                tx,
+            );
+            if (!type?.isActive) conflict(LEAVE_REQUEST_MESSAGES.TYPE_INACTIVE);
+
+            const period = {
+                startDate: dateFromDb(request.startDate),
+                endDate: dateFromDb(request.endDate),
+            };
+            await this.leaveBalances.settle(
+                actor.companyId,
+                { employeeId: request.employeeId },
+                tx,
+            );
+            await this.assertNoWorkTime(actor.companyId, request.employeeId, period, tx);
+            await this.assertBalance(actor.companyId, request, request.id, tx);
+
+            const changed = await this.repository.transition(
+                actor.companyId,
+                id,
+                "PENDING",
+                {
+                    status: "APPROVED",
+                    reviewedById: reviewerId,
+                    reviewedAt: new Date(),
+                    rejectionReason: null,
+                },
+                tx,
+            );
+            if (!changed) conflict(LEAVE_REQUEST_MESSAGES.NOT_PENDING);
+            // Days that have already come are consumed at once.
+            await this.leaveBalances.settle(
+                actor.companyId,
+                { employeeId: request.employeeId, timeTypeId: request.timeTypeId },
+                tx,
+            );
+
+            return await this.getUpdatedOrThrow(actor.companyId, id, tx);
+        });
+    }
+
+    async reject(actor: Actor, id: string, { rejectionReason }: LeaveRequestRejectInput) {
+        const reviewerId = await this.getActorEmployeeIdOrThrow(actor);
+
+        return await this.repository.transaction(async (tx) => {
+            await this.getReviewableOrThrow(actor, reviewerId, id, tx);
+            const changed = await this.repository.transition(
+                actor.companyId,
+                id,
+                "PENDING",
+                {
+                    status: "REJECTED",
+                    reviewedById: reviewerId,
+                    reviewedAt: new Date(),
+                    rejectionReason,
+                },
+                tx,
+            );
+            if (!changed) conflict(LEAVE_REQUEST_MESSAGES.NOT_PENDING);
+
+            return await this.getUpdatedOrThrow(actor.companyId, id, tx);
+        });
+    }
+
+    // The employee withdraws a pending request, or an approved one before its first day; days
+    // already taken are never given back.
+    async cancel(actor: Actor, id: string) {
+        const employeeId = await this.getActorEmployeeIdOrThrow(actor);
+
+        return await this.repository.transaction(async (tx) => {
+            const request = await this.repository.getById(actor.companyId, id, tx);
+            if (!request || request.employeeId !== employeeId) notFound();
+
+            const notStarted =
+                Temporal.PlainDate.compare(dateFromDb(request.startDate), todayLocal()) > 0;
+            const cancellable =
+                request.status === "PENDING" || (request.status === "APPROVED" && notStarted);
+            if (!cancellable) conflict(LEAVE_REQUEST_MESSAGES.NOT_CANCELLABLE);
+
+            const changed = await this.repository.transition(
+                actor.companyId,
+                id,
+                request.status,
+                { status: "CANCELLED", cancelledAt: new Date() },
+                tx,
+            );
+            if (!changed) conflict(LEAVE_REQUEST_MESSAGES.NOT_CANCELLABLE);
+
+            return await this.getUpdatedOrThrow(actor.companyId, id, tx);
+        });
+    }
+
+    private countDays(period: Period) {
+        if (Temporal.PlainDate.compare(period.startDate, period.endDate) > 0) {
+            unprocessable(LEAVE_REQUEST_MESSAGES.INVALID_RANGE, "endDate");
+        }
+        if (period.startDate.until(period.endDate).days + 1 > LEAVE_REQUEST_MAX_SPAN_DAYS) {
+            unprocessable(LEAVE_REQUEST_MESSAGES.TOO_LONG, "endDate");
+        }
+        const days = workingDays(period.startDate, period.endDate).length;
+        if (days === 0) unprocessable(LEAVE_REQUEST_MESSAGES.NO_WORKING_DAYS, "startDate");
+
+        return days;
+    }
+
+    private async assertDaysFree(
+        companyId: string,
+        employeeId: string,
+        period: Period,
+        exceptId: string | null,
+        tx: Tx,
+    ) {
+        const range = { startDate: dateToDb(period.startDate), endDate: dateToDb(period.endDate) };
+        if (await this.repository.hasOverlap(companyId, employeeId, range, exceptId, tx)) {
+            conflict(LEAVE_REQUEST_MESSAGES.OVERLAP);
+        }
+        await this.assertNoWorkTime(companyId, employeeId, period, tx);
+    }
+
+    // A leave day (Mon–Fri) cannot also carry logged work; weekend work inside the period is fine.
+    private async assertNoWorkTime(companyId: string, employeeId: string, period: Period, tx: Tx) {
+        const starts = await this.repository.getWorkTimeStarts(
+            companyId,
+            employeeId,
+            startOfLocalDay(period.startDate),
+            startOfLocalDay(period.endDate.add({ days: 1 })),
+            tx,
+        );
+        if (starts.some((startedAt) => localDate(startedAt).dayOfWeek < 6)) {
+            conflict(LEAVE_REQUEST_MESSAGES.WORK_TIME_CONFLICT);
+        }
+    }
+
+    // Types with a balance cannot promise more days than are left after other approved
+    // requests, unless the policy allows going negative.
+    private async assertBalance(
+        companyId: string,
+        request: { employeeId: string; timeTypeId: string; days: number },
+        exceptId: string | null,
+        tx: Tx,
+    ) {
+        const type = await this.repository.getLeaveType(companyId, request.timeTypeId, tx);
+        const policy = type?.leavePolicy;
+        if (!policy?.hasBalance || policy.allowNegativeBalance) return;
+
+        const balance = await this.repository.getBalance(
+            companyId,
+            request.employeeId,
+            request.timeTypeId,
+            tx,
+        );
+        const reserved = await this.repository.getReservedDays(
+            companyId,
+            request.employeeId,
+            request.timeTypeId,
+            exceptId,
+            tx,
+        );
+        const available = Number(balance?.balance.toString() ?? 0) - reserved;
+        if (available < request.days) conflict(LEAVE_REQUEST_MESSAGES.INSUFFICIENT_BALANCE);
+    }
+
+    // The direct manager reviews; an employee without one is reviewed by an OWNER. Nobody
+    // reviews their own request. Anyone else gets 404.
+    private async getReviewableOrThrow(actor: Actor, reviewerId: string, id: string, tx: Tx) {
+        const request = await this.repository.getById(actor.companyId, id, tx);
+        if (!request) notFound();
+        if (request.employeeId === reviewerId) {
+            await this.assertCanView(actor, request.employeeId);
+            conflict(LEAVE_REQUEST_MESSAGES.SELF_REVIEW);
+        }
+
+        const mayReview = (await this.repository.hasManager(
+            actor.companyId,
+            request.employeeId,
+            tx,
+        ))
+            ? await this.hierarchy.isManager(request.employeeId, reviewerId, actor.companyId)
+            : actor.role === "OWNER";
+        if (!mayReview) notFound();
+        if (request.status !== "PENDING") conflict(LEAVE_REQUEST_MESSAGES.NOT_PENDING);
+
+        return request;
+    }
+
+    private async assertCanView(actor: Actor, employeeId: string) {
+        const employee = await this.repository.getEmployee(actor.companyId, employeeId);
+        if (!employee || !(await this.personalData.mayAccess(actor, employee, "salary", "view"))) {
+            notFound();
+        }
+    }
+
+    private async getActorEmployeeIdOrThrow(actor: Actor) {
+        const employeeId = await this.repository.getActorEmployeeId(actor.companyId, actor.userId);
+        if (!employeeId) notFound();
+
+        return employeeId;
+    }
+
+    private async getUpdatedOrThrow(companyId: string, id: string, tx: Tx) {
+        const row = await this.repository.getById(companyId, id, tx);
+        if (!row) notFound();
+
+        return serializeLeaveRequest(row);
+    }
+}
+
+export const leaveRequestService = new LeaveRequestService();

@@ -1,3 +1,5 @@
+import { Temporal } from "@js-temporal/polyfill";
+
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { employeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
 import { userAccountService } from "#modules/user-accounts/user-account.service.js";
@@ -8,7 +10,9 @@ import {
     dateFromDb,
     dateToDb,
     localDate,
+    minDate,
     todayLocal,
+    workingDays,
 } from "#utils/leave-accrual.util.js";
 
 import {
@@ -18,13 +22,16 @@ import {
 } from "./leave-balance.constants.js";
 import { leaveBalanceRepository } from "./leave-balance.repository.js";
 
-import type { Temporal } from "@js-temporal/polyfill";
 import type { LeaveAccrualUnit, Prisma } from "@prisma/client";
 import type { EmployeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
 import type { UserAccountService } from "#modules/user-accounts/user-account.service.js";
 import type { JWT } from "#types/common.types.js";
 import type { AccrualSchedule } from "#utils/leave-accrual.util.js";
-import type { LeaveBalanceRepository, LeaveBalanceRow } from "./leave-balance.repository.js";
+import type {
+    LeaveBalanceRepository,
+    LeaveBalanceRow,
+    UsableLeaveRequest,
+} from "./leave-balance.repository.js";
 import type { LeaveTransactionListQuery } from "./leave-balance.types.js";
 
 type Actor = Pick<JWT, "userId" | "role" | "companyId">;
@@ -55,13 +62,13 @@ function sameSchedule(a: AccrualSchedule | null, b: AccrualSchedule | null) {
     return a?.interval === b?.interval && a?.unit === b?.unit;
 }
 
-// Accrual stops at the dismissal day.
-function accrualLimit(row: LeaveBalanceRow, today: Temporal.PlainDate) {
-    const { deletedAt } = row.employee;
-    if (!deletedAt) return today;
-    const dismissed = localDate(deletedAt);
+// Accrual and leave usage stop at the dismissal day.
+function untilDismissal(deletedAt: Date | null, day: Temporal.PlainDate) {
+    return deletedAt ? minDate(localDate(deletedAt), day) : day;
+}
 
-    return dismissed.until(today).sign < 0 ? today : dismissed;
+function accrualLimit(row: LeaveBalanceRow, today: Temporal.PlainDate) {
+    return untilDismissal(row.employee.deletedAt, today);
 }
 
 function serializeBalance(row: LeaveBalanceRow, today: Temporal.PlainDate) {
@@ -168,6 +175,14 @@ export class LeaveBalanceService {
         await this.repository.createMissing(companyId, tx, filter.employeeId);
         const rows = await this.repository.getBalances(companyId, filter, tx);
         for (const row of rows) await this.settleBalance(companyId, row, tx, today);
+
+        const requests = await this.repository.getUsableRequests(
+            companyId,
+            filter,
+            dateToDb(today),
+            tx,
+        );
+        for (const request of requests) await this.useLeaveDays(companyId, request, tx, today);
     }
 
     // Called inside the transaction that changes a LEAVE policy, around the write: `before`
@@ -261,6 +276,54 @@ export class LeaveBalanceService {
             row.accruedPeriods,
             completed,
             fromCents(amount * transactions.length),
+            transactions,
+            tx,
+        );
+        if (!applied) {
+            throw new ApiError(HttpStatus.CONFLICT, LEAVE_BALANCE_MESSAGES.TRANSACTION_CONFLICT);
+        }
+    }
+
+    // Consumes the approved Mon–Fri days that have come (one USAGE row per day for types with a
+    // balance) and completes the request after its last day.
+    private async useLeaveDays(
+        companyId: string,
+        request: UsableLeaveRequest,
+        tx: Tx,
+        today: Temporal.PlainDate,
+    ) {
+        const end = untilDismissal(request.balance.employee.deletedAt, dateFromDb(request.endDate));
+        const last = minDate(end, today);
+        const from = request.usedThrough
+            ? dateFromDb(request.usedThrough).add({ days: 1 })
+            : dateFromDb(request.startDate);
+        const consumes = Temporal.PlainDate.compare(from, last) <= 0;
+        const days = consumes ? workingDays(from, last) : [];
+        const completed = Temporal.PlainDate.compare(today, end) >= 0;
+        if (days.length === 0 && !completed && !consumes) return;
+
+        const transactions = request.balance.timeType.leavePolicy?.hasBalance
+            ? days.map((day) => ({
+                  type: "USAGE" as const,
+                  amount: "-1.00",
+                  description: LEAVE_TRANSACTION_DESCRIPTIONS.usage(day.toString()),
+                  idempotencyKey: leaveTransactionKey.usage(request.id, day.toString()),
+                  leaveRequestId: request.id,
+              }))
+            : [];
+        const applied = await this.repository.applyUsage(
+            {
+                companyId,
+                employeeId: request.employeeId,
+                timeTypeId: request.timeTypeId,
+                balanceId: request.balance.id,
+            },
+            request,
+            {
+                usedThrough: consumes ? dateToDb(last) : request.usedThrough,
+                usedDays: request.usedDays + days.length,
+                completed,
+            },
             transactions,
             tx,
         );

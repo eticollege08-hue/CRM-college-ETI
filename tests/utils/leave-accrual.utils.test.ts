@@ -7,6 +7,8 @@ import {
     dateFromDb,
     dateToDb,
     localDate,
+    startOfLocalDay,
+    workingDays,
 } from "../../src/utils/leave-accrual.util.js";
 
 const date = (value: string) => Temporal.PlainDate.from(value);
@@ -46,5 +48,19 @@ describe("leave accrual util", () => {
         expect(dateToDb(date("2026-12-05")).toISOString()).toBe("2026-12-05T00:00:00.000Z");
         expect(dateFromDb(new Date("2026-12-05T00:00:00.000Z")).toString()).toBe("2026-12-05");
         expect(localDate(new Date("2026-12-04T22:30:00.000Z")).toString()).toBe("2026-12-05");
+    });
+
+    it("lists Mon–Fri days of an inclusive range", () => {
+        expect(workingDays(date("2026-12-11"), date("2026-12-15")).map(String)).toEqual([
+            "2026-12-11",
+            "2026-12-14",
+            "2026-12-15",
+        ]);
+        expect(workingDays(date("2026-12-12"), date("2026-12-13"))).toEqual([]);
+    });
+
+    it("starts a local day at Kyiv midnight", () => {
+        expect(startOfLocalDay(date("2026-12-14")).toISOString()).toBe("2026-12-13T22:00:00.000Z");
+        expect(startOfLocalDay(date("2027-07-01")).toISOString()).toBe("2027-06-30T21:00:00.000Z");
     });
 });

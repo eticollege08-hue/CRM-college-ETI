@@ -12,6 +12,7 @@ export const TIME_ENTRY_MESSAGES = {
     PAYROLL_CLOSED: "The payroll for this period is closed; time entries in it cannot be changed",
     INVALID_RANGE: "Range start must not be later than range end",
     OVERLAP: "Time entry overlaps another entry of this employee",
+    ON_LEAVE: "The employee has a leave request on this day",
     NOT_EDITABLE: "Only draft or rejected time entries can be edited",
     NO_PAYROLL: "No payroll covers this time entry; create the payroll for its period first",
     NOT_DELETABLE: "Only draft time entries can be deleted",

@@ -89,6 +89,8 @@ function makeService(rows = [balanceRow()]) {
         applyAccrual: vi.fn().mockResolvedValue(true),
         rebase: vi.fn(),
         getTransactions: vi.fn(),
+        getUsableRequests: vi.fn().mockResolvedValue([]),
+        applyUsage: vi.fn().mockResolvedValue(true),
     };
     const personalData = { mayAccess: vi.fn().mockResolvedValue(true) };
     const userAccounts = {
@@ -247,6 +249,140 @@ describe("LeaveBalanceService", () => {
             ).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
                 message: LEAVE_BALANCE_MESSAGES.TRANSACTION_CONFLICT,
+            });
+        });
+    });
+
+    describe("leave usage", () => {
+        function usableRequest(
+            overrides: Partial<{
+                usedThrough: string | null;
+                usedDays: number;
+                hasBalance: boolean;
+                deletedAt: Date | null;
+            }> = {},
+        ) {
+            return {
+                id: "request-1",
+                employeeId: EMPLOYEE_ID,
+                timeTypeId: TYPE_ID,
+                // Mon 2026-12-14 – Sun 2026-12-20.
+                startDate: new Date("2026-12-14T00:00:00.000Z"),
+                endDate: new Date("2026-12-20T00:00:00.000Z"),
+                usedDays: overrides.usedDays ?? 0,
+                usedThrough:
+                    overrides.usedThrough == null
+                        ? null
+                        : new Date(`${overrides.usedThrough}T00:00:00.000Z`),
+                balance: {
+                    id: "balance-1",
+                    employee: { deletedAt: overrides.deletedAt ?? null },
+                    timeType: { leavePolicy: { hasBalance: overrides.hasBalance ?? true } },
+                },
+            };
+        }
+
+        it("reads approved requests that have started", async () => {
+            const { repository, service, tx } = makeService([]);
+
+            await service.settle(COMPANY_ID, { employeeId: EMPLOYEE_ID }, tx, day("2026-12-16"));
+
+            expect(repository.getUsableRequests).toHaveBeenCalledWith(
+                COMPANY_ID,
+                { employeeId: EMPLOYEE_ID },
+                new Date("2026-12-16T00:00:00.000Z"),
+                tx,
+            );
+        });
+
+        it("uses each weekday that has come, once, with one USAGE row per day", async () => {
+            const { repository, service, tx } = makeService([]);
+            repository.getUsableRequests.mockResolvedValue([
+                usableRequest({ usedThrough: "2026-12-14", usedDays: 1 }),
+            ]);
+
+            await service.settle(COMPANY_ID, {}, tx, day("2026-12-16"));
+
+            const [key, request, data, rows] = repository.applyUsage.mock.calls[0] ?? [];
+            expect(key).toMatchObject({ balanceId: "balance-1", employeeId: EMPLOYEE_ID });
+            expect(request).toMatchObject({ id: "request-1" });
+            expect(data).toEqual({
+                usedThrough: new Date("2026-12-16T00:00:00.000Z"),
+                usedDays: 3,
+                completed: false,
+            });
+            expect(rows).toEqual([
+                {
+                    type: "USAGE",
+                    amount: "-1.00",
+                    description: "Leave on 2026-12-15",
+                    idempotencyKey: "usage:request-1:2026-12-15",
+                    leaveRequestId: "request-1",
+                },
+                {
+                    type: "USAGE",
+                    amount: "-1.00",
+                    description: "Leave on 2026-12-16",
+                    idempotencyKey: "usage:request-1:2026-12-16",
+                    leaveRequestId: "request-1",
+                },
+            ]);
+        });
+
+        it("completes the request on its last day, weekends using nothing", async () => {
+            const { repository, service, tx } = makeService([]);
+            repository.getUsableRequests.mockResolvedValue([
+                usableRequest({ usedThrough: "2026-12-18", usedDays: 5 }),
+            ]);
+
+            await service.settle(COMPANY_ID, {}, tx, day("2026-12-21"));
+
+            expect(repository.applyUsage.mock.calls[0]?.slice(2, 4)).toEqual([
+                { usedThrough: new Date("2026-12-20T00:00:00.000Z"), usedDays: 5, completed: true },
+                [],
+            ]);
+        });
+
+        it("records days without USAGE rows for a type without balance", async () => {
+            const { repository, service, tx } = makeService([]);
+            repository.getUsableRequests.mockResolvedValue([usableRequest({ hasBalance: false })]);
+
+            await service.settle(COMPANY_ID, {}, tx, day("2026-12-15"));
+
+            expect(repository.applyUsage.mock.calls[0]?.slice(2, 4)).toEqual([
+                {
+                    usedThrough: new Date("2026-12-15T00:00:00.000Z"),
+                    usedDays: 2,
+                    completed: false,
+                },
+                [],
+            ]);
+        });
+
+        it("stops at the dismissal day and completes the request", async () => {
+            const { repository, service, tx } = makeService([]);
+            repository.getUsableRequests.mockResolvedValue([
+                usableRequest({ deletedAt: new Date("2026-12-15T12:00:00.000Z") }),
+            ]);
+
+            await service.settle(COMPANY_ID, {}, tx, day("2026-12-17"));
+
+            expect(repository.applyUsage.mock.calls[0]?.[2]).toEqual({
+                usedThrough: new Date("2026-12-15T00:00:00.000Z"),
+                usedDays: 2,
+                completed: true,
+            });
+        });
+
+        it("turns a concurrent usage into a 409", async () => {
+            const { repository, service, tx } = makeService([]);
+            repository.getUsableRequests.mockResolvedValue([usableRequest()]);
+            repository.applyUsage.mockResolvedValue(false);
+
+            await expect(
+                service.settle(COMPANY_ID, {}, tx, day("2026-12-14")),
+            ).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
             });
         });
     });

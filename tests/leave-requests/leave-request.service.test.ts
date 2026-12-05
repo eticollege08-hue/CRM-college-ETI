@@ -1,0 +1,452 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { HttpStatus } from "../../src/constants/http-status.constants.js";
+import { LEAVE_REQUEST_MESSAGES } from "../../src/modules/leave-requests/leave-request.constants.js";
+import { LeaveRequestService } from "../../src/modules/leave-requests/leave-request.service.js";
+
+import type { LeaveRequestStatus, Role } from "@prisma/client";
+import type { EmployeePersonalDataService } from "../../src/modules/employees/employee-personal-data.service.js";
+import type { HierarchyService } from "../../src/modules/hierarchy/hierarchy.service.js";
+import type { LeaveBalanceService } from "../../src/modules/leave-balances/leave-balance.service.js";
+import type { LeaveRequestRepository } from "../../src/modules/leave-requests/leave-request.repository.js";
+
+vi.mock("#config/prisma.config.js", () => ({ default: {} }));
+
+const COMPANY_ID = "company-1";
+const EMPLOYEE_ID = "22222222-2222-4222-8222-222222222222";
+const MANAGER_ID = "33333333-3333-4333-8333-333333333333";
+const TYPE_ID = "11111111-1111-4111-8111-111111111111";
+const REQUEST_ID = "44444444-4444-4444-8444-444444444444";
+const createdAt = new Date("2026-12-05T10:00:00.000Z");
+
+const actor = (role: Role = "WORKER") => ({ userId: "account-1", role, companyId: COMPANY_ID });
+const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
+
+function requestRow(
+    overrides: Partial<{ employeeId: string; status: LeaveRequestStatus; startDate: string }> = {},
+) {
+    return {
+        id: REQUEST_ID,
+        employeeId: overrides.employeeId ?? EMPLOYEE_ID,
+        timeTypeId: TYPE_ID,
+        startDate: day(overrides.startDate ?? "2026-12-14"),
+        endDate: day("2026-12-18"),
+        days: 5,
+        usedDays: 0,
+        status: overrides.status ?? ("PENDING" as LeaveRequestStatus),
+        comment: null,
+        reviewedById: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        cancelledAt: null,
+        createdAt,
+        updatedAt: createdAt,
+        balance: { timeType: { name: "Paid Time Off", codeName: "paid_time_off" } },
+    };
+}
+
+function makeService() {
+    const tx = { tx: true };
+    const repository = {
+        transaction: vi.fn(async (operation: (client: unknown) => Promise<unknown>) =>
+            operation(tx),
+        ),
+        getActorEmployeeId: vi.fn().mockResolvedValue(EMPLOYEE_ID),
+        getEmployee: vi.fn().mockResolvedValue({ id: EMPLOYEE_ID, companyId: COMPANY_ID }),
+        getLeaveType: vi.fn().mockResolvedValue({
+            type: "LEAVE",
+            isActive: true,
+            leavePolicy: { hasBalance: true, allowNegativeBalance: false },
+        }),
+        getBalance: vi.fn().mockResolvedValue({ balance: { toString: () => "10" } }),
+        getReservedDays: vi.fn().mockResolvedValue(0),
+        hasOverlap: vi.fn().mockResolvedValue(false),
+        getWorkTimeStarts: vi.fn().mockResolvedValue([]),
+        hasManager: vi.fn().mockResolvedValue(true),
+        create: vi.fn().mockResolvedValue(requestRow()),
+        getById: vi.fn().mockResolvedValue(requestRow()),
+        transition: vi.fn().mockResolvedValue(true),
+        list: vi.fn().mockResolvedValue([]),
+    };
+    const leaveBalances = { settle: vi.fn() };
+    const hierarchy = { isManager: vi.fn().mockResolvedValue(true) };
+    const personalData = {
+        mayAccess: vi.fn().mockResolvedValue(true),
+        getSalaryViewScope: vi.fn().mockResolvedValue({ all: true }),
+    };
+    const service = new LeaveRequestService(
+        repository as unknown as LeaveRequestRepository,
+        leaveBalances as unknown as LeaveBalanceService,
+        hierarchy as unknown as HierarchyService,
+        personalData as unknown as EmployeePersonalDataService,
+    );
+
+    return { hierarchy, leaveBalances, personalData, repository, service, tx };
+}
+
+const createInput = { timeTypeId: TYPE_ID, startDate: "2026-12-14", endDate: "2026-12-20" };
+
+describe("LeaveRequestService", () => {
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-12-05T10:00:00.000Z"));
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.clearAllMocks();
+    });
+
+    describe("create", () => {
+        it("creates a pending request for the caller counting Mon–Fri days", async () => {
+            const { leaveBalances, repository, service, tx } = makeService();
+
+            await expect(
+                service.create(actor(), { ...createInput, comment: "Trip" }),
+            ).resolves.toMatchObject({
+                id: REQUEST_ID,
+                startDate: "2026-12-14",
+                endDate: "2026-12-18",
+                name: "Paid Time Off",
+            });
+
+            expect(leaveBalances.settle).toHaveBeenCalledWith(
+                COMPANY_ID,
+                { employeeId: EMPLOYEE_ID },
+                tx,
+            );
+            expect(repository.create).toHaveBeenCalledWith(
+                COMPANY_ID,
+                {
+                    employeeId: EMPLOYEE_ID,
+                    timeTypeId: TYPE_ID,
+                    startDate: day("2026-12-14"),
+                    endDate: day("2026-12-20"),
+                    days: 5,
+                    comment: "Trip",
+                },
+                tx,
+            );
+        });
+
+        it.each([
+            [
+                "an end before the start",
+                { startDate: "2026-12-14", endDate: "2026-12-13" },
+                LEAVE_REQUEST_MESSAGES.INVALID_RANGE,
+            ],
+            [
+                "only a weekend",
+                { startDate: "2026-12-12", endDate: "2026-12-13" },
+                LEAVE_REQUEST_MESSAGES.NO_WORKING_DAYS,
+            ],
+            [
+                "more than 366 days",
+                { startDate: "2026-12-14", endDate: "2027-12-15" },
+                LEAVE_REQUEST_MESSAGES.TOO_LONG,
+            ],
+        ])("rejects %s with 422", async (_name, dates, message) => {
+            const { repository, service } = makeService();
+
+            await expect(
+                service.create(actor(), { timeTypeId: TYPE_ID, ...dates }),
+            ).rejects.toMatchObject({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                message,
+            });
+            expect(repository.transaction).not.toHaveBeenCalled();
+        });
+
+        it("returns 404 for an unknown type and 422 for a WORK type", async () => {
+            const { repository, service } = makeService();
+            repository.getLeaveType.mockResolvedValueOnce(null);
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+
+            repository.getLeaveType.mockResolvedValueOnce({
+                type: "WORK",
+                isActive: true,
+                leavePolicy: null,
+            });
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                message: LEAVE_REQUEST_MESSAGES.NOT_LEAVE_TYPE,
+            });
+        });
+
+        it("refuses an inactive type with 409", async () => {
+            const { repository, service } = makeService();
+            repository.getLeaveType.mockResolvedValue({
+                type: "LEAVE",
+                isActive: false,
+                leavePolicy: null,
+            });
+
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: LEAVE_REQUEST_MESSAGES.TYPE_INACTIVE,
+            });
+        });
+
+        it("refuses overlapping leave with 409", async () => {
+            const { repository, service } = makeService();
+            repository.hasOverlap.mockResolvedValue(true);
+
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: LEAVE_REQUEST_MESSAGES.OVERLAP,
+            });
+            expect(repository.create).not.toHaveBeenCalled();
+        });
+
+        it("refuses weekday work in the period but allows weekend work", async () => {
+            const { repository, service } = makeService();
+            // Sunday 2026-12-20, 10:00 Kyiv.
+            repository.getWorkTimeStarts.mockResolvedValueOnce([
+                new Date("2026-12-20T08:00:00.000Z"),
+            ]);
+            await expect(service.create(actor(), createInput)).resolves.toBeDefined();
+
+            // Monday 2026-12-14, 00:30 Kyiv (still Sunday in UTC).
+            repository.getWorkTimeStarts.mockResolvedValueOnce([
+                new Date("2026-12-13T22:30:00.000Z"),
+            ]);
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: LEAVE_REQUEST_MESSAGES.WORK_TIME_CONFLICT,
+            });
+            expect(repository.getWorkTimeStarts.mock.calls[0]?.slice(2, 4)).toEqual([
+                new Date("2026-12-13T22:00:00.000Z"),
+                new Date("2026-12-20T22:00:00.000Z"),
+            ]);
+        });
+
+        it("counts other approved days against the balance", async () => {
+            const { repository, service } = makeService();
+            repository.getReservedDays.mockResolvedValue(6);
+
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: LEAVE_REQUEST_MESSAGES.INSUFFICIENT_BALANCE,
+            });
+            expect(repository.getReservedDays).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                TYPE_ID,
+                null,
+                expect.anything(),
+            );
+        });
+
+        it.each([
+            ["a type without balance", { hasBalance: false, allowNegativeBalance: false }],
+            ["a type that may go negative", { hasBalance: true, allowNegativeBalance: true }],
+        ])("does not check the balance for %s", async (_name, leavePolicy) => {
+            const { repository, service } = makeService();
+            repository.getLeaveType.mockResolvedValue({
+                type: "LEAVE",
+                isActive: true,
+                leavePolicy,
+            });
+            repository.getBalance.mockResolvedValue({ balance: { toString: () => "0" } });
+
+            await expect(service.create(actor(), createInput)).resolves.toBeDefined();
+            expect(repository.getBalance).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("review", () => {
+        function asManager() {
+            const made = makeService();
+            made.repository.getActorEmployeeId.mockResolvedValue(MANAGER_ID);
+            return made;
+        }
+
+        it("lets the direct manager approve after rechecking the balance and work time", async () => {
+            const { hierarchy, leaveBalances, repository, service, tx } = asManager();
+
+            await service.approve(actor("MANAGER"), REQUEST_ID);
+
+            expect(hierarchy.isManager).toHaveBeenCalledWith(EMPLOYEE_ID, MANAGER_ID, COMPANY_ID);
+            expect(repository.getWorkTimeStarts).toHaveBeenCalled();
+            expect(repository.getReservedDays).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                TYPE_ID,
+                REQUEST_ID,
+                tx,
+            );
+            expect(repository.transition).toHaveBeenCalledWith(
+                COMPANY_ID,
+                REQUEST_ID,
+                "PENDING",
+                expect.objectContaining({ status: "APPROVED", reviewedById: MANAGER_ID }),
+                tx,
+            );
+            // Once before the checks, once to consume days that have already come.
+            expect(leaveBalances.settle).toHaveBeenCalledTimes(2);
+        });
+
+        it("hides the request from anyone but the direct manager", async () => {
+            const { hierarchy, repository, service } = asManager();
+            hierarchy.isManager.mockResolvedValue(false);
+
+            await expect(service.approve(actor("OWNER"), REQUEST_ID)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+            expect(repository.transition).not.toHaveBeenCalled();
+        });
+
+        it("lets an OWNER review employees without a manager, and only an OWNER", async () => {
+            const { repository, service } = asManager();
+            repository.hasManager.mockResolvedValue(false);
+
+            await expect(
+                service.reject(actor("HR"), REQUEST_ID, { rejectionReason: "No" }),
+            ).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+            await expect(
+                service.reject(actor("OWNER"), REQUEST_ID, { rejectionReason: "No" }),
+            ).resolves.toBeDefined();
+            expect(repository.transition).toHaveBeenCalledWith(
+                COMPANY_ID,
+                REQUEST_ID,
+                "PENDING",
+                expect.objectContaining({ status: "REJECTED", rejectionReason: "No" }),
+                expect.anything(),
+            );
+        });
+
+        it("refuses to review your own request with 409", async () => {
+            const { repository, service } = makeService();
+
+            await expect(service.approve(actor("OWNER"), REQUEST_ID)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: LEAVE_REQUEST_MESSAGES.SELF_REVIEW,
+            });
+            expect(repository.transition).not.toHaveBeenCalled();
+        });
+
+        it("refuses a request that is not pending with 409", async () => {
+            const { repository, service } = asManager();
+            repository.getById.mockResolvedValue(requestRow({ status: "APPROVED" }));
+
+            await expect(service.approve(actor("MANAGER"), REQUEST_ID)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: LEAVE_REQUEST_MESSAGES.NOT_PENDING,
+            });
+        });
+
+        it("refuses approval when the balance is no longer enough", async () => {
+            const { repository, service } = asManager();
+            repository.getBalance.mockResolvedValue({ balance: { toString: () => "4" } });
+
+            await expect(service.approve(actor("MANAGER"), REQUEST_ID)).rejects.toMatchObject({
+                message: LEAVE_REQUEST_MESSAGES.INSUFFICIENT_BALANCE,
+            });
+            expect(repository.transition).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("cancel", () => {
+        it.each([
+            ["a pending request", requestRow()],
+            ["an approved request before its first day", requestRow({ status: "APPROVED" })],
+        ])("cancels %s", async (_name, row) => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(row);
+
+            await service.cancel(actor(), REQUEST_ID);
+
+            expect(repository.transition).toHaveBeenCalledWith(
+                COMPANY_ID,
+                REQUEST_ID,
+                row.status,
+                expect.objectContaining({ status: "CANCELLED" }),
+                expect.anything(),
+            );
+        });
+
+        it("refuses an approved request that has started", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(
+                requestRow({ status: "APPROVED", startDate: "2026-12-05" }),
+            );
+
+            await expect(service.cancel(actor(), REQUEST_ID)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: LEAVE_REQUEST_MESSAGES.NOT_CANCELLABLE,
+            });
+        });
+
+        it("hides another employee's request", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(requestRow({ employeeId: MANAGER_ID }));
+
+            await expect(service.cancel(actor(), REQUEST_ID)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+        });
+    });
+
+    describe("reading", () => {
+        it("lists what the caller may see, filtered by status and days", async () => {
+            const { personalData, repository, service } = makeService();
+            personalData.getSalaryViewScope.mockResolvedValue({
+                all: false,
+                employeeId: MANAGER_ID,
+                includeSubordinates: true,
+            });
+            repository.list.mockResolvedValue([requestRow(), requestRow()]);
+
+            const result = await service.list(actor("MANAGER"), {
+                status: "PENDING",
+                from: "2026-12-01",
+                to: "2026-12-31",
+                page: 1,
+                limit: 1,
+            });
+
+            expect(repository.list.mock.calls[0]?.[1]).toEqual({
+                balance: {
+                    employee: {
+                        OR: [
+                            { id: MANAGER_ID },
+                            { managers: { some: { employeeId: MANAGER_ID } } },
+                        ],
+                    },
+                },
+                status: "PENDING",
+                startDate: { lte: day("2026-12-31") },
+                endDate: { gte: day("2026-12-01") },
+            });
+            expect(result).toMatchObject({ hasNext: true, page: 1, limit: 1 });
+            expect(result.leaveRequests).toHaveLength(1);
+        });
+
+        it("hides an employee the caller may not see", async () => {
+            const { personalData, service } = makeService();
+            personalData.mayAccess.mockResolvedValue(false);
+
+            await expect(
+                service.list(actor(), { employeeId: MANAGER_ID, page: 1, limit: 25 }),
+            ).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
+        });
+
+        it("settles the employee before returning one request", async () => {
+            const { leaveBalances, service } = makeService();
+
+            await expect(service.getById(actor(), REQUEST_ID)).resolves.toMatchObject({
+                id: REQUEST_ID,
+                days: 5,
+            });
+            expect(leaveBalances.settle).toHaveBeenCalledWith(
+                COMPANY_ID,
+                { employeeId: EMPLOYEE_ID },
+                expect.anything(),
+            );
+        });
+    });
+});

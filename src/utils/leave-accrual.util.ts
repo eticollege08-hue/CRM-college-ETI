@@ -75,3 +75,24 @@ export function completedAccrualPeriods(
 
     return periods;
 }
+
+const SATURDAY = 6;
+
+// Mon–Fri days of [from, to], both inclusive. Public holidays are not excluded.
+export function workingDays(from: Temporal.PlainDate, to: Temporal.PlainDate) {
+    const days: Temporal.PlainDate[] = [];
+    for (let day = from; Temporal.PlainDate.compare(day, to) <= 0; day = day.add({ days: 1 })) {
+        if (day.dayOfWeek < SATURDAY) days.push(day);
+    }
+
+    return days;
+}
+
+// Instant the calendar day starts at in the working time zone.
+export function startOfLocalDay(date: Temporal.PlainDate): Date {
+    return new Date(date.toZonedDateTime({ timeZone: WORKING_TIME_ZONE }).epochMilliseconds);
+}
+
+export function minDate(a: Temporal.PlainDate, b: Temporal.PlainDate) {
+    return Temporal.PlainDate.compare(a, b) <= 0 ? a : b;
+}

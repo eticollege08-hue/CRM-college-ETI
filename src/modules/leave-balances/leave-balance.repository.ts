@@ -49,7 +49,29 @@ export type LeaveTransactionData = {
     amount: string;
     description: string;
     idempotencyKey: string;
+    leaveRequestId?: string;
 };
+
+const usableRequestSelect = {
+    id: true,
+    employeeId: true,
+    timeTypeId: true,
+    startDate: true,
+    endDate: true,
+    usedDays: true,
+    usedThrough: true,
+    balance: {
+        select: {
+            id: true,
+            employee: { select: { deletedAt: true } },
+            timeType: { select: { leavePolicy: { select: { hasBalance: true } } } },
+        },
+    },
+} satisfies Prisma.EmployeeLeaveRequestSelect;
+
+export type UsableLeaveRequest = Prisma.EmployeeLeaveRequestGetPayload<{
+    select: typeof usableRequestSelect;
+}>;
 
 type BalanceKey = { companyId: string; employeeId: string; timeTypeId: string };
 
@@ -167,6 +189,56 @@ export class LeaveBalanceRepository {
         return true;
     }
 
+    // Approved requests whose first day has come; they still have days to consume.
+    async getUsableRequests(
+        companyId: string,
+        filter: { employeeId?: string; timeTypeId?: string },
+        today: Date,
+        tx: Prisma.TransactionClient,
+    ) {
+        return await tx.employeeLeaveRequest.findMany({
+            where: { companyId, ...filter, status: "APPROVED", startDate: { lte: today } },
+            select: usableRequestSelect,
+            orderBy: [{ startDate: "asc" }, { id: "asc" }],
+        });
+    }
+
+    // Moves the request from the day it was consumed through, so a concurrent run cannot use the
+    // same days twice; USAGE rows (types with a balance only) lower the balance by one day each.
+    async applyUsage(
+        key: BalanceKey & { balanceId: string },
+        request: { id: string; usedThrough: Date | null },
+        data: { usedThrough: Date | null; usedDays: number; completed: boolean },
+        transactions: LeaveTransactionData[],
+        tx: Prisma.TransactionClient,
+    ) {
+        const { count } = await tx.employeeLeaveRequest.updateMany({
+            where: {
+                id: request.id,
+                companyId: key.companyId,
+                status: "APPROVED",
+                usedThrough: request.usedThrough,
+            },
+            data: {
+                usedThrough: data.usedThrough,
+                usedDays: data.usedDays,
+                ...(data.completed ? { status: "COMPLETED" as const } : {}),
+            },
+        });
+        if (count === 0) return false;
+        if (transactions.length === 0) return true;
+
+        await tx.employeeLeaveBalance.update({
+            where: { id: key.balanceId, companyId: key.companyId },
+            data: { balance: { decrement: transactions.length } },
+        });
+        await tx.employeeLeaveTransaction.createMany({
+            data: transactions.map((transaction) => ({ ...this.toKey(key), ...transaction })),
+        });
+
+        return true;
+    }
+
     async rebase(companyId: string, balanceId: string, anchor: Date, tx: Prisma.TransactionClient) {
         await tx.employeeLeaveBalance.update({
             where: { id: balanceId, companyId },
@@ -189,6 +261,7 @@ export class LeaveBalanceRepository {
                 type: true,
                 amount: true,
                 description: true,
+                leaveRequestId: true,
                 createdAt: true,
                 balance: { select: { timeType: { select: { name: true, codeName: true } } } },
             },

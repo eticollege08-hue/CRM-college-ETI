@@ -21,6 +21,7 @@ import payrollEntryRouter from "#modules/payroll-entries/payroll-entry.router.js
 import paymentRouter from "#modules/payments/payment.router.js";
 import financialAdjustmentRouter from "#modules/financial-adjustments/financial-adjustment.router.js";
 import leaveBalanceRouter from "#modules/leave-balances/leave-balance.router.js";
+import leaveRequestRouter from "#modules/leave-requests/leave-request.router.js";
 
 const router = express.Router();
 
@@ -43,5 +44,6 @@ router.use("/payroll-entries", isAuth, accessFor(ALL_ROLES), payrollEntryRouter)
 router.use("/payments", isAuth, accessFor(ALL_ROLES), paymentRouter);
 router.use("/financial-adjustments", isAuth, accessFor(ALL_ROLES), financialAdjustmentRouter);
 router.use("/leave-balances", isAuth, accessFor(ALL_ROLES), leaveBalanceRouter);
+router.use("/leave-requests", isAuth, accessFor(ALL_ROLES), leaveRequestRouter);
 
 export default router;

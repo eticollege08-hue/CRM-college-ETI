@@ -4,6 +4,7 @@ import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.serv
 import { payrollService } from "#modules/payrolls/payroll.service.js";
 import { TIME_TYPE_MESSAGES } from "#modules/time-types/time-type.constants.js";
 import { ApiError } from "#utils/error.util.js";
+import { dateToDb, localDate } from "#utils/leave-accrual.util.js";
 
 import {
     TIME_ENTRY_COMPANY_WIDE_ROLES,
@@ -357,6 +358,17 @@ export class TimeEntryService {
     ) {
         if (await this.repository.findOverlap(companyId, employeeId, interval, excludeId, tx)) {
             conflict(TIME_ENTRY_MESSAGES.OVERLAP);
+        }
+        // Weekdays under a pending or approved leave request take no work; weekends may.
+        const days = [interval.startedAt, new Date(interval.endedAt.getTime() - 1)]
+            .map(localDate)
+            .filter((day) => day.dayOfWeek < 6)
+            .map(dateToDb);
+        if (
+            days.length > 0 &&
+            (await this.repository.hasLeaveOn(companyId, employeeId, days, tx))
+        ) {
+            conflict(TIME_ENTRY_MESSAGES.ON_LEAVE);
         }
     }
 }

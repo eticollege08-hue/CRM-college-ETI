@@ -63,6 +63,26 @@ export class TimeEntryRepository {
         throw new ApiError(HttpStatus.CONFLICT, TIME_ENTRY_MESSAGES.TRANSACTION_CONFLICT);
     }
 
+    // Pending, approved or completed leave covering any of the given days.
+    async hasLeaveOn(
+        companyId: string,
+        employeeId: string,
+        days: Date[],
+        tx: Prisma.TransactionClient,
+    ) {
+        const leave = await tx.employeeLeaveRequest.findFirst({
+            where: {
+                companyId,
+                employeeId,
+                status: { in: ["PENDING", "APPROVED", "COMPLETED"] },
+                OR: days.map((day) => ({ startDate: { lte: day }, endDate: { gte: day } })),
+            },
+            select: { id: true },
+        });
+
+        return leave !== null;
+    }
+
     // Role of the account that belongs to an employee; decides who may review that employee's hours.
     async getEmployeeRole(companyId: string, employeeId: string) {
         const account = await this.db.userAccount.findFirst({

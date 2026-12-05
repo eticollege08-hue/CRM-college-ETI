@@ -59,6 +59,7 @@ function makeService() {
         activeProjectOfEmployeeExists: vi.fn().mockResolvedValue(true),
         getById: vi.fn(),
         findOverlap: vi.fn().mockResolvedValue(null),
+        hasLeaveOn: vi.fn().mockResolvedValue(false),
         listByStart: vi.fn(),
         create: vi.fn(),
         updateInterval: vi.fn().mockResolvedValue(true),
@@ -190,6 +191,18 @@ describe("TimeEntryService", () => {
             await expect(service.create(actor(), createInput)).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
                 message: TIME_ENTRY_MESSAGES.OVERLAP,
+            });
+            expect(repository.create).not.toHaveBeenCalled();
+        });
+
+        it("rejects work on a weekday under leave with 409", async () => {
+            const { repository, service } = makeService();
+            repository.getActorEmployeeId.mockResolvedValue(EMPLOYEE_ID);
+            repository.hasLeaveOn.mockResolvedValue(true);
+
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: TIME_ENTRY_MESSAGES.ON_LEAVE,
             });
             expect(repository.create).not.toHaveBeenCalled();
         });

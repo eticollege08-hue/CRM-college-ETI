@@ -34,6 +34,10 @@ function makeRepository() {
             update: vi.fn(),
         },
         employeeLeaveTransaction: { create: vi.fn(), createMany: vi.fn(), findMany: vi.fn() },
+        employeeLeaveRequest: {
+            findMany: vi.fn(),
+            updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
         company: { findMany: vi.fn() },
     };
     const db = { ...raw, $transaction: vi.fn() };
@@ -140,6 +144,56 @@ describe("LeaveBalanceRepository", () => {
         raw.employeeLeaveBalance.updateMany.mockResolvedValue({ count: 0 });
         await expect(repository.applyAccrual(KEY, 1, 3, "4.00", [], tx)).resolves.toBe(false);
         expect(raw.employeeLeaveTransaction.createMany).toHaveBeenCalledTimes(1);
+    });
+
+    it("moves a request on only from the day it was used through", async () => {
+        const { raw, repository, tx } = makeRepository();
+        const usedThrough = new Date("2026-12-14T00:00:00.000Z");
+        const usage = {
+            ...TRANSACTION,
+            type: "USAGE" as const,
+            amount: "-1.00",
+            leaveRequestId: "r-1",
+        };
+
+        await expect(
+            repository.applyUsage(
+                KEY,
+                { id: "r-1", usedThrough },
+                { usedThrough: new Date("2026-12-15T00:00:00.000Z"), usedDays: 2, completed: true },
+                [usage],
+                tx,
+            ),
+        ).resolves.toBe(true);
+
+        expect(raw.employeeLeaveRequest.updateMany).toHaveBeenCalledWith({
+            where: { id: "r-1", companyId: COMPANY_ID, status: "APPROVED", usedThrough },
+            data: {
+                usedThrough: new Date("2026-12-15T00:00:00.000Z"),
+                usedDays: 2,
+                status: "COMPLETED",
+            },
+        });
+        expect(raw.employeeLeaveBalance.update).toHaveBeenCalledWith({
+            where: { id: "balance-1", companyId: COMPANY_ID },
+            data: { balance: { decrement: 1 } },
+        });
+        expect(raw.employeeLeaveTransaction.createMany.mock.calls[0]?.[0].data[0]).toMatchObject({
+            leaveRequestId: "r-1",
+            employeeId: "employee-1",
+        });
+
+        raw.employeeLeaveRequest.updateMany.mockResolvedValue({ count: 0 });
+        await expect(
+            repository.applyUsage(
+                KEY,
+                { id: "r-1", usedThrough },
+                { usedThrough, usedDays: 1, completed: false },
+                [usage],
+                tx,
+            ),
+        ).resolves.toBe(false);
+        expect(raw.employeeLeaveBalance.update).toHaveBeenCalledTimes(1);
     });
 
     it("reads transactions of the company only", async () => {

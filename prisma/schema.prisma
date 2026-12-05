@@ -34,6 +34,7 @@ model Company {
   leavePolicies     LeavePolicy[]
   leaveBalances     EmployeeLeaveBalance[]
   leaveTransactions EmployeeLeaveTransaction[]
+  leaveRequests     EmployeeLeaveRequest[]
   projectTimeTypes  ProjectTimeType[]
   teams             Team[]
   employees         Employee[]
@@ -104,6 +105,7 @@ model Employee {
   EmployeeFinancialAdjustment EmployeeFinancialAdjustment[]
   EmployeePayrollEntry        EmployeePayrollEntry[]
   leaveBalances               EmployeeLeaveBalance[]
+  reviewedLeaveRequests       EmployeeLeaveRequest[]        @relation("LeaveRequestReviewer")
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -242,6 +244,7 @@ model EmployeeLeaveBalance {
   timeType     TimeType                   @relation(fields: [timeTypeId, companyId, timeTypeCategory], references: [id, companyId, type], onDelete: Restrict)
   company      Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict)
   transactions EmployeeLeaveTransaction[]
+  requests     EmployeeLeaveRequest[]
 
   @@unique([employeeId, timeTypeId])
   @@unique([employeeId, timeTypeId, companyId])
@@ -267,15 +270,62 @@ model EmployeeLeaveTransaction {
   description    String?
   // Names the grant or period a row is for, so retries can never record it twice.
   idempotencyKey String               @map("idempotency_key")
+  // The leave request a USAGE row consumes a day of.
+  leaveRequestId String?              @map("leave_request_id")
   createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  balance EmployeeLeaveBalance @relation(fields: [employeeId, timeTypeId, companyId], references: [employeeId, timeTypeId, companyId], onDelete: Restrict)
-  company Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  balance      EmployeeLeaveBalance  @relation(fields: [employeeId, timeTypeId, companyId], references: [employeeId, timeTypeId, companyId], onDelete: Restrict)
+  company      Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  leaveRequest EmployeeLeaveRequest? @relation(fields: [leaveRequestId, companyId], references: [id, companyId], onDelete: Restrict)
 
   @@unique([companyId, idempotencyKey])
   @@index([employeeId, timeTypeId, createdAt])
+  @@index([leaveRequestId, companyId])
   @@index([companyId])
   @@map("employee_leave_transactions")
+}
+
+enum LeaveRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+// Whole days of leave of one LEAVE type, [startDate, endDate] inclusive, counted in Mon–Fri days.
+// Approved days are consumed day by day as they arrive (usedThrough/usedDays), writing USAGE rows
+// for types with a balance; the request is COMPLETED after its last day. Active requests of one
+// employee never overlap (EXCLUDE constraint in the migration, not described here).
+model EmployeeLeaveRequest {
+  id              String             @id @default(dbgenerated("gen_random_uuid()"))
+  companyId       String             @map("company_id")
+  employeeId      String             @map("employee_id")
+  timeTypeId      String             @map("time_type_id")
+  startDate       DateTime           @map("start_date") @db.Date
+  endDate         DateTime           @map("end_date") @db.Date
+  days            Int
+  usedDays        Int                @default(0) @map("used_days")
+  // Last day already consumed; null before the first one.
+  usedThrough     DateTime?          @map("used_through") @db.Date
+  status          LeaveRequestStatus @default(PENDING)
+  comment         String?
+  reviewedById    String?            @map("reviewed_by_id")
+  reviewedAt      DateTime?          @map("reviewed_at") @db.Timestamptz(3)
+  rejectionReason String?            @map("rejection_reason")
+  cancelledAt     DateTime?          @map("cancelled_at") @db.Timestamptz(3)
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  balance      EmployeeLeaveBalance       @relation(fields: [employeeId, timeTypeId, companyId], references: [employeeId, timeTypeId, companyId], onDelete: Restrict)
+  reviewer     Employee?                  @relation("LeaveRequestReviewer", fields: [reviewedById, companyId], references: [id, companyId], onDelete: Restrict)
+  company      Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  transactions EmployeeLeaveTransaction[]
+
+  @@unique([id, companyId])
+  @@index([companyId, status])
+  @@index([employeeId, startDate])
+  @@map("employee_leave_requests")
 }
 
 // A company WORK type attached to a project with the multiplier paid there. Changing the
