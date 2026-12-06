@@ -32,6 +32,176 @@ tags:
     - name: Estimates
       description: Estimate management and calculations
 paths:
+    /notifications:
+        get:
+            operationId: listNotifications
+            tags:
+                - Notifications
+            summary: List personal notifications, newest first
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: page
+                  in: query
+                  schema:
+                      type: integer
+                      minimum: 1
+                      maximum: 1000000
+                      default: 1
+                - name: limit
+                  in: query
+                  schema:
+                      type: integer
+                      minimum: 1
+                      maximum: 100
+                      default: 25
+            responses:
+                "200":
+                    description: List personal notifications, newest first
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - page
+                                    - limit
+                                    - hasNext
+                                    - notifications
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    page:
+                                        type: integer
+                                        minimum: 0
+                                    limit:
+                                        type: integer
+                                        minimum: 0
+                                    hasNext:
+                                        type: boolean
+                                    notifications:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/InAppNotification"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /notifications/unread-count:
+        get:
+            operationId: countUnreadNotifications
+            tags:
+                - Notifications
+            summary: Count all unread notifications for the signed-in account
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Count all unread notifications for the signed-in account
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - unreadCount
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    unreadCount:
+                                        type: integer
+                                        minimum: 0
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+    /notifications/{id}/read:
+        patch:
+            operationId: markNotificationRead
+            tags:
+                - Notifications
+            summary: Mark one personal notification as read
+            security:
+                - cookieAuth: []
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - in: header
+                  name: Origin
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Mark one personal notification as read
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - notification
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    notification:
+                                        $ref: "#/components/schemas/InAppNotification"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /notifications/read-all:
+        patch:
+            operationId: markAllNotificationsRead
+            tags:
+                - Notifications
+            summary: Mark all unread personal notifications as read
+            security:
+                - cookieAuth: []
+            parameters:
+                - in: header
+                  name: Origin
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Mark all unread personal notifications as read
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - updatedCount
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    updatedCount:
+                                        type: integer
+                                        minimum: 0
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
     /teams:
         get:
             operationId: listTeams
@@ -2391,6 +2561,33 @@ components:
                 used. Use credentials: include / withCredentials: true. Deploy same-origin, or
                 explicitly configure credentialed CORS for separate origins."
     schemas:
+        InAppNotification:
+            type: object
+            required:
+                - id
+                - title
+                - body
+                - targetPath
+                - createdAt
+                - readAt
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                title:
+                    type: string
+                body:
+                    type: string
+                targetPath:
+                    type: string
+                    nullable: true
+                createdAt:
+                    type: string
+                    format: date-time
+                readAt:
+                    type: string
+                    format: date-time
+                    nullable: true
         TeamSummary:
             type: object
             required:

@@ -153,6 +153,53 @@
     color: var(--color-muted);
 }
 
+.notification-count {
+    position: absolute;
+    top: -4px;
+    right: -5px;
+    padding: 1px 5px;
+    border-radius: 12px;
+    background: var(--color-primary-700);
+    color: white;
+    font-size: 11px;
+}
+.inbox-panel {
+    width: min(340px, 90vw);
+    max-height: 70vh;
+    overflow: auto;
+}
+.inbox-panel ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+.inbox-panel li {
+    padding: 8px;
+    border-bottom: 1px solid var(--color-border);
+    overflow-wrap: anywhere;
+}
+.inbox-panel li strong {
+    display: block;
+}
+.inbox-panel li[data-unread="true"] {
+    background: #f1f5ff;
+}
+.inbox-panel nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.inbox-panel button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+@media (max-width: 600px) {
+    .notifications-popover .inbox-panel {
+        position: fixed;
+        top: 48px;
+        right: 12px;
+    }
+}
 .app-shell {
     display: grid;
     min-height: calc(100vh - 44px);

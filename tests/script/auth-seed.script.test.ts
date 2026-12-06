@@ -13,6 +13,9 @@ import { userAccountService } from "../../src/modules/user-accounts/user-account
 import { seedMockAccounts } from "../../src/scripts/auth-seed.script.js";
 import { hashPassword } from "../../src/utils/password.util.js";
 
+vi.mock("#modules/notifications/notifications.service.js", () => ({
+    notificationsService: { create: vi.fn() },
+}));
 vi.mock("#config/prisma.config.js", () => {
     const client: Record<string, unknown> = {
         $transaction: vi.fn((operation: (tx: unknown) => unknown) => operation(client)),
