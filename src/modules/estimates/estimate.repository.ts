@@ -14,9 +14,15 @@ export class EstimateRepository {
         return await this.db.estimate.create({
             data: {
                 name: data.name,
-                description: data.description,
+                description: data.description || data.name,
                 time: data.time ?? null,
                 payment: data.payment !== undefined && data.payment !== null ? data.payment : null,
+                timeMin: data.timeMin ?? data.time ?? null,
+                timeMax: data.timeMax ?? data.time ?? null,
+                paymentMin: data.paymentMin ?? data.payment ?? null,
+                paymentMax: data.paymentMax ?? data.payment ?? null,
+                currency: data.currency ?? "USD",
+                isActive: data.isActive ?? true,
                 createdBy: data.createdBy,
                 companyId: data.companyId,
             },
@@ -83,10 +89,24 @@ export class EstimateRepository {
         }
         if (data.time !== undefined) {
             updateData.time = data.time;
+            if (data.timeMin === undefined && data.timeMax === undefined) {
+                updateData.timeMin = data.time;
+                updateData.timeMax = data.time;
+            }
         }
         if (data.payment !== undefined) {
             updateData.payment = data.payment;
+            if (data.paymentMin === undefined && data.paymentMax === undefined) {
+                updateData.paymentMin = data.payment;
+                updateData.paymentMax = data.payment;
+            }
         }
+        if (data.timeMin !== undefined) updateData.timeMin = data.timeMin;
+        if (data.timeMax !== undefined) updateData.timeMax = data.timeMax;
+        if (data.paymentMin !== undefined) updateData.paymentMin = data.paymentMin;
+        if (data.paymentMax !== undefined) updateData.paymentMax = data.paymentMax;
+        if (data.currency !== undefined) updateData.currency = data.currency;
+        if (data.isActive !== undefined) updateData.isActive = data.isActive;
 
         return await this.db.estimate.update({
             where: { id, companyId },

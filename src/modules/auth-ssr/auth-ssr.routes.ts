@@ -29,12 +29,6 @@ router.get(
     asyncCatch((req, res) => authPageController.comingSoon(req, res, "Salary", "salary")),
 );
 router.get(
-    "/estimates",
-    isAuth,
-    accessFor(ALL_ROLES),
-    asyncCatch((req, res) => authPageController.comingSoon(req, res, "Estimates", "estimates")),
-);
-router.get(
     "/settings",
     isAuth,
     accessFor(ALL_ROLES),

@@ -3198,6 +3198,23 @@ components:
                     type: number
                     nullable: true
                     description: Must be greater than 0, up to 2 decimal places
+                timeMin:
+                    type: number
+                    nullable: true
+                timeMax:
+                    type: number
+                    nullable: true
+                paymentMin:
+                    type: number
+                    nullable: true
+                paymentMax:
+                    type: number
+                    nullable: true
+                currency:
+                    type: string
+                    enum: [USD, EUR, GBP, UAH]
+                isActive:
+                    type: boolean
                 createdBy:
                     type: string
                     format: uuid
@@ -3218,7 +3235,6 @@ components:
             additionalProperties: false
             required:
                 - name
-                - description
             properties:
                 name:
                     type: string
@@ -3226,7 +3242,6 @@ components:
                     maxLength: 100
                 description:
                     type: string
-                    minLength: 1
                     maxLength: 1000
                 time:
                     type: number
@@ -3236,6 +3251,27 @@ components:
                     type: number
                     minimum: 0.01
                     nullable: true
+                timeMin:
+                    type: number
+                    exclusiveMinimum: 0
+                    nullable: true
+                timeMax:
+                    type: number
+                    exclusiveMinimum: 0
+                    nullable: true
+                paymentMin:
+                    type: number
+                    exclusiveMinimum: 0
+                    nullable: true
+                paymentMax:
+                    type: number
+                    exclusiveMinimum: 0
+                    nullable: true
+                currency:
+                    type: string
+                    enum: [USD, EUR, GBP, UAH]
+                isActive:
+                    type: boolean
         EstimateUpdateRequest:
             type: object
             additionalProperties: false
@@ -3257,6 +3293,27 @@ components:
                     type: number
                     minimum: 0.01
                     nullable: true
+                timeMin:
+                    type: number
+                    exclusiveMinimum: 0
+                    nullable: true
+                timeMax:
+                    type: number
+                    exclusiveMinimum: 0
+                    nullable: true
+                paymentMin:
+                    type: number
+                    exclusiveMinimum: 0
+                    nullable: true
+                paymentMax:
+                    type: number
+                    exclusiveMinimum: 0
+                    nullable: true
+                currency:
+                    type: string
+                    enum: [USD, EUR, GBP, UAH]
+                isActive:
+                    type: boolean
         EstimatePaginationMeta:
             type: object
             required:
