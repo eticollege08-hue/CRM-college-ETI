@@ -171,17 +171,18 @@ export class LeaveRequestRepository {
 
     // Days in [from, to] (inclusive) with logged, not rejected work.
     async getWorkDates(companyId: string, employeeId: string, from: Date, to: Date, tx: Tx) {
-        const entries = await tx.employeeTimeEntry.findMany({
+        const days = await tx.employeeWorkDay.findMany({
             where: {
                 companyId,
                 employeeId,
                 status: { not: "REJECTED" },
                 workDate: { gte: from, lte: to },
+                entries: { some: {} },
             },
             select: { workDate: true },
         });
 
-        return entries.map(({ workDate }) => workDate);
+        return days.map(({ workDate }) => workDate);
     }
 
     async hasManager(companyId: string, employeeId: string, tx: Tx) {

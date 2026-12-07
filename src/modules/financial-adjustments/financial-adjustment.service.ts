@@ -2,6 +2,7 @@ import { HttpStatus } from "#constants/http-status.constants.js";
 import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
 import { payrollService } from "#modules/payrolls/payroll.service.js";
 import { ApiError } from "#utils/error.util.js";
+import { currentPayrollMonth, payrollMonthOfInstant } from "#utils/payroll-month.util.js";
 
 import { FINANCIAL_ADJUSTMENT_MESSAGES } from "./financial-adjustment.constants.js";
 import { financialAdjustmentRepository } from "./financial-adjustment.repository.js";
@@ -49,8 +50,7 @@ export class FinancialAdjustmentService {
         return serialize(row);
     }
 
-    // The adjustment joins the company payroll whose period contains its creation time;
-    // without such a payroll it stays unlinked.
+    // The adjustment joins the payroll of the month containing effectiveAt.
     async create(companyId: string, data: FinancialAdjustmentCreateInput) {
         return await this.repository.transaction(async (tx) => {
             const employee = await this.repository.getEmployee(companyId, data.employeeId, tx);
@@ -76,8 +76,12 @@ export class FinancialAdjustmentService {
             }
 
             const created = await this.repository.create(companyId, { ...data, effectiveAt }, tx);
-            // The payroll of effectiveAt opens itself if it does not exist yet.
-            await this.payrolls.ensurePayrollAt(companyId, created.effectiveAt, tx);
+            // The month of effectiveAt opens on first need; a future month cannot open yet, so the
+            // adjustment stays unlinked until it does.
+            const month = payrollMonthOfInstant(created.effectiveAt);
+            if (month.periodStart <= currentPayrollMonth().periodStart) {
+                await this.payrolls.openMonth(companyId, month.periodStart, tx);
+            }
             await this.payrollEntries.linkAdjustment(companyId, created, tx);
 
             const row = await this.repository.getActiveById(companyId, created.id, tx);

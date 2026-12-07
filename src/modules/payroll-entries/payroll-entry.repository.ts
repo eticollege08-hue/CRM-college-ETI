@@ -1,19 +1,24 @@
 import prisma from "#config/prisma.config.js";
-import { workDatesStartingIn } from "#utils/work-date.util.js";
 
-import type { Currency, Prisma, PrismaClient } from "@prisma/client";
+import type { Currency, PayrollStatus, Prisma, PrismaClient } from "@prisma/client";
+import type { PayrollPeriod } from "./payroll-entry.types.js";
 
-// Each approved time entry counted in the payroll entry; grouped by type in the service.
+type Client = Prisma.TransactionClient;
+
+// Each counted time entry of the payroll entry; grouped by type in the service.
 const timeSelect = {
+    timeEntryId: true,
     timeTypeId: true,
+    workDate: true,
     typeName: true,
     minutes: true,
     multiplier: true,
+    hourlyRate: true,
     amount: true,
-    timeEntry: { select: { id: true, workDate: true, projectId: true } },
+    timeEntry: { select: { projectId: true, workDayId: true } },
 } satisfies Prisma.PayrollEntryTimeSelect;
 
-// Each paid leave day counted in the payroll entry; grouped by leave type in the service.
+// Each counted paid leave day of the payroll entry; grouped by leave type in the service.
 const leaveSelect = {
     leaveRequestId: true,
     leaveDate: true,
@@ -21,6 +26,7 @@ const leaveSelect = {
     typeName: true,
     minutes: true,
     payMultiplier: true,
+    hourlyRate: true,
     amount: true,
 } satisfies Prisma.PayrollEntryLeaveSelect;
 
@@ -30,14 +36,13 @@ const entrySelect = {
     payrollId: true,
     totalAmount: true,
     currency: true,
-    hourlyRate: true,
     createdAt: true,
     updatedAt: true,
 } satisfies Prisma.EmployeePayrollEntrySelect;
 
 const entryDetailsSelect = {
     ...entrySelect,
-    times: { select: timeSelect, orderBy: { timeEntry: { workDate: "asc" } } },
+    times: { select: timeSelect, orderBy: [{ workDate: "asc" }, { timeEntryId: "asc" }] },
     leaves: { select: leaveSelect, orderBy: [{ leaveDate: "asc" }, { leaveRequestId: "asc" }] },
     adjustments: {
         select: {
@@ -48,15 +53,31 @@ const entryDetailsSelect = {
     },
 } satisfies Prisma.EmployeePayrollEntrySelect;
 
-// What re-rating a counted leave day needs.
-const countedLeaveSelect = {
-    leaveRequestId: true,
-    leaveDate: true,
+// What counting one time entry needs: the approved day's date and the type's snapshot values.
+// Inactive type versions are included: an approved entry keeps the multiplier it was logged with.
+const approvedTimeSelect = {
+    id: true,
+    employeeId: true,
+    typeId: true,
     minutes: true,
-    payMultiplier: true,
-} satisfies Prisma.PayrollEntryLeaveSelect;
+    workDay: { select: { workDate: true } },
+    type: { select: { multiplier: true, timeType: { select: { name: true } } } },
+} satisfies Prisma.EmployeeTimeEntrySelect;
 
-type Client = Prisma.TransactionClient;
+export type ApprovedTimeRow = Prisma.EmployeeTimeEntryGetPayload<{
+    select: typeof approvedTimeSelect;
+}>;
+
+const payrollPeriodSelect = {
+    id: true,
+    periodStart: true,
+    periodEnd: true,
+    workingHours: true,
+} satisfies Prisma.EmployeePayrollSelect;
+
+function sqlDate(value: Date) {
+    return value.toISOString().slice(0, 10);
+}
 
 export class PayrollEntryRepository {
     constructor(private readonly db: PrismaClient = prisma) {}
@@ -67,7 +88,7 @@ export class PayrollEntryRepository {
         employeeScope: Prisma.EmployeeWhereInput,
     ) {
         return await this.db.employeePayrollEntry.findMany({
-            where: { companyId, payrollId, payroll: { isActive: true }, employee: employeeScope },
+            where: { companyId, payrollId, employee: employeeScope },
             select: entrySelect,
             orderBy: [{ employeeId: "asc" }],
         });
@@ -75,37 +96,64 @@ export class PayrollEntryRepository {
 
     async getById(companyId: string, id: string) {
         return await this.db.employeePayrollEntry.findFirst({
-            where: { id, companyId, payroll: { isActive: true } },
+            where: { id, companyId },
             select: entryDetailsSelect,
         });
     }
 
-    // Active payroll periods are half-open and never overlap, so at most one matches.
-    async findActivePayrollAt(companyId: string, at: Date, tx: Client) {
+    async getPayroll(companyId: string, id: string, tx: Client) {
         return await tx.employeePayroll.findFirst({
-            where: { companyId, isActive: true, periodStart: { lte: at }, periodEnd: { gt: at } },
-            select: {
-                id: true,
-                periodStart: true,
-                periodEnd: true,
-                workingHours: true,
-                status: true,
+            where: { id, companyId },
+            select: payrollPeriodSelect,
+        });
+    }
+
+    // The payroll of a month under the shared lock (see PayrollRepository.lockMonthShared), so a
+    // concurrent close waits until the rows added here are committed.
+    async lockMonthShared(companyId: string, periodStart: Date, tx: Client) {
+        const rows = await tx.$queryRaw<{ id: string; status: PayrollStatus }[]>`
+            SELECT "id", "status"::text AS "status"
+            FROM "employee_payroll"
+            WHERE "company_id" = ${companyId} AND "period_start" = ${sqlDate(periodStart)}::date
+            FOR SHARE`;
+        const locked = rows[0];
+        if (!locked) return null;
+
+        const payroll = await this.getPayroll(companyId, locked.id, tx);
+
+        return payroll ? { ...payroll, status: locked.status } : null;
+    }
+
+    // Employees of the month: hired before it ends and not dismissed before it starts.
+    async listMonthEmployees(
+        companyId: string,
+        payroll: PayrollPeriod,
+        startsAt: Date,
+        tx: Client,
+    ) {
+        const employees = await tx.employee.findMany({
+            where: {
+                companyId,
+                hireDate: { lt: payroll.periodEnd },
+                OR: [{ deletedAt: null }, { deletedAt: { gt: startsAt } }],
             },
+            select: { id: true },
         });
+
+        return employees.map(({ id }) => id);
     }
 
-    // Employees dismissed during the period still need their pay for the days they worked.
-    async listPeriodEmployeeSalaries(companyId: string, periodStart: Date, tx: Client) {
-        return await tx.employee.findMany({
-            where: { companyId, OR: [{ deletedAt: null }, { deletedAt: { gt: periodStart } }] },
-            select: { id: true, compensation: { select: { salary: true, currency: true } } },
-        });
-    }
-
-    async getEmployeeSalary(companyId: string, employeeId: string, tx: Client) {
-        return await tx.employeeCompensation.findFirst({
-            where: { employeeId, companyId },
-            select: { salary: true, currency: true },
+    // Active salary versions that may apply before `before`, oldest first.
+    async listSalaries(companyId: string, employeeIds: string[], before: Date, tx: Client) {
+        return await tx.employeeSalary.findMany({
+            where: {
+                companyId,
+                employeeId: { in: employeeIds },
+                supersededAt: null,
+                effectiveFrom: { lt: before },
+            },
+            select: { employeeId: true, amount: true, currency: true, effectiveFrom: true },
+            orderBy: [{ effectiveFrom: "asc" }],
         });
     }
 
@@ -116,39 +164,73 @@ export class PayrollEntryRepository {
     async findEntry(companyId: string, employeeId: string, payrollId: string, tx: Client) {
         return await tx.employeePayrollEntry.findFirst({
             where: { companyId, employeeId, payrollId },
-            select: { id: true, currency: true, hourlyRate: true },
+            select: { id: true, currency: true },
         });
     }
 
     async createEntry(data: Prisma.EmployeePayrollEntryCreateManyInput, tx: Client) {
         return await tx.employeePayrollEntry.create({
             data,
-            select: { id: true, currency: true, hourlyRate: true },
+            select: { id: true, currency: true },
         });
     }
 
-    // Includes inactive versions: an approved entry keeps the multiplier it was logged with.
-    // The name is the company type's current one; payroll stores it as a snapshot.
-    async getTimeType(companyId: string, typeId: string, tx: Client) {
-        const type = await tx.projectTimeType.findFirst({
-            where: { id: typeId, companyId },
-            select: { multiplier: true, timeType: { select: { name: true } } },
+    // Approved time of the month not counted in any payroll entry yet.
+    async listUncountedApprovedTime(companyId: string, payroll: PayrollPeriod, tx: Client) {
+        return await tx.employeeTimeEntry.findMany({
+            where: {
+                companyId,
+                payrollTime: null,
+                workDay: {
+                    status: "APPROVED",
+                    workDate: { gte: payroll.periodStart, lt: payroll.periodEnd },
+                },
+            },
+            select: approvedTimeSelect,
+            orderBy: [{ employeeId: "asc" }, { id: "asc" }],
         });
-
-        return type ? { name: type.timeType.name, multiplier: type.multiplier } : null;
     }
 
-    async isTimeCounted(timeEntryId: string, tx: Client) {
-        const counted = await tx.payrollEntryTime.findUnique({
-            where: { timeEntryId },
-            select: { timeEntryId: true },
+    async listDayTime(companyId: string, workDayId: string, tx: Client) {
+        return await tx.employeeTimeEntry.findMany({
+            where: { companyId, workDayId, payrollTime: null },
+            select: approvedTimeSelect,
+            orderBy: { id: "asc" },
         });
-
-        return counted !== null;
     }
 
     async createTime(data: Prisma.PayrollEntryTimeCreateManyInput, tx: Client) {
         await tx.payrollEntryTime.create({ data });
+    }
+
+    // Approved (or already completed) paid leave touching the month, with what counting needs.
+    async listPaidLeaveInMonth(companyId: string, payroll: PayrollPeriod, tx: Client) {
+        return await tx.employeeLeaveRequest.findMany({
+            where: {
+                companyId,
+                status: { in: ["APPROVED", "COMPLETED"] },
+                startDate: { lt: payroll.periodEnd },
+                endDate: { gte: payroll.periodStart },
+                balance: { timeType: { leavePolicy: { isPaid: true } } },
+            },
+            select: {
+                id: true,
+                employeeId: true,
+                timeTypeId: true,
+                startDate: true,
+                endDate: true,
+                balance: {
+                    select: {
+                        timeType: {
+                            select: {
+                                name: true,
+                                leavePolicy: { select: { payMultiplier: true } },
+                            },
+                        },
+                    },
+                },
+            },
+        });
     }
 
     // Already counted days of the request; a day is counted at most once (primary key).
@@ -179,35 +261,6 @@ export class PayrollEntryRepository {
         await tx.payrollEntryLeave.deleteMany({ where: { companyId, leaveRequestId } });
     }
 
-    async updateLeaveAmount(
-        key: { leaveRequestId: string; leaveDate: Date },
-        amount: Prisma.Decimal,
-        tx: Client,
-    ) {
-        await tx.payrollEntryLeave.update({
-            where: { leaveRequestId_leaveDate: key },
-            data: { amount },
-        });
-    }
-
-    async updateTimeAmount(timeEntryId: string, amount: Prisma.Decimal, tx: Client) {
-        await tx.payrollEntryTime.update({ where: { timeEntryId }, data: { amount } });
-    }
-
-    async listApprovedTime(companyId: string, from: Date, to: Date, tx: Client) {
-        return await tx.employeeTimeEntry.findMany({
-            // Only entries not counted in any payroll entry yet.
-            where: {
-                companyId,
-                status: "APPROVED",
-                workDate: workDatesStartingIn(from, to),
-                payrollTime: null,
-            },
-            select: { id: true, employeeId: true, typeId: true, workDate: true, minutes: true },
-            orderBy: { workDate: "asc" },
-        });
-    }
-
     async listUnlinkedAdjustments(companyId: string, from: Date, to: Date, tx: Client) {
         return await tx.employeeFinancialAdjustment.findMany({
             where: {
@@ -221,14 +274,16 @@ export class PayrollEntryRepository {
     }
 
     async linkAdjustment(
-        companyId: string,
-        adjustmentId: string,
-        payrollEntryId: string,
+        data: {
+            companyId: string;
+            adjustmentId: string;
+            payrollEntryId: string;
+            employeeId: string;
+            currency: Currency;
+        },
         tx: Client,
     ) {
-        await tx.payrollEntryAdjustment.create({
-            data: { companyId, adjustmentId, payrollEntryId },
-        });
+        await tx.payrollEntryAdjustment.create({ data });
     }
 
     async findAdjustmentLink(companyId: string, adjustmentId: string, tx: Client) {
@@ -263,7 +318,7 @@ export class PayrollEntryRepository {
         ]);
 
         return {
-            timeAmounts: [...times, ...leaves].map((counted) => counted.amount),
+            rowAmounts: [...times, ...leaves].map((counted) => counted.amount),
             adjustments: links.map((link) => link.adjustment),
         };
     }
@@ -272,85 +327,67 @@ export class PayrollEntryRepository {
         await tx.employeePayrollEntry.update({ where: { id }, data: { totalAmount } });
     }
 
-    async listEntriesWithTimes(companyId: string, payrollId: string, tx: Client) {
-        return await tx.employeePayrollEntry.findMany({
-            where: { companyId, payrollId },
-            select: {
-                id: true,
-                employeeId: true,
-                times: { select: { timeEntryId: true, minutes: true, multiplier: true } },
-                leaves: { select: countedLeaveSelect },
-            },
-        });
-    }
-
-    async updateEntryRate(
-        id: string,
-        data: { hourlyRate: Prisma.Decimal; currency?: Currency },
+    // Entries of OPEN payrolls of the employee whose month overlaps [from, until), with the rows
+    // dated in that range: what a salary version from `from` re-rates.
+    async listOpenEntriesInRange(
+        companyId: string,
+        employeeId: string,
+        from: Date,
+        until: Date | null,
         tx: Client,
     ) {
-        await tx.employeePayrollEntry.update({ where: { id }, data });
-    }
+        const dates = { gte: from, ...(until ? { lt: until } : {}) };
 
-    // Current and future periods whose money is not committed yet: approved or paid payments
-    // freeze the entry, so a salary change then only reaches the next payroll.
-    async listOpenEntriesForEmployee(companyId: string, employeeId: string, now: Date, tx: Client) {
         return await tx.employeePayrollEntry.findMany({
             where: {
                 companyId,
                 employeeId,
-                payroll: { isActive: true, status: "OPEN", periodEnd: { gt: now } },
-                payments: { none: { status: { in: ["APPROVED", "PAID"] } } },
+                payroll: {
+                    status: "OPEN",
+                    periodEnd: { gt: from },
+                    ...(until ? { periodStart: { lt: until } } : {}),
+                },
             },
             select: {
                 id: true,
                 currency: true,
-                payroll: { select: { workingHours: true } },
-                times: { select: { timeEntryId: true, minutes: true, multiplier: true } },
-                leaves: { select: countedLeaveSelect },
-                _count: { select: { adjustments: true } },
+                payroll: { select: payrollPeriodSelect },
+                times: {
+                    where: { workDate: dates },
+                    select: { timeEntryId: true, workDate: true, minutes: true, multiplier: true },
+                },
+                leaves: {
+                    where: { leaveDate: dates },
+                    select: {
+                        leaveRequestId: true,
+                        leaveDate: true,
+                        minutes: true,
+                        payMultiplier: true,
+                    },
+                },
+                _count: { select: { adjustments: { where: { adjustment: { isActive: true } } } } },
             },
         });
     }
 
-    async hasLinkedData(companyId: string, payrollId: string, tx: Client) {
-        const entry = await tx.employeePayrollEntry.findFirst({
-            where: {
-                companyId,
-                payrollId,
-                OR: [
-                    { times: { some: {} } },
-                    { leaves: { some: {} } },
-                    { adjustments: { some: {} } },
-                    { payments: { some: {} } },
-                ],
-            },
-            select: { id: true },
-        });
-
-        return entry !== null;
+    async updateEntryCurrency(id: string, currency: Currency, tx: Client) {
+        await tx.employeePayrollEntry.update({ where: { id }, data: { currency } });
     }
 
-    async hasNonRejectedPayments(companyId: string, payrollId: string, tx: Client) {
-        const payment = await tx.employeePayment.findFirst({
-            where: {
-                companyId,
-                status: { not: "REJECTED" },
-                payrollEntry: { payrollId },
-            },
-            select: { id: true },
-        });
-
-        return payment !== null;
+    async updateTimeRate(
+        timeEntryId: string,
+        data: { hourlyRate: Prisma.Decimal; amount: Prisma.Decimal },
+        tx: Client,
+    ) {
+        await tx.payrollEntryTime.update({ where: { timeEntryId }, data });
     }
 
-    async hasPendingTime(companyId: string, from: Date, to: Date, tx: Client) {
-        const entry = await tx.employeeTimeEntry.findFirst({
-            where: { companyId, status: "PENDING", workDate: workDatesStartingIn(from, to) },
-            select: { id: true },
-        });
-
-        return entry !== null;
+    async updateLeaveRate(
+        key: { leaveRequestId: string; leaveDate: Date },
+        data: { hourlyRate: Prisma.Decimal; amount: Prisma.Decimal },
+        tx: Client,
+    ) {
+        await tx.payrollEntryLeave.update({ where: { leaveRequestId_leaveDate: key }, data });
     }
 
     async listEntryPaidAmounts(companyId: string, payrollId: string, tx: Client) {
@@ -361,10 +398,6 @@ export class PayrollEntryRepository {
                 payments: { where: { status: "PAID" }, select: { amount: true } },
             },
         });
-    }
-
-    async deleteEntries(companyId: string, payrollId: string, tx: Client) {
-        await tx.employeePayrollEntry.deleteMany({ where: { companyId, payrollId } });
     }
 }
 

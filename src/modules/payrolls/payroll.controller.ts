@@ -11,8 +11,6 @@ export class PayrollController {
     constructor(private readonly service: PayrollService = payrollService) {
         this.getAll = this.getAll.bind(this);
         this.getById = this.getById.bind(this);
-        this.update = this.update.bind(this);
-        this.delete = this.delete.bind(this);
         this.close = this.close.bind(this);
         this.reopen = this.reopen.bind(this);
     }
@@ -53,26 +51,6 @@ export class PayrollController {
         );
 
         res.status(HttpStatus.OK).json({ success: true, payroll });
-    }
-
-    async update(req: Request, res: Response) {
-        const payroll = await this.service.update(
-            getAuthUser(req).companyId,
-            String(req.params.id),
-            req.body,
-        );
-
-        res.status(HttpStatus.OK).json({
-            success: true,
-            message: PAYROLL_MESSAGES.UPDATED,
-            payroll,
-        });
-    }
-
-    async delete(req: Request, res: Response) {
-        await this.service.delete(getAuthUser(req).companyId, String(req.params.id));
-
-        res.status(HttpStatus.OK).json({ success: true, message: PAYROLL_MESSAGES.DELETED });
     }
 }
 

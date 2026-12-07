@@ -1134,7 +1134,7 @@ paths:
                                 - typeId
                                 - projectId
                                 - workDate
-                                - minutes
+                                - time
                             properties:
                                 employeeId:
                                     type: string
@@ -1150,18 +1150,18 @@ paths:
                                     type: string
                                     format: date
                                     description: Calendar day of the work in Europe/Kyiv.
-                                minutes:
-                                    type: integer
-                                    minimum: 1
-                                    maximum: 1440
-                                    description: Minutes worked on the day. All not rejected entries of the employee on one day add up to at most 1440.
+                                time:
+                                    type: string
+                                    pattern: '^\s*(?:\d{1,2}h)?\s*(?:\d{1,2}m)?\s*$'
+                                    description: Time worked on the day as the form shows it, "02h 30m"; "2h" and "45m" are accepted too, zero padding and the space are optional, minutes stay below 60. It is stored as minutes, from 1 to 1440; all not rejected entries of the employee on one day add up to at most 24 hours. Anything else responds 422.
+                                    example: "07h 17m"
                             additionalProperties: false
                             example:
                                 employeeId: 22222222-2222-4222-8222-222222222222
                                 typeId: 44444444-4444-4444-8444-444444444444
                                 projectId: 66666666-6666-4666-8666-666666666666
                                 workDate: "2026-11-27"
-                                minutes: 437
+                                time: "07h 17m"
             responses:
                 "201":
                     description: Create a time entry
@@ -1237,7 +1237,7 @@ paths:
                     $ref: "#/components/responses/ValidationError"
         patch:
             operationId: updateTimeEntry
-            summary: Change the day, minutes, time type or project of a time entry
+            summary: Change the day, time, time type or project of a time entry
             tags:
                 - Time Entries
             description: Only DRAFT and REJECTED entries, and neither the old nor the new workDate may fall into a CLOSED or PAID payroll (409). Omitted fields keep their values; at least one field is required. A REJECTED entry returns to DRAFT and its rejection and approval metadata are cleared; it must be submitted again. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
@@ -1274,10 +1274,11 @@ paths:
                                 workDate:
                                     type: string
                                     format: date
-                                minutes:
-                                    type: integer
-                                    minimum: 1
-                                    maximum: 1440
+                                time:
+                                    type: string
+                                    pattern: '^\s*(?:\d{1,2}h)?\s*(?:\d{1,2}m)?\s*$'
+                                    description: Time worked on the day as the form shows it, "02h 30m"; "2h" and "45m" are accepted too, zero padding and the space are optional, minutes stay below 60. It is stored as minutes, from 1 to 1440; all not rejected entries of the employee on one day add up to at most 24 hours. Anything else responds 422.
+                                    example: "07h 17m"
                             additionalProperties: false
             responses:
                 "200":
@@ -5428,6 +5429,7 @@ components:
                 - projectId
                 - workDate
                 - minutes
+                - time
                 - status
                 - rejectionReason
                 - approvedAt
@@ -5455,6 +5457,11 @@ components:
                     type: integer
                     minimum: 1
                     maximum: 1440
+                    description: Stored time of the entry in minutes.
+                time:
+                    type: string
+                    description: The same time as the form shows it, hours and minutes padded to two digits.
+                    example: "07h 17m"
                 status:
                     type: string
                     enum: [DRAFT, PENDING, APPROVED, REJECTED]

@@ -96,3 +96,7 @@ export function startOfLocalDay(date: Temporal.PlainDate): Date {
 export function minDate(a: Temporal.PlainDate, b: Temporal.PlainDate) {
     return Temporal.PlainDate.compare(a, b) <= 0 ? a : b;
 }
+
+export function maxDate(a: Temporal.PlainDate, b: Temporal.PlainDate) {
+    return Temporal.PlainDate.compare(a, b) >= 0 ? a : b;
+}

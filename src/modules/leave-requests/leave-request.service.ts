@@ -20,7 +20,7 @@ import {
     todayLocal,
     workingDays,
 } from "#utils/leave-accrual.util.js";
-import { workDayStart } from "#utils/work-date.util.js";
+import { payrollMonthOfDate } from "#utils/payroll-month.util.js";
 import { WORKING_TIME_ZONE } from "#utils/working-hours.util.js";
 
 import { LEAVE_REQUEST_MAX_SPAN_DAYS, LEAVE_REQUEST_MESSAGES } from "./leave-request.constants.js";
@@ -341,8 +341,9 @@ export class LeaveRequestService {
         );
     }
 
-    // Paid leave is counted in payroll like approved hours: every Mon–Fri day in the payroll
-    // containing it, opened here if needed. A CLOSED or PAID payroll refuses it (409).
+    // Paid leave is counted in payroll like approved hours: every Mon–Fri day in the payroll of
+    // its month. Months without a payroll yet count their days when they open; a CLOSED or PAID
+    // payroll refuses the approval (409).
     private async addToPayroll(
         companyId: string,
         request: LeaveRequestRow,
@@ -351,8 +352,6 @@ export class LeaveRequestService {
         tx: Tx,
     ) {
         const days = workingDays(period.startDate, period.endDate).map(dateToDb);
-        for (const day of days)
-            await this.payrolls.ensurePayrollAt(companyId, workDayStart(day), tx);
         await this.payrollEntries.addPaidLeave(
             companyId,
             {
@@ -367,13 +366,15 @@ export class LeaveRequestService {
         );
     }
 
-    // Like time entries: no paid leave may be requested into a closed payroll period.
+    // Like work days: no paid leave may be requested into a closed month.
     private async assertPayrollsOpen(companyId: string, period: Period, tx: Tx) {
-        for (const day of workingDays(period.startDate, period.endDate)) {
-            const start = workDayStart(dateToDb(day));
-            if (!(await this.payrollEntries.isPeriodOpen(companyId, start, tx))) {
-                conflict(LEAVE_REQUEST_MESSAGES.PAYROLL_CLOSED);
-            }
+        const months = new Set(
+            workingDays(period.startDate, period.endDate).map((day) =>
+                payrollMonthOfDate(dateToDb(day)).periodStart.getTime(),
+            ),
+        );
+        for (const month of months) {
+            await this.payrolls.assertMonthOpen(companyId, new Date(month), tx);
         }
     }
 

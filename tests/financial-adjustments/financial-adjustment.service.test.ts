@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HttpStatus } from "../../src/constants/http-status.constants.js";
 import { FINANCIAL_ADJUSTMENT_MESSAGES } from "../../src/modules/financial-adjustments/financial-adjustment.constants.js";
+import { payrollMonthOfInstant } from "../../src/utils/payroll-month.util.js";
 import { FinancialAdjustmentService } from "../../src/modules/financial-adjustments/financial-adjustment.service.js";
 
 import type { Prisma } from "@prisma/client";
@@ -77,7 +78,7 @@ function makeService() {
         linkAdjustment: vi.fn().mockResolvedValue(null),
         unlinkAdjustment: vi.fn(),
     };
-    const payrolls = { ensurePayrollAt: vi.fn().mockResolvedValue({ id: PAYROLL_ID }) };
+    const payrolls = { openMonth: vi.fn().mockResolvedValue({ id: PAYROLL_ID }) };
     const service = new FinancialAdjustmentService(
         repository as unknown as FinancialAdjustmentRepository,
         payrollEntries as unknown as PayrollEntryService,
@@ -122,7 +123,7 @@ describe("FinancialAdjustmentService", () => {
         });
     });
 
-    it("opens the payroll of effectiveAt and links the adjustment in one transaction", async () => {
+    it("opens the month of effectiveAt and links the adjustment in one transaction", async () => {
         const { repository, payrollEntries, payrolls, service } = makeService();
         payrollEntries.linkAdjustment.mockResolvedValue(PAYROLL_ID);
         repository.getActiveById.mockResolvedValue(row(PAYROLL_ID));
@@ -134,9 +135,26 @@ describe("FinancialAdjustmentService", () => {
             { ...input, effectiveAt: expect.any(Date) },
             tx,
         );
-        expect(payrolls.ensurePayrollAt).toHaveBeenCalledWith(COMPANY_ID, created.effectiveAt, tx);
+        expect(payrolls.openMonth).toHaveBeenCalledWith(
+            COMPANY_ID,
+            payrollMonthOfInstant(created.effectiveAt).periodStart,
+            tx,
+        );
         expect(payrollEntries.linkAdjustment).toHaveBeenCalledWith(COMPANY_ID, created, tx);
         expect(repository.getActiveById).toHaveBeenCalledWith(COMPANY_ID, ID, tx);
+    });
+
+    it("leaves an adjustment of a future month unlinked without opening that month", async () => {
+        const { repository, payrollEntries, payrolls, service } = makeService();
+        const effectiveAt = new Date("2099-01-10T10:00:00.000Z");
+        repository.create.mockResolvedValue({ ...created, effectiveAt });
+        repository.getActiveById.mockResolvedValue(row());
+
+        await expect(service.create(COMPANY_ID, { ...input, effectiveAt })).resolves.toEqual(
+            serialized(),
+        );
+        expect(payrolls.openMonth).not.toHaveBeenCalled();
+        expect(payrollEntries.linkAdjustment).toHaveBeenCalled();
     });
 
     it("returns payrollId null when no payroll covers its creation time", async () => {

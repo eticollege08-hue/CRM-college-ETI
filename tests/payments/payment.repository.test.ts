@@ -44,7 +44,7 @@ describe("PaymentRepository", () => {
         await repository.getActivePayrollEntry(COMPANY_ID, ENTRY_ID, tx);
 
         expect(client.employeePayrollEntry.findFirst).toHaveBeenCalledWith({
-            where: { id: ENTRY_ID, companyId: COMPANY_ID, payroll: { isActive: true } },
+            where: { id: ENTRY_ID, companyId: COMPANY_ID },
             select: { id: true, totalAmount: true, payroll: { select: { status: true } } },
         });
     });
@@ -166,7 +166,7 @@ describe("PaymentRepository", () => {
         await repository.markPayrollPaid(COMPANY_ID, "payroll-1", tx);
 
         expect(client.employeePayroll.updateMany).toHaveBeenCalledWith({
-            where: { id: "payroll-1", companyId: COMPANY_ID, isActive: true, status: "CLOSED" },
+            where: { id: "payroll-1", companyId: COMPANY_ID, status: "CLOSED" },
             data: { status: "PAID" },
         });
     });

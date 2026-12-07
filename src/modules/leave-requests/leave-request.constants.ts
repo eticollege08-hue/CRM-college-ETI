@@ -1,5 +1,4 @@
 export const LEAVE_REQUEST_MESSAGES = {
-    PAYROLL_CLOSED: "The payroll for these days is closed; paid leave cannot be added to it",
     NOT_FOUND: "Leave request not found",
     TYPE_NOT_FOUND: "Time type not found",
     NOT_LEAVE_TYPE: "Leave can be requested only for a LEAVE time type",

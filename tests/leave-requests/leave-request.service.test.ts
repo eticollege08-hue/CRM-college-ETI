@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpStatus } from "../../src/constants/http-status.constants.js";
+import { ApiError } from "../../src/utils/error.util.js";
 import { LEAVE_REQUEST_MESSAGES } from "../../src/modules/leave-requests/leave-request.constants.js";
 import { LeaveRequestService } from "../../src/modules/leave-requests/leave-request.service.js";
 
@@ -90,11 +91,10 @@ function makeService() {
         createLeaveEvent: vi.fn().mockResolvedValue(undo),
         deleteLeaveEvent: vi.fn().mockResolvedValue(undo),
     };
-    const payrolls = { ensurePayrollAt: vi.fn().mockResolvedValue({ id: "payroll-1" }) };
+    const payrolls = { assertMonthOpen: vi.fn().mockResolvedValue(undefined) };
     const payrollEntries = {
         addPaidLeave: vi.fn(),
         removePaidLeave: vi.fn(),
-        isPeriodOpen: vi.fn().mockResolvedValue(true),
     };
     const service = new LeaveRequestService(
         repository as unknown as LeaveRequestRepository,
@@ -541,17 +541,13 @@ describe("LeaveRequestService", () => {
             (day) => new Date(`2026-12-${day}T00:00:00.000Z`),
         );
 
-        it("counts each weekday in the payroll containing it when approved", async () => {
-            const { payrollEntries, payrolls, repository, service, tx } = makeService();
+        it("hands every weekday to payroll when approved, without opening months", async () => {
+            const { payrollEntries, repository, service, tx } = makeService();
             repository.getLeaveType.mockResolvedValue(paidType);
             repository.getActorEmployeeId.mockResolvedValue(MANAGER_ID);
 
             await service.approve(actor("MANAGER"), REQUEST_ID);
 
-            // Kyiv midnight of every weekday.
-            expect(payrolls.ensurePayrollAt.mock.calls.map((call) => call[1])).toEqual(
-                weekdays.map((day) => new Date(day.getTime() - 2 * 60 * 60 * 1000)),
-            );
             expect(payrollEntries.addPaidLeave).toHaveBeenCalledWith(
                 COMPANY_ID,
                 {
@@ -573,20 +569,26 @@ describe("LeaveRequestService", () => {
             await service.approve(actor("MANAGER"), REQUEST_ID);
             await service.create(actor(), createInput);
 
-            expect(payrolls.ensurePayrollAt).not.toHaveBeenCalled();
+            expect(payrolls.assertMonthOpen).not.toHaveBeenCalled();
             expect(payrollEntries.addPaidLeave).not.toHaveBeenCalled();
-            expect(payrollEntries.isPeriodOpen).not.toHaveBeenCalled();
         });
 
-        it("refuses paid leave requested into a closed payroll", async () => {
-            const { payrollEntries, repository, service } = makeService();
+        it("refuses paid leave requested into a closed month", async () => {
+            const { payrolls, repository, service, tx } = makeService();
             repository.getLeaveType.mockResolvedValue(paidType);
-            payrollEntries.isPeriodOpen.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+            payrolls.assertMonthOpen.mockRejectedValueOnce(
+                new ApiError(HttpStatus.CONFLICT, "closed"),
+            );
 
             await expect(service.create(actor(), createInput)).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
-                message: LEAVE_REQUEST_MESSAGES.PAYROLL_CLOSED,
+                message: "closed",
             });
+            expect(payrolls.assertMonthOpen).toHaveBeenCalledWith(
+                COMPANY_ID,
+                new Date("2026-12-01T00:00:00.000Z"),
+                tx,
+            );
             expect(repository.create).not.toHaveBeenCalled();
         });
 

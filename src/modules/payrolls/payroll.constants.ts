@@ -1,26 +1,18 @@
 export const PAYROLL_MESSAGES = {
     NOT_FOUND: "Payroll not found",
-    INVALID_PERIOD: "Period start must be earlier than period end",
-    OVERLAP: "Payroll period overlaps another payroll of the company",
-    HAS_ENTRIES: "Payroll with recorded hours, adjustments or payments cannot be deleted",
     TRANSACTION_CONFLICT: "Payroll was changed concurrently, try again",
-    CREATED: "Payroll created",
-    UPDATED: "Payroll updated",
-    DELETED: "Payroll deleted",
-    NOT_OPEN: "Only open payrolls can be changed",
-    WOULD_UNLINK:
-        "The new period would leave approved hours or adjustments of this payroll outside it",
+    MONTH_CLOSED: "The payroll for this month is closed; its time and amounts cannot be changed",
+    FUTURE_MONTH: "A payroll cannot be opened before its month starts",
     NOT_CLOSABLE: "Only open payrolls can be closed",
+    MONTH_NOT_ENDED: "A payroll can be closed only after its month has ended",
+    HAS_UNREVIEWED_DAYS:
+        "Approve the pending work days of this month and resolve the rejected ones before closing it",
+    HAS_PENDING_PAID_LEAVE:
+        "Approve or reject the pending paid leave requests of this month before closing it",
     NOT_REOPENABLE:
-        "Only closed payrolls without payments (other than rejected ones) can be reopened",
-    HAS_PENDING_TIME: "Approve or reject the pending time entries of this period before closing it",
-    NOT_PAYABLE: "Only closed payrolls can be marked as paid",
-    NOT_FULLY_PAID: "Every payroll entry must be fully paid before the payroll is marked as paid",
+        "Only closed payrolls without payments (other than rejected or cancelled ones) can be reopened",
     CLOSED: "Payroll closed",
     REOPENED: "Payroll reopened",
-    PAID: "Payroll marked as paid",
 };
 
 export const PAYROLL_TRANSACTION_MAX_ATTEMPTS = 3;
-// Name of the PostgreSQL exclusion constraint added in the migration.
-export const PAYROLL_OVERLAP_CONSTRAINT = "employee_payroll_no_overlap";

@@ -48,7 +48,7 @@ export class PaymentRepository {
     // Entries of replaced payroll versions are moved to the new one, so only active ones count.
     async getActivePayrollEntry(companyId: string, id: string, tx: Client) {
         return await tx.employeePayrollEntry.findFirst({
-            where: { id, companyId, payroll: { isActive: true } },
+            where: { id, companyId },
             select: { id: true, totalAmount: true, payroll: { select: { status: true } } },
         });
     }
@@ -127,7 +127,7 @@ export class PaymentRepository {
 
     async markPayrollPaid(companyId: string, payrollId: string, tx: Client) {
         await tx.employeePayroll.updateMany({
-            where: { id: payrollId, companyId, isActive: true, status: "CLOSED" },
+            where: { id: payrollId, companyId, status: "CLOSED" },
             data: { status: "PAID" },
         });
     }

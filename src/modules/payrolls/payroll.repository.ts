@@ -3,16 +3,13 @@ import { Prisma } from "@prisma/client";
 import prisma from "#config/prisma.config.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
-import { workDatesStartingIn } from "#utils/work-date.util.js";
 
-import {
-    PAYROLL_MESSAGES,
-    PAYROLL_OVERLAP_CONSTRAINT,
-    PAYROLL_TRANSACTION_MAX_ATTEMPTS,
-} from "./payroll.constants.js";
+import { PAYROLL_MESSAGES, PAYROLL_TRANSACTION_MAX_ATTEMPTS } from "./payroll.constants.js";
 
 import type { PayrollStatus, PrismaClient } from "@prisma/client";
-import type { PayrollCreateInput } from "./payroll.types.js";
+import type { PayrollMonth } from "#utils/payroll-month.util.js";
+
+type Tx = Prisma.TransactionClient;
 
 const payrollSelect = {
     id: true,
@@ -21,160 +18,80 @@ const payrollSelect = {
     workingHours: true,
     status: true,
     createdAt: true,
+    updatedAt: true,
 } satisfies Prisma.EmployeePayrollSelect;
 
-// Prisma has no error code for exclusion constraints; the database message names the constraint.
-export function isPayrollOverlapViolation(error: unknown) {
-    return error instanceof Error && error.message.includes(PAYROLL_OVERLAP_CONSTRAINT);
+export type PayrollRecord = Prisma.EmployeePayrollGetPayload<{ select: typeof payrollSelect }>;
+
+type LockedPayroll = { id: string; status: PayrollStatus };
+
+// @db.Date values go to raw SQL as plain dates, independent of the session time zone.
+function sqlDate(value: Date) {
+    return value.toISOString().slice(0, 10);
 }
 
 export class PayrollRepository {
     constructor(private readonly db: PrismaClient = prisma) {}
 
-    async transaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    async transaction<T>(operation: (tx: Tx) => Promise<T>): Promise<T> {
         for (let attempt = 0; attempt < PAYROLL_TRANSACTION_MAX_ATTEMPTS; attempt++) {
             try {
                 return await this.db.$transaction(operation, {
                     isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
                 });
             } catch (error: unknown) {
-                if (isPayrollOverlapViolation(error)) {
-                    throw new ApiError(HttpStatus.CONFLICT, PAYROLL_MESSAGES.OVERLAP);
-                }
                 if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
-                if (error.code !== "P2034") throw error;
+                // P2002: another transaction opened the same month first; the retry finds it.
+                if (error.code !== "P2034" && error.code !== "P2002") throw error;
             }
         }
         throw new ApiError(HttpStatus.CONFLICT, PAYROLL_MESSAGES.TRANSACTION_CONFLICT);
     }
 
-    async getActiveList(companyId: string) {
+    async getList(companyId: string) {
         return await this.db.employeePayroll.findMany({
-            where: { companyId, isActive: true },
+            where: { companyId },
             select: payrollSelect,
-            orderBy: [{ periodStart: "desc" }, { id: "asc" }],
+            orderBy: [{ periodStart: "desc" }],
         });
     }
 
-    async getActiveById(companyId: string, id: string, tx: Prisma.TransactionClient = this.db) {
+    async getById(companyId: string, id: string, tx: Tx | PrismaClient = this.db) {
         return await tx.employeePayroll.findFirst({
-            where: { id, companyId, isActive: true },
-            select: payrollSelect,
-        });
-    }
-
-    async findActiveAt(companyId: string, at: Date, tx: Prisma.TransactionClient) {
-        return await tx.employeePayroll.findFirst({
-            where: { companyId, isActive: true, periodStart: { lte: at }, periodEnd: { gt: at } },
+            where: { id, companyId },
             select: payrollSelect,
         });
     }
 
-    async listActiveOverlapping(
-        companyId: string,
-        { periodStart, periodEnd }: PayrollCreateInput,
-        tx: Prisma.TransactionClient,
-    ) {
-        return await tx.employeePayroll.findMany({
-            where: {
-                companyId,
-                isActive: true,
-                periodStart: { lt: periodEnd },
-                periodEnd: { gt: periodStart },
-            },
-            select: { periodStart: true, periodEnd: true },
+    // Shared lock on the month's payroll: anything that adds or changes rows of the month holds it,
+    // so closing (which takes the exclusive lock) waits for them or they wait for it.
+    async lockMonthShared(companyId: string, periodStart: Date, tx: Tx) {
+        const rows = await tx.$queryRaw<LockedPayroll[]>`
+            SELECT "id", "status"::text AS "status"
+            FROM "employee_payroll"
+            WHERE "company_id" = ${companyId} AND "period_start" = ${sqlDate(periodStart)}::date
+            FOR SHARE`;
+
+        return rows[0] ?? null;
+    }
+
+    async lockForUpdate(companyId: string, id: string, tx: Tx) {
+        const rows = await tx.$queryRaw<LockedPayroll[]>`
+            SELECT "id", "status"::text AS "status"
+            FROM "employee_payroll"
+            WHERE "company_id" = ${companyId} AND "id" = ${id}
+            FOR UPDATE`;
+
+        return rows[0] ?? null;
+    }
+
+    // One payroll per company and month (unique key); a concurrent opener loses with P2002 or a
+    // serialization failure and retries.
+    async create(companyId: string, month: PayrollMonth, tx: Tx) {
+        return await tx.employeePayroll.create({
+            data: { ...month, companyId },
+            select: payrollSelect,
         });
-    }
-
-    // Half-open periods: a payroll ending when another starts does not overlap it.
-    async findActiveOverlap(
-        companyId: string,
-        { periodStart, periodEnd }: PayrollCreateInput,
-        excludeId: string | null,
-        tx: Prisma.TransactionClient = this.db,
-    ) {
-        return await tx.employeePayroll.findFirst({
-            where: {
-                companyId,
-                isActive: true,
-                periodStart: { lt: periodEnd },
-                periodEnd: { gt: periodStart },
-                ...(excludeId ? { id: { not: excludeId } } : {}),
-            },
-            select: { id: true },
-        });
-    }
-
-    // Outside a transaction the exclusion constraint is the only guard against a concurrent
-    // overlapping insert, so its violation is mapped here as well.
-    async create(
-        companyId: string,
-        data: PayrollCreateInput & { workingHours: number },
-        tx: Prisma.TransactionClient = this.db,
-    ) {
-        try {
-            return await tx.employeePayroll.create({
-                data: { ...data, companyId },
-                select: payrollSelect,
-            });
-        } catch (error: unknown) {
-            if (isPayrollOverlapViolation(error)) {
-                throw new ApiError(HttpStatus.CONFLICT, PAYROLL_MESSAGES.OVERLAP);
-            }
-            throw error;
-        }
-    }
-
-    // Conditional on isActive so two concurrent updates cannot both version the same row.
-    async deactivate(companyId: string, id: string, tx: Prisma.TransactionClient) {
-        const { count } = await tx.employeePayroll.updateMany({
-            where: { id, companyId, isActive: true },
-            data: { isActive: false },
-        });
-
-        return count > 0;
-    }
-
-    // Time entries or paid leave days counted in this payroll, or adjustments linked to it, that
-    // the new period would no longer contain.
-    async hasLinkedDataOutside(
-        companyId: string,
-        payrollId: string,
-        current: PayrollCreateInput,
-        next: PayrollCreateInput,
-        tx: Prisma.TransactionClient,
-    ) {
-        const outside = [{ lt: next.periodStart }, { gte: next.periodEnd }];
-        const days = workDatesStartingIn(next.periodStart, next.periodEnd);
-        const [time, leave, adjustment] = await Promise.all([
-            tx.payrollEntryTime.findFirst({
-                where: {
-                    companyId,
-                    payrollEntry: { payrollId },
-                    // A work day belongs to the period containing the instant it starts at.
-                    timeEntry: { NOT: { workDate: days } },
-                },
-                select: { timeEntryId: true },
-            }),
-            tx.payrollEntryLeave.findFirst({
-                where: {
-                    companyId,
-                    payrollEntry: { payrollId },
-                    NOT: { leaveDate: days },
-                },
-                select: { leaveRequestId: true },
-            }),
-            tx.employeeFinancialAdjustment.findFirst({
-                where: {
-                    companyId,
-                    payrollEntryAdjustments: { some: { payrollEntry: { payrollId } } },
-                    OR: outside.map((effectiveAt) => ({ effectiveAt })),
-                },
-                select: { id: true },
-            }),
-        ]);
-
-        return time !== null || leave !== null || adjustment !== null;
     }
 
     // Conditional on the expected status, so concurrent transitions cannot overwrite each other.
@@ -183,27 +100,81 @@ export class PayrollRepository {
         id: string,
         from: PayrollStatus,
         to: PayrollStatus,
-        tx: Prisma.TransactionClient,
+        tx: Tx,
     ) {
         const { count } = await tx.employeePayroll.updateMany({
-            where: { id, companyId, isActive: true, status: from },
+            where: { id, companyId, status: from },
             data: { status: to },
         });
 
         return count > 0;
     }
 
-    // Lines, adjustments and payments hang off the entries, so moving entries moves everything.
-    async moveEntries(
-        companyId: string,
-        fromPayrollId: string,
-        toPayrollId: string,
-        tx: Prisma.TransactionClient,
-    ) {
-        await tx.employeePayrollEntry.updateMany({
-            where: { companyId, payrollId: fromPayrollId },
-            data: { payrollId: toPayrollId },
+    // Days that still wait for a decision: pending ones, and rejected ones the employee has to
+    // fix or someone has to delete.
+    async hasUnreviewedDays(companyId: string, month: PayrollMonth, tx: Tx) {
+        const day = await tx.employeeWorkDay.findFirst({
+            where: {
+                companyId,
+                status: { in: ["PENDING", "REJECTED"] },
+                workDate: { gte: month.periodStart, lt: month.periodEnd },
+            },
+            select: { id: true },
         });
+
+        return day !== null;
+    }
+
+    // A pending paid leave request touching the month would, once approved, add money to it.
+    async hasPendingPaidLeave(companyId: string, month: PayrollMonth, tx: Tx) {
+        const request = await tx.employeeLeaveRequest.findFirst({
+            where: {
+                companyId,
+                status: "PENDING",
+                startDate: { lt: month.periodEnd },
+                endDate: { gte: month.periodStart },
+                balance: { timeType: { leavePolicy: { isPaid: true } } },
+            },
+            select: { id: true },
+        });
+
+        return request !== null;
+    }
+
+    // Drafts never submitted are dropped when the month closes; their entries go with them.
+    async deleteDraftDays(companyId: string, month: PayrollMonth, tx: Tx) {
+        const { count } = await tx.employeeWorkDay.deleteMany({
+            where: {
+                companyId,
+                status: "DRAFT",
+                workDate: { gte: month.periodStart, lt: month.periodEnd },
+            },
+        });
+
+        return count;
+    }
+
+    // Rejected and cancelled payments commit no money.
+    async hasCommittedPayments(companyId: string, payrollId: string, tx: Tx) {
+        const payment = await tx.employeePayment.findFirst({
+            where: {
+                companyId,
+                status: { notIn: ["REJECTED", "CANCELLED"] },
+                payrollEntry: { payrollId },
+            },
+            select: { id: true },
+        });
+
+        return payment !== null;
+    }
+
+    async listCompanyIds() {
+        const companies = await this.db.company.findMany({
+            where: { deletedAt: null },
+            select: { id: true },
+        });
+
+        return companies.map(({ id }) => id);
     }
 }
 

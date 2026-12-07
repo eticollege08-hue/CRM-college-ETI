@@ -12,14 +12,6 @@ export type PayrollPeriod = {
     workingHours: number;
 };
 
-export type ApprovedTime = {
-    id: string;
-    employeeId: string;
-    typeId: string;
-    workDate: Date;
-    minutes: number;
-};
-
 // Approved paid leave to count: the Mon–Fri days of the request with the policy snapshot.
 export type PaidLeave = {
     leaveRequestId: string;
@@ -40,4 +32,11 @@ export type AdjustmentToLink = {
 export type LinkedAdjustment = {
     type: FinancialAdjustmentType;
     amount: Prisma.Decimal;
+};
+
+// One active salary version as payroll reads it.
+export type SalaryVersion = {
+    amount: Prisma.Decimal;
+    currency: Currency;
+    effectiveFrom: Date;
 };
