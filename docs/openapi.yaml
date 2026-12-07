@@ -2565,6 +2565,7 @@ components:
             type: object
             required:
                 - id
+                - type
                 - title
                 - body
                 - targetPath
@@ -2574,6 +2575,10 @@ components:
                 id:
                     type: string
                     format: uuid
+                type:
+                    type: string
+                    description: Notification type key, for example system.message.
+                    example: system.message
                 title:
                     type: string
                 body:

@@ -90,14 +90,19 @@ export async function seedMockAccounts() {
         if (existingCompanyId && existingCompanyId !== account.companyId) {
             throw new Error("Seed accounts for a company must belong to the same tenant.");
         }
-        const recipient = { companyId: account.companyId, recipientAccountId: account.id };
-        await notificationsService.create({
+        const recipient = {
+            companyId: account.companyId,
+            recipientAccountIds: [account.id],
+            type: "system.message" as const,
+            payload: {},
+        };
+        await notificationsService.notify({
             ...recipient,
             deduplicationKey: "demo-welcome",
             title: "Welcome to your CRM inbox",
             body: "Your personal notifications will appear here.",
         });
-        await notificationsService.create({
+        await notificationsService.notify({
             ...recipient,
             deduplicationKey: "demo-profile",
             title: "Profile available",

@@ -14,7 +14,7 @@ import { seedMockAccounts } from "../../src/scripts/auth-seed.script.js";
 import { hashPassword } from "../../src/utils/password.util.js";
 
 vi.mock("#modules/notifications/notifications.service.js", () => ({
-    notificationsService: { create: vi.fn() },
+    notificationsService: { notify: vi.fn() },
 }));
 vi.mock("#config/prisma.config.js", () => {
     const client: Record<string, unknown> = {

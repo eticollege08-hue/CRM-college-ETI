@@ -1,11 +1,21 @@
 import { z } from "zod";
+
+import { NOTIFICATION_CHANNEL_PATTERN } from "./notifications.constants.js";
+
 export const notificationPageSchema = z.strictObject({
     page: z.coerce.number().int().min(1).max(1000000).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(25),
 });
-export const notificationInputSchema = z.strictObject({
+
+export const notificationChannelSchema = z.string().regex(NOTIFICATION_CHANNEL_PATTERN);
+
+const notificationBaseSchema = z.strictObject({
     companyId: z.uuid(),
-    recipientAccountId: z.uuid(),
+    recipientAccountIds: z
+        .array(z.uuid())
+        .min(1)
+        .max(1000)
+        .transform((ids) => [...new Set(ids)]),
     title: z.string().trim().min(1).max(160),
     body: z.string().trim().min(1).max(2000),
     targetPath: z
@@ -16,3 +26,13 @@ export const notificationInputSchema = z.strictObject({
     deduplicationKey: z.string().min(1).max(120).optional(),
     readAt: z.date().optional(),
 });
+
+function notificationType<T extends string, P extends z.ZodType>(type: T, payload: P) {
+    return notificationBaseSchema.extend({ type: z.literal(type), payload });
+}
+
+// Registry of notification types: drivers format messages by type and read details from payload.
+// Add a producer's type here with the payload its drivers need.
+export const notificationInputSchema = z.discriminatedUnion("type", [
+    notificationType("system.message", z.strictObject({}).default({})),
+]);
