@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { Role } from "@prisma/client";
 
+import { notificationsService } from "#modules/notifications/notifications.service.js";
 import prisma from "#config/prisma.config.js";
 import { MOCK_SEED_ACCOUNTS, MOCK_SEED_PROJECTS } from "#config/seed.config.js";
 import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
@@ -77,7 +78,7 @@ export async function seedMockAccounts() {
     const companyIdsByName = new Map<string, string>();
 
     for (const config of MOCK_SEED_ACCOUNTS) {
-        let account: { employeeId: string; companyId: string } | null =
+        let account: { id: string; employeeId: string; companyId: string } | null =
             await userAccountService.getByEmail(config.email);
         if (!account) {
             const passwordHash = await hashPassword(config.password);
@@ -92,6 +93,26 @@ export async function seedMockAccounts() {
         if (existingCompanyId && existingCompanyId !== account.companyId) {
             throw new Error("Seed accounts for a company must belong to the same tenant.");
         }
+        const recipient = {
+            companyId: account.companyId,
+            recipientAccountIds: [account.id],
+            type: "system.message" as const,
+            payload: {},
+        };
+        await notificationsService.notify({
+            ...recipient,
+            deduplicationKey: "demo-welcome",
+            title: "Welcome to your CRM inbox",
+            body: "Your personal notifications will appear here.",
+        });
+        await notificationsService.notify({
+            ...recipient,
+            deduplicationKey: "demo-profile",
+            title: "Profile available",
+            body: "You can view your employee profile.",
+            targetPath: "/profile",
+            readAt: new Date(),
+        });
         companyIdsByName.set(config.companyName, account.companyId);
         accountsByEmail.set(config.email, {
             employeeId: account.employeeId,
