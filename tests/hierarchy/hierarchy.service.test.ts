@@ -26,6 +26,7 @@ const employee = (id: string) => ({
     companyId,
     fullName: null,
     imageId: null,
+    photoFileId: null,
     certifications: [],
     experience: null,
     deletedAt: null,

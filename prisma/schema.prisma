@@ -33,6 +33,7 @@ model Company {
   projectLinks  ProjectLink[]
   estimates     Estimate[]
   compensations EmployeeCompensation[]
+  files         File[]
 
   @@map("companies")
 }
@@ -49,6 +50,8 @@ model Employee {
   ownedProjects   Project[]         @relation("ProjectOwner")
   photo           EmployeePhoto?
   imageId         String?           @map("image_id")
+  photoFileId     String?           @map("photo_file_id")
+  photoFile       File?             @relation(fields: [photoFileId, companyId], references: [id, companyId])
   position        String?
   phoneNumber     String?           @map("phone_number")
   slack           String?
@@ -105,6 +108,7 @@ model UserAccount {
   notifications Notification[]
   ownedEvents   Event[]
   estimates     Estimate[]
+  uploadedFiles File[]І
 
   @@unique([id, companyId])
   // Required by Prisma for the one-to-one composite relation to Employee.
@@ -242,6 +246,25 @@ model EmployeePhoto {
 
   @@unique([employeeId, companyId])
   @@map("employee_photos")
+}
+
+model File {
+  id           String   @id @default(dbgenerated("gen_random_uuid()"))
+  companyId    String   @map("company_id")
+  storagePath  String   @map("storage_path")
+  mimeType     String   @map("mime_type")
+  size         Int
+  originalName String   @map("original_name")
+  uploadedById String   @map("uploaded_by_id")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  uploadedBy UserAccount @relation(fields: [uploadedById, companyId], references: [id, companyId], onDelete: Restrict)
+  employees  Employee[]
+
+  @@unique([id, companyId])
+  @@index([companyId])
+  @@map("files")
 }
 
 model EmployeeProject {
