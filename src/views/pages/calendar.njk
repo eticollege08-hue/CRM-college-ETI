@@ -12,8 +12,11 @@
   {% include "partials/sidebar.njk" %}
   <main class="workspace calendar-workspace" data-calendar data-month="{{ month }}" data-today="{{ currentDate }}" data-time-zone="{{ timeZone }}" data-account-id="{{ accountId }}" data-employee-id="{{ profile.employee.id if profile.employee else '' }}">
     <header class="calendar-head">
-      <h1>Calendar</h1>
-      <p>View and manage team events and absences</p>
+      <div>
+        <h1>Calendar</h1>
+        <p>View and manage team events and absences</p>
+      </div>
+      <a class="calendar-head-link" href="/timesheet">Timesheet</a>
     </header>
 
     <section class="calendar-board" aria-label="Calendar">
