@@ -105,6 +105,7 @@ model UserAccount {
   employee Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
+  notifications Notification[]
   ownedEvents   Event[]
   estimates     Estimate[]
   uploadedFiles File[]
@@ -114,6 +115,60 @@ model UserAccount {
   @@unique([employeeId, companyId])
   @@index([companyId])
   @@map("user_accounts")
+}
+
+model Notification {
+  id                 String                 @id @default(dbgenerated("gen_random_uuid()"))
+  companyId          String                 @map("company_id")
+  recipientAccountId String                 @map("recipient_account_id")
+  // Event key such as "system.message"; its payload shape is defined in notifications.schema.ts.
+  type               String                 @db.VarChar(80)
+  payload            Json                   @default("{}")
+  // Ready-made plain text for the in-app inbox and a fallback for delivery drivers.
+  title              String                 @db.VarChar(160)
+  body               String                 @db.VarChar(2000)
+  targetPath         String?                @map("target_path") @db.VarChar(512)
+  deduplicationKey   String?                @map("deduplication_key") @db.VarChar(120)
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  readAt             DateTime?              @map("read_at") @db.Timestamptz(3)
+  recipient          UserAccount            @relation(fields: [recipientAccountId, companyId], references: [id, companyId], onDelete: Cascade)
+  deliveries         NotificationDelivery[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, recipientAccountId, deduplicationKey], map: "notifications_recipient_key")
+  @@index([companyId, recipientAccountId, createdAt, id], map: "notifications_inbox_idx")
+  @@index([companyId, recipientAccountId, readAt], map: "notifications_unread_idx")
+  @@map("notifications")
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+// Outbox for platform drivers: one row per notification and channel, claimed by the channel's driver.
+model NotificationDelivery {
+  id             String                     @id @default(dbgenerated("gen_random_uuid()"))
+  notificationId String                     @map("notification_id")
+  companyId      String                     @map("company_id")
+  channel        String                     @db.VarChar(40)
+  status         NotificationDeliveryStatus @default(PENDING)
+  attempts       Int                        @default(0)
+  availableAt    DateTime                   @default(now()) @map("available_at") @db.Timestamptz(3)
+  lockedUntil    DateTime?                  @map("locked_until") @db.Timestamptz(3)
+  sentAt         DateTime?                  @map("sent_at") @db.Timestamptz(3)
+  lastError      String?                    @map("last_error") @db.VarChar(500)
+  createdAt      DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  notification Notification @relation(fields: [notificationId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([notificationId, channel])
+  @@index([channel, status, availableAt], map: "notification_deliveries_queue_idx")
+  @@map("notification_deliveries")
 }
 
 model Hierarchy {

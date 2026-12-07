@@ -1,6 +1,7 @@
 import express from "express";
 
 import teamsRouter from "#modules/teams/teams.router.js";
+import notificationsRouter from "#modules/notifications/notifications.router.js";
 import authRoutes from "#modules/auth/auth.routes.js";
 import aboutUsRouter from "#modules/about-us/about-us.router.js";
 import docsRouter from "#modules/docs/docs.router.js";
@@ -16,6 +17,7 @@ import filesRouter from "#modules/files/files.router.js";
 
 const router = express.Router();
 
+router.use("/notifications", isAuth, accessFor(ALL_ROLES), notificationsRouter);
 router.use("/docs", accessFor("PUBLIC"), docsRouter);
 router.use("/auth", authRoutes);
 router.use("/teams", isAuth, accessFor(ALL_ROLES), teamsRouter);
