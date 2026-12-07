@@ -108,7 +108,7 @@ model UserAccount {
   notifications Notification[]
   ownedEvents   Event[]
   estimates     Estimate[]
-  uploadedFiles File[]І
+  uploadedFiles File[]
 
   @@unique([id, companyId])
   // Required by Prisma for the one-to-one composite relation to Employee.
