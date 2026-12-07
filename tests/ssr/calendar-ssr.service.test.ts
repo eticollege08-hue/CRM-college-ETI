@@ -21,6 +21,7 @@ describe("calendarPageService", () => {
                 companyId,
                 fullName: "Employee",
                 imageId: null,
+                photoFileId: null,
                 certifications: [],
                 experience: null,
                 deletedAt: null,
