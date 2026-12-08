@@ -44,6 +44,8 @@ describe("EstimateService", () => {
             const input = {
                 name: "New Estimate",
                 description: "Description",
+                currency: "USD" as const,
+                isActive: true,
                 time: 5,
                 payment: 500,
             };
