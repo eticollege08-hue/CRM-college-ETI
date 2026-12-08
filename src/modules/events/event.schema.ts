@@ -33,6 +33,7 @@ export const eventCreateSchema = z.strictObject({
     endsAt: instantSchema,
     timeZone: eventTimeZoneSchema,
     participantIds: participantIdsSchema.min(1),
+    roomId: z.uuid().nullable().optional(),
 });
 export const eventUpdateSchema = eventCreateSchema
     .partial()
