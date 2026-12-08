@@ -3455,19 +3455,23 @@ components:
                     nullable: true
                 timeMin:
                     type: number
-                    exclusiveMinimum: 0
+                    minimum: 0
+                    exclusiveMinimum: true
                     nullable: true
                 timeMax:
                     type: number
-                    exclusiveMinimum: 0
+                    minimum: 0
+                    exclusiveMinimum: true
                     nullable: true
                 paymentMin:
                     type: number
-                    exclusiveMinimum: 0
+                    minimum: 0
+                    exclusiveMinimum: true
                     nullable: true
                 paymentMax:
                     type: number
-                    exclusiveMinimum: 0
+                    minimum: 0
+                    exclusiveMinimum: true
                     nullable: true
                 currency:
                     type: string
@@ -3497,19 +3501,23 @@ components:
                     nullable: true
                 timeMin:
                     type: number
-                    exclusiveMinimum: 0
+                    minimum: 0
+                    exclusiveMinimum: true
                     nullable: true
                 timeMax:
                     type: number
-                    exclusiveMinimum: 0
+                    minimum: 0
+                    exclusiveMinimum: true
                     nullable: true
                 paymentMin:
                     type: number
-                    exclusiveMinimum: 0
+                    minimum: 0
+                    exclusiveMinimum: true
                     nullable: true
                 paymentMax:
                     type: number
-                    exclusiveMinimum: 0
+                    minimum: 0
+                    exclusiveMinimum: true
                     nullable: true
                 currency:
                     type: string
