@@ -28,9 +28,9 @@ describe("rooms schemas", () => {
         expect(roomCreateSchema.safeParse({ name: "  ", capacity: 4 }).success).toBe(false);
         expect(roomCreateSchema.safeParse({ name: "A", capacity: 0 }).success).toBe(false);
         expect(roomCreateSchema.safeParse({ name: "A", capacity: -3 }).success).toBe(false);
-        expect(
-            roomCreateSchema.safeParse({ name: "A", capacity: 4, extra: "nope" }).success,
-        ).toBe(false);
+        expect(roomCreateSchema.safeParse({ name: "A", capacity: 4, extra: "nope" }).success).toBe(
+            false,
+        );
     });
 
     it("requires at least one field on update", () => {

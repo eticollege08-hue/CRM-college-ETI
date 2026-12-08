@@ -34,9 +34,7 @@ if (root) {
     const roomsBootstrapEl = document.querySelector("#calendar-rooms-bootstrap");
     const roomsBootstrap = roomsBootstrapEl ? JSON.parse(roomsBootstrapEl.textContent || "{}") : {};
     const rooms = Array.isArray(roomsBootstrap.rooms) ? roomsBootstrap.rooms : [];
-    const roomTags = Array.isArray(roomsBootstrap.roomTags?.all)
-        ? roomsBootstrap.roomTags.all
-        : [];
+    const roomTags = Array.isArray(roomsBootstrap.roomTags?.all) ? roomsBootstrap.roomTags.all : [];
     const roomField = document.querySelector("#room-field");
     const roomFilterCapacity = document.querySelector("#room-filter-capacity");
     const roomFilterTags = document.querySelector("#room-filter-tags");

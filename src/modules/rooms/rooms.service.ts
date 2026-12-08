@@ -35,10 +35,7 @@ export class RoomsService {
         return await this.repository.getAll(companyId, filters);
     }
 
-    async getTagCatalog(
-        companyId: string,
-        tx?: Prisma.TransactionClient,
-    ): Promise<RoomTagCatalog> {
+    async getTagCatalog(companyId: string, tx?: Prisma.TransactionClient): Promise<RoomTagCatalog> {
         const custom = await this.repository.getCustomTags(companyId, tx);
         const predefinedSet = new Set<string>(PREDEFINED_ROOM_TAGS);
         const uniqueCustom = custom.filter((tag) => !predefinedSet.has(tag));
@@ -58,11 +55,7 @@ export class RoomsService {
     async create(input: RoomCreateInput, companyId: string) {
         try {
             return await this.repository.transaction(async (tx) => {
-                const { tags, newCustomTags } = await this.resolveTags(
-                    input.tags,
-                    companyId,
-                    tx,
-                );
+                const { tags, newCustomTags } = await this.resolveTags(input.tags, companyId, tx);
                 await this.repository.saveCustomTags(companyId, newCustomTags, tx);
                 const data: RoomRecordWrite = {
                     name: input.name.trim(),
@@ -114,22 +107,16 @@ export class RoomsService {
                 tx,
             );
             if (futureBookingsCount > 0 && !confirm) {
-                throw new ApiError(
-                    HttpStatus.CONFLICT,
-                    ROOM_MESSAGES.FUTURE_BOOKINGS_CONFIRM,
-                    [{ field: "futureBookingsCount", message: String(futureBookingsCount) }],
-                );
+                throw new ApiError(HttpStatus.CONFLICT, ROOM_MESSAGES.FUTURE_BOOKINGS_CONFIRM, [
+                    { field: "futureBookingsCount", message: String(futureBookingsCount) },
+                ]);
             }
             await this.repository.unlinkRoomFromEvents(id, companyId, tx);
             await this.repository.delete(id, companyId, tx);
         });
     }
 
-    private async resolveTags(
-        rawTags: string[],
-        companyId: string,
-        tx: Prisma.TransactionClient,
-    ) {
+    private async resolveTags(rawTags: string[], companyId: string, tx: Prisma.TransactionClient) {
         const existingCustom = await this.repository.getCustomTags(companyId, tx);
         const customByLower = new Map<string, string>(
             existingCustom.map((tag) => [tag.toLowerCase(), tag]),

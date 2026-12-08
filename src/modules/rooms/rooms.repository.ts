@@ -70,7 +70,12 @@ export class RoomsRepository {
         });
     }
 
-    async update(id: string, companyId: string, data: RoomRecordWrite, tx: Prisma.TransactionClient) {
+    async update(
+        id: string,
+        companyId: string,
+        data: RoomRecordWrite,
+        tx: Prisma.TransactionClient,
+    ) {
         return await tx.room.update({
             where: { id, companyId },
             data,
