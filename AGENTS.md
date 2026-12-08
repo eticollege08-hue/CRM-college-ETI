@@ -815,4 +815,5 @@ export const EXAMPLE_SUCCESSFUL_MESSAGES = {
     DELETED: "Example was deleted",
 };
 ```
+
 - `src/modules/estimates/` та сторінка `/estimates` — керування оцінками з діапазонами часу й оплати, валютою та активним статусом; API-контракт — `docs/openapi.yaml`.

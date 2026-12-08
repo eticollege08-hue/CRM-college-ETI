@@ -11,7 +11,12 @@ import { projectsPageController } from "./projects-ssr.controller.js";
 const router = Router();
 
 router.get("/projects", isAuth, accessFor(ALL_ROLES), asyncCatch(projectsPageController.index));
-router.get("/estimates", isAuth, accessFor(ALL_ROLES), asyncCatch(projectsPageController.estimates));
+router.get(
+    "/estimates",
+    isAuth,
+    accessFor(ALL_ROLES),
+    asyncCatch(projectsPageController.estimates),
+);
 router.get(
     "/projects/create",
     isAuth,
