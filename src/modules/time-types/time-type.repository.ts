@@ -67,10 +67,11 @@ export class TimeTypeRepository {
         companyId: string,
         id: string,
         data: { name?: string; isActive?: boolean; defaultMultiplier?: number },
+        db: Prisma.TransactionClient = this.db,
     ) {
         const { defaultMultiplier, ...fields } = data;
         try {
-            return await this.db.timeType.update({
+            return await db.timeType.update({
                 where: { id, companyId },
                 data: {
                     ...fields,

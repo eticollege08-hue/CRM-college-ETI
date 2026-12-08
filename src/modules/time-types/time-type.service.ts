@@ -145,7 +145,26 @@ export class TimeTypeService {
         }
         if (data.name !== undefined) await this.assertNameFree(companyId, data.name, id);
 
-        return serializeTimeType(await this.repository.update(companyId, id, data));
+        const toggles =
+            current.leavePolicy !== null &&
+            data.isActive !== undefined &&
+            data.isActive !== current.isActive;
+        if (!toggles) return serializeTimeType(await this.repository.update(companyId, id, data));
+
+        // Switching a LEAVE type off or on pauses or restarts its accrual in the same transaction.
+        return await this.leaveBalances.transaction(async (tx) => {
+            // Re-read in the transaction: a concurrent toggle may have got there first.
+            const changes = (await this.getOrThrow(companyId, id, tx)).isActive !== data.isActive;
+            if (changes && !data.isActive) {
+                await this.leaveBalances.beforeTypeDisabled(companyId, id, tx);
+            }
+            const updated = await this.repository.update(companyId, id, data, tx);
+            if (changes && data.isActive) {
+                await this.leaveBalances.afterTypeEnabled(companyId, id, tx);
+            }
+
+            return serializeTimeType(updated);
+        });
     }
 
     // Balances are settled under the old policy first, so the change only affects what is

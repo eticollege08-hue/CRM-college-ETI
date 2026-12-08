@@ -17,37 +17,29 @@ type SystemTimeType =
     | { codeName: string; type: "WORK"; name: string; defaultMultiplier: number }
     | { codeName: string; type: "LEAVE"; name: string; leavePolicy: SystemLeavePolicy };
 
-const NO_BALANCE = {
-    hasBalance: false,
+// New companies start without grants or accrual; each company sets its own through the leave
+// policy API.
+const NO_ACCRUAL = {
     initialGrant: 0,
     accrualAmount: 0,
     accrualInterval: null,
     accrualUnit: null,
 } as const;
 
+const NO_BALANCE = { hasBalance: false, ...NO_ACCRUAL } as const;
+
 // System types every company gets. codeName is the stable identity: names may be edited later,
 // so the seed never matches by name and never changes an existing type or policy. The leave
-// policies are product defaults, not legal requirements; migration 20261205140000_leave_policies
-// repeats them for companies that existed before.
+// policies are product defaults, not legal requirements.
 export const SYSTEM_TIME_TYPES: readonly SystemTimeType[] = [
     { codeName: "work", type: "WORK", name: "Work", defaultMultiplier: 1.0 },
     { codeName: "overtime_work", type: "WORK", name: "Overtime Work", defaultMultiplier: 2.0 },
-    { codeName: "holiday_work", type: "WORK", name: "Holiday Work", defaultMultiplier: 2.0 },
     { codeName: "training", type: "WORK", name: "Training", defaultMultiplier: 1.0 },
     {
         codeName: "paid_time_off",
         type: "LEAVE",
         name: "Paid Time Off",
-        // 24 days a year, earned monthly.
-        leavePolicy: {
-            hasBalance: true,
-            initialGrant: 0,
-            accrualAmount: 2,
-            accrualInterval: 1,
-            accrualUnit: "MONTH",
-            isPaid: true,
-            payMultiplier: 1.0,
-        },
+        leavePolicy: { hasBalance: true, ...NO_ACCRUAL, isPaid: true, payMultiplier: 1.0 },
     },
     {
         codeName: "unpaid_leave",
@@ -72,30 +64,13 @@ export const SYSTEM_TIME_TYPES: readonly SystemTimeType[] = [
         codeName: "personal_leave",
         type: "LEAVE",
         name: "Personal Leave",
-        leavePolicy: {
-            hasBalance: true,
-            initialGrant: 3,
-            accrualAmount: 3,
-            accrualInterval: 1,
-            accrualUnit: "YEAR",
-            isPaid: true,
-            payMultiplier: 1.0,
-        },
+        leavePolicy: { hasBalance: true, ...NO_ACCRUAL, isPaid: true, payMultiplier: 1.0 },
     },
     {
         codeName: "paid_day_off",
         type: "LEAVE",
         name: "Paid Day Off",
-        // One day a quarter at the 0.8 the old preset paid for it.
-        leavePolicy: {
-            hasBalance: true,
-            initialGrant: 0,
-            accrualAmount: 1,
-            accrualInterval: 3,
-            accrualUnit: "MONTH",
-            isPaid: true,
-            payMultiplier: 0.8,
-        },
+        leavePolicy: { hasBalance: true, ...NO_ACCRUAL, isPaid: true, payMultiplier: 0.8 },
     },
     {
         codeName: "unpaid_day_off",

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "#config/prisma.config.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
+import { isTransactionConflict } from "#utils/transaction.util.js";
 
 import {
     LEAVE_BALANCE_MESSAGES,
@@ -88,7 +89,7 @@ export class LeaveBalanceRepository {
                 if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
                 // A concurrent run that already created the balance or the transaction row: the
                 // next attempt sees it and skips it.
-                if (error.code !== "P2034" && error.code !== "P2002") throw error;
+                if (!isTransactionConflict(error) && error.code !== "P2002") throw error;
             }
         }
         throw new ApiError(HttpStatus.CONFLICT, LEAVE_BALANCE_MESSAGES.TRANSACTION_CONFLICT);
@@ -237,6 +238,36 @@ export class LeaveBalanceRepository {
         });
 
         return true;
+    }
+
+    // Existing balances that have not had a grant are marked as settled without one, so a grant
+    // the policy introduces later reaches only balances opened after it.
+    async closePendingGrants(companyId: string, timeTypeId: string, tx: Prisma.TransactionClient) {
+        await tx.employeeLeaveBalance.updateMany({
+            where: { companyId, timeTypeId, grantedAt: null },
+            data: { grantedAt: new Date() },
+        });
+    }
+
+    // Whether any accrual period (not the grant) was ever recorded for the balance, under any
+    // anchor.
+    async hasAccruals(
+        companyId: string,
+        employeeId: string,
+        timeTypeId: string,
+        tx: Prisma.TransactionClient,
+    ) {
+        const row = await tx.employeeLeaveTransaction.findFirst({
+            where: {
+                companyId,
+                employeeId,
+                timeTypeId,
+                idempotencyKey: { startsWith: `accrual:${employeeId}:` },
+            },
+            select: { id: true },
+        });
+
+        return row !== null;
     }
 
     async rebase(companyId: string, balanceId: string, anchor: Date, tx: Prisma.TransactionClient) {

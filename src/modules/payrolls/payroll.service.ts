@@ -85,13 +85,17 @@ export class PayrollService {
     /* DAILY PROCESS */
 
     // Opens the current month for every company, so it exists even before anything needs it.
+    // Returns how many companies were processed.
     async openCurrentMonths() {
         const { periodStart } = currentPayrollMonth();
-        for (const companyId of await this.repository.listCompanyIds()) {
+        const companyIds = await this.repository.listCompanyIds();
+        for (const companyId of companyIds) {
             await this.repository.transaction(async (tx) => {
                 await this.openMonth(companyId, periodStart, tx);
             });
         }
+
+        return companyIds.length;
     }
 
     /* API */

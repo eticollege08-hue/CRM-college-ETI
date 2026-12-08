@@ -19,7 +19,7 @@ const employee = {
     id: targetId,
     companyId,
     fullName: "Olena Kovalenko",
-    compensation: { salary: { toString: () => "4200.50" }, currency: "USD" },
+    salaries: [{ amount: { toString: () => "4200.50" }, currency: "USD" }],
 };
 
 function setup({ directManager = false, ownEmployeeId = viewerEmployeeId } = {}) {
@@ -192,7 +192,7 @@ describe("EmployeePersonalDataService", () => {
 
         expect(result).not.toHaveProperty("salary");
         expect(result).not.toHaveProperty("currency");
-        expect(result).not.toHaveProperty("compensation");
+        expect(result).not.toHaveProperty("salaries");
     });
 
     it.each<Role>(["WORKER", "RECRUITER"])("omits salary for %s", async (role) => {
@@ -202,6 +202,6 @@ describe("EmployeePersonalDataService", () => {
 
         expect(result).not.toHaveProperty("salary");
         expect(result).not.toHaveProperty("currency");
-        expect(result).not.toHaveProperty("compensation");
+        expect(result).not.toHaveProperty("salaries");
     });
 });

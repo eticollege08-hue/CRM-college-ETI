@@ -73,9 +73,9 @@ describe("time types seed", () => {
                     companyId: COMPANY_ID,
                     hasBalance: true,
                     initialGrant: 0,
-                    accrualAmount: 2,
-                    accrualInterval: 1,
-                    accrualUnit: "MONTH",
+                    accrualAmount: 0,
+                    accrualInterval: null,
+                    accrualUnit: null,
                     isPaid: true,
                     payMultiplier: 1,
                 },
@@ -115,7 +115,9 @@ describe("time types seed", () => {
 
         expect(new Set(codes).size).toBe(codes.length);
         expect(codes.every((code) => /^[a-z0-9_]+$/.test(code))).toBe(true);
-        expect(SYSTEM_TIME_TYPES.filter((type) => type.type === "WORK")).toHaveLength(4);
+        // Holiday Work is gone: holiday hours are not a separate type.
+        expect(SYSTEM_TIME_TYPES.filter((type) => type.type === "WORK")).toHaveLength(3);
+        expect(codes).not.toContain("holiday_work");
 
         const leave = SYSTEM_TIME_TYPES.flatMap((type) =>
             type.type === "LEAVE" ? [type.leavePolicy] : [],
@@ -127,6 +129,8 @@ describe("time types seed", () => {
             expect(accrues).toBe(policy.accrualInterval !== null && policy.accrualUnit !== null);
             if (!policy.hasBalance) expect(policy.initialGrant + policy.accrualAmount).toBe(0);
             expect(policy.isPaid).toBe(policy.payMultiplier > 0);
+            // New companies start without grants or accrual and set their own.
+            expect(policy.initialGrant + policy.accrualAmount).toBe(0);
         }
     });
 });

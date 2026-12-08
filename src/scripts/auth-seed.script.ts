@@ -16,7 +16,7 @@ import { seedTimeTypes } from "./time-types-seed.script.js";
 import type { Prisma } from "@prisma/client";
 import type { MockSeedAccount } from "#config/seed.config.js";
 
-// Monthly salaries for local checks; they are written only when an employee has no compensation yet.
+// Monthly salaries for local checks; they are written only when an employee has no salary version yet.
 const SEED_SALARY_BY_ROLE: Record<Role, number> = {
     [Role.OWNER]: 6000,
     [Role.MANAGER]: 4500,
@@ -125,17 +125,24 @@ export async function seedMockAccounts() {
         if (!account) continue;
         await syncSeedProfile(config, account.employeeId);
 
-        const existing = await prisma.employeeCompensation.findUnique({
+        const existing = await prisma.employeeSalary.findFirst({
             where: { employeeId: account.employeeId },
+            select: { id: true },
         });
         if (existing) continue;
 
-        await prisma.employeeCompensation.create({
+        const employee = await prisma.employee.findUniqueOrThrow({
+            where: { id: account.employeeId },
+            select: { hireDate: true },
+        });
+        // Applies from the hire date, so every payroll month of the employee has a rate.
+        await prisma.employeeSalary.create({
             data: {
                 employeeId: account.employeeId,
                 companyId: account.companyId,
-                salary: SEED_SALARY_BY_ROLE[config.roleKey],
+                amount: SEED_SALARY_BY_ROLE[config.roleKey],
                 currency: "USD",
+                effectiveFrom: employee.hireDate,
             },
         });
     }

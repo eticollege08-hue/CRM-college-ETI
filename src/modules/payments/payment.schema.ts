@@ -24,6 +24,11 @@ export const paymentUpdateSchema = z.strictObject({
     amount: amountSchema,
 });
 
+// An APPROVED payment that will not be paid out; the reason is kept with it.
+export const paymentCancelSchema = z.strictObject({
+    cancelReason: z.string().trim().min(1).max(1000),
+});
+
 export const paymentListSchema = z.strictObject({
     payrollEntryId: z.uuid().optional(),
     employeeId: z.uuid().optional(),

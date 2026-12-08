@@ -29,10 +29,10 @@ tags:
       description: CRM projects
     - name: Financial Adjustments
       description: Employee bonuses and deductions; create, read and soft delete only
-    - name: Time Entries
-      description: Employee worked hours with a draft, pending, approved or rejected status
+    - name: Work Days
+      description: Employee work days with time entries per project and type; a day goes draft, pending, approved or rejected as a whole
     - name: Payrolls
-      description: Company payroll periods
+      description: Monthly company payrolls, opened automatically
     - name: Payments
       description: Payments of payroll entries; reads, create, draft correction and status transitions
     - name: Payroll Entries
@@ -247,7 +247,7 @@ paths:
                   required: false
                   schema:
                       type: string
-                      enum: [DRAFT, PENDING, APPROVED, PAID, REJECTED]
+                      enum: [DRAFT, PENDING, APPROVED, PAID, REJECTED, CANCELLED]
                 - name: page
                   in: query
                   required: false
@@ -302,7 +302,7 @@ paths:
             summary: Create a payment for a payroll entry
             tags:
                 - Payments
-            description: OWNER and HR. Created as DRAFT for an entry of an active CLOSED payroll in the JWT company (OPEN or PAID responds 409). All payments of the entry except rejected ones may not exceed its totalAmount. A trusted Origin is required.
+            description: OWNER and HR. Created as DRAFT for an entry of an active CLOSED payroll in the JWT company (OPEN or PAID responds 409). All payments of the entry except rejected and cancelled ones may not exceed its totalAmount. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -409,7 +409,7 @@ paths:
             summary: Change the amount of a draft payment
             tags:
                 - Payments
-            description: OWNER and HR. Only DRAFT payments of a CLOSED payroll; the amount plus all other non-rejected payments of the entry may not exceed its totalAmount. A trusted Origin is required.
+            description: OWNER and HR. Only DRAFT payments of a CLOSED payroll; the amount plus all other payments of the entry that are not rejected or cancelled may not exceed its totalAmount. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -734,13 +734,80 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+    /payments/{id}/cancel:
+        patch:
+            operationId: cancelPayment
+            summary: Cancel an approved payment
+            tags:
+                - Payments
+            description: OWNER and HR. Only from APPROVED, for a payment that will not be paid out; the reason is required. cancelledById (the actor's employee) and cancelledAt (server clock) are recorded. A CANCELLED payment no longer reserves the entry total and does not block reopening the payroll. If pay and cancel race, the one that commits second gets 409. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required: [cancelReason]
+                            properties:
+                                cancelReason: { type: string, minLength: 1, maxLength: 1000 }
+                        example:
+                            cancelReason: Wrong bank account
+            responses:
+                "200":
+                    description: Payment cancelled
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - payment
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    payment:
+                                        $ref: "#/components/schemas/Payment"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "409":
+                    description: The payment is not APPROVED, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
     /payrolls/{id}/close:
         patch:
             operationId: closePayroll
             summary: Close a payroll
             tags:
                 - Payrolls
-            description: OWNER and HR. OPEN to CLOSED, refused (409) while time entries of the period are PENDING. Amounts are frozen; approving hours or adding/removing adjustments for this period now responds 409, salary changes no longer re-rate it, and payments can be created. A trusted Origin is required.
+            description: OWNER and HR. OPEN to CLOSED, only after the month has ended and while no work day of the month is PENDING or REJECTED and no paid leave request touching it is PENDING (otherwise 409). DRAFT days of the month are deleted (their count is returned as deletedDraftDays). Amounts are frozen; logging, approving or changing time, paid leave and adjustments for the month now respond 409, a salary version may no longer start before the month ends, and payments can be created. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -774,13 +841,21 @@ paths:
                                     message:
                                         type: string
                                     payroll:
-                                        $ref: "#/components/schemas/Payroll"
+                                        allOf:
+                                            - $ref: "#/components/schemas/Payroll"
+                                            - type: object
+                                              required:
+                                                  - deletedDraftDays
+                                              properties:
+                                                  deletedDraftDays:
+                                                      type: integer
+                                                      description: DRAFT work days of the month deleted on close.
                 "401":
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "409":
-                    description: The payroll is not OPEN or has PENDING time entries, or a concurrent change conflicted.
+                    description: The payroll is not OPEN, its month has not ended, it has unreviewed work days or pending paid leave, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -793,7 +868,7 @@ paths:
             summary: Reopen a closed payroll
             tags:
                 - Payrolls
-            description: OWNER and HR. CLOSED to OPEN, only while the payroll has no payments other than REJECTED ones. A trusted Origin is required.
+            description: OWNER and HR. CLOSED to OPEN, only while the payroll has no payments other than REJECTED or CANCELLED ones. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -833,103 +908,11 @@ paths:
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "409":
-                    description: The payroll is not CLOSED or has non-rejected payments, or a concurrent change conflicted.
+                    description: The payroll is not CLOSED or has payments other than REJECTED or CANCELLED, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
-    /payroll-settings:
-        get:
-            operationId: getPayrollSettings
-            summary: Get the payroll schedule
-            tags:
-                - Payrolls
-            description: OWNER and MANAGER. Days of the month on which payroll periods start; a company that never saved settings uses [1] (monthly from the 1st).
-            security:
-                - cookieAuth: []
-            responses:
-                "200":
-                    description: Get the payroll schedule
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                required:
-                                    - success
-                                    - payrollSettings
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    payrollSettings:
-                                        $ref: "#/components/schemas/PayrollSettings"
-                "401":
-                    $ref: "#/components/responses/EmployeeUnauthorized"
-                "404":
-                    $ref: "#/components/responses/NotFound"
-        put:
-            operationId: updatePayrollSettings
-            summary: Change the payroll schedule
-            tags:
-                - Payrolls
-            description: OWNER and MANAGER. Payrolls already opened keep their dates; the new start days shape payrolls opened afterwards, which also start no earlier than the end of the last existing one. A trusted Origin is required.
-            security:
-                - cookieAuth: []
-            parameters:
-                - name: Origin
-                  in: header
-                  required: true
-                  schema:
-                      type: string
-            requestBody:
-                required: true
-                content:
-                    application/json:
-                        schema:
-                            type: object
-                            required:
-                                - startDays
-                            properties:
-                                startDays:
-                                    type: array
-                                    minItems: 1
-                                    maxItems: 4
-                                    uniqueItems: true
-                                    items:
-                                        type: integer
-                                        minimum: 1
-                                        maximum: 31
-                                    example: [1, 16]
-                            additionalProperties: false
-            responses:
-                "200":
-                    description: Change the payroll schedule
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                    - payrollSettings
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                                    payrollSettings:
-                                        $ref: "#/components/schemas/PayrollSettings"
-                "400":
-                    $ref: "#/components/responses/BadRequest"
-                "401":
-                    $ref: "#/components/responses/EmployeeUnauthorized"
-                "404":
-                    $ref: "#/components/responses/NotFound"
                 "422":
                     $ref: "#/components/responses/ValidationError"
     /payroll-entries:
@@ -938,7 +921,7 @@ paths:
             summary: List the entries of a payroll
             tags:
                 - Payroll Entries
-            description: "Salary view rule: OWNER and HR see the whole company, a direct MANAGER also sees direct subordinates, every employee sees their own; anything else responds 404. Read-only; entries are created with the payroll and kept up to date by time entry approval and financial adjustments."
+            description: "Salary view rule: OWNER and HR see the whole company, a direct MANAGER also sees direct subordinates, every employee sees their own; anything else responds 404. Read-only; entries are created with the payroll and kept up to date by work day approval, paid leave approval, salary versions and financial adjustments."
             security:
                 - cookieAuth: []
             parameters:
@@ -979,7 +962,7 @@ paths:
             summary: Get a payroll entry with its lines and adjustments
             tags:
                 - Payroll Entries
-            description: "Salary view rule: OWNER and HR see the whole company, a direct MANAGER also sees direct subordinates, every employee sees their own; anything else responds 404. Entries of inactive payroll versions respond 404."
+            description: "Salary view rule: OWNER and HR see the whole company, a direct MANAGER also sees direct subordinates, every employee sees their own; anything else responds 404."
             security:
                 - cookieAuth: []
             parameters:
@@ -1018,7 +1001,7 @@ paths:
             summary: List active payrolls
             tags:
                 - Payrolls
-            description: All roles (periods hold no pay data). Newest period first; inactive versions are excluded.
+            description: All roles (periods hold no pay data). Newest month first. Payrolls are opened automatically (approving a work day or paid leave, an adjustment, or the daily process); there is no manual create, change or delete.
             security:
                 - cookieAuth: []
             responses:
@@ -1050,7 +1033,7 @@ paths:
             summary: Get an active payroll
             tags:
                 - Payrolls
-            description: All roles (periods hold no pay data). Inactive versions respond 404.
+            description: All roles (periods hold no pay data).
             security:
                 - cookieAuth: []
             parameters:
@@ -1083,150 +1066,36 @@ paths:
                     $ref: "#/components/responses/NotFound"
                 "422":
                     $ref: "#/components/responses/ValidationError"
-        patch:
-            operationId: updatePayroll
-            summary: Change a payroll period
-            tags:
-                - Payrolls
-            description: OWNER and HR, only for an OPEN payroll (otherwise 409). The current row is deactivated and a new one (new id) is created with the merged period; all payroll entries with their lines, adjustments and payments move to it, and hourly rates, line amounts and totals are recalculated for the new working hours. The new period must still contain the day of every time entry and paid leave day counted in this payroll and the effectiveAt of every adjustment linked to it (otherwise 409). A trusted Origin is required.
-            security:
-                - cookieAuth: []
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                      type: string
-                      format: uuid
-                - name: Origin
-                  in: header
-                  required: true
-                  schema:
-                      type: string
-            requestBody:
-                required: true
-                content:
-                    application/json:
-                        schema:
-                            type: object
-                            minProperties: 1
-                            properties:
-                                periodStart:
-                                    type: string
-                                    format: date-time
-                                periodEnd:
-                                    type: string
-                                    format: date-time
-                                    description: Exclusive; must be later than periodStart.
-                            additionalProperties: false
-            responses:
-                "200":
-                    description: Update a payroll
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                    - payroll
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                                    payroll:
-                                        $ref: "#/components/schemas/Payroll"
-                "400":
-                    $ref: "#/components/responses/BadRequest"
-                "401":
-                    $ref: "#/components/responses/EmployeeUnauthorized"
-                "404":
-                    $ref: "#/components/responses/NotFound"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
-                "409":
-                    description: The period overlaps another active payroll of the company, or a concurrent change conflicted.
-                    content:
-                        application/json:
-                            schema:
-                                $ref: "#/components/schemas/ErrorResponse"
-        delete:
-            operationId: deletePayroll
-            summary: Delete a payroll
-            tags:
-                - Payrolls
-            description: OWNER and HR. Soft delete (isActive=false), allowed only for an OPEN payroll while no entry has counted hours, paid leave days, adjustments or payments; the empty entries are removed. A trusted Origin is required.
-            security:
-                - cookieAuth: []
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                      type: string
-                      format: uuid
-                - name: Origin
-                  in: header
-                  required: true
-                  schema:
-                      type: string
-            responses:
-                "200":
-                    description: Delete a payroll
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                "401":
-                    $ref: "#/components/responses/EmployeeUnauthorized"
-                "404":
-                    $ref: "#/components/responses/NotFound"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
-                "409":
-                    description: The payroll has recorded hours, adjustments or payments, or a concurrent change conflicted.
-                    content:
-                        application/json:
-                            schema:
-                                $ref: "#/components/schemas/ErrorResponse"
-    /time-entries:
+    /work-days:
         get:
-            operationId: listTimeEntries
-            summary: List an employee's daily time entries
+            operationId: listWorkDays
+            summary: List work days
             tags:
-                - Time Entries
-            description: Returns entries whose workDate lies within [from, to] inclusive, sorted by workDate ascending. OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404.
+                - Work Days
+            description: "Salary view rule: OWNER and HR see the whole company, a direct MANAGER also sees direct subordinates, every employee sees their own; anything else responds 404. Without employeeId returns every visible day (status=PENDING is a reviewer's queue). from/to filter workDate inclusively. Oldest day first."
             security:
                 - cookieAuth: []
             parameters:
                 - name: employeeId
                   in: query
-                  required: true
+                  required: false
                   schema:
                       type: string
                       format: uuid
+                - name: status
+                  in: query
+                  required: false
+                  schema:
+                      $ref: "#/components/schemas/WorkDayStatus"
                 - name: from
                   in: query
-                  required: true
+                  required: false
                   schema:
                       type: string
                       format: date
                 - name: to
                   in: query
-                  required: true
+                  required: false
                   schema:
                       type: string
                       format: date
@@ -1247,14 +1116,14 @@ paths:
                       default: 25
             responses:
                 "200":
-                    description: List time entries
+                    description: List work days
                     content:
                         application/json:
                             schema:
                                 type: object
                                 required:
                                     - success
-                                    - timeEntries
+                                    - workDays
                                     - hasNext
                                     - page
                                     - limit
@@ -1263,10 +1132,10 @@ paths:
                                         type: boolean
                                         enum:
                                             - true
-                                    timeEntries:
+                                    workDays:
                                         type: array
                                         items:
-                                            $ref: "#/components/schemas/TimeEntry"
+                                            $ref: "#/components/schemas/WorkDay"
                                     hasNext:
                                         type: boolean
                                     page:
@@ -1279,12 +1148,13 @@ paths:
                     $ref: "#/components/responses/NotFound"
                 "422":
                     $ref: "#/components/responses/ValidationError"
+    /work-days/entries:
         post:
-            operationId: createTimeEntry
-            summary: Create a time entry
+            operationId: logWorkTime
+            summary: Log time for the caller's own day
             tags:
-                - Time Entries
-            description: Created as DRAFT. One entry per day, project and type holds the minutes worked on that day (Europe/Kyiv calendar day), to the minute. The employee and an active project must belong to the JWT company, and the time type must be an active type of that project whose company type is switched on. If a CLOSED or PAID payroll covers the start of workDate the request responds 409. Status and review fields cannot be sent. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
+                - Work Days
+            description: "Any role, always for the caller's own employee. The day of workDate (Europe/Kyiv) is found or created in DRAFT; logging the same project and type again adds the time to that entry and appends the comment on a new line. A REJECTED day becomes DRAFT again. The project must be the caller's own (owner or member) and active, the type an active time type of that project (otherwise 404). 409: the day is PENDING or APPROVED, its month is CLOSED or PAID, the day's total would exceed 24 hours, or a pending or approved leave request covers the weekday. A trusted Origin is required."
             security:
                 - cookieAuth: []
             parameters:
@@ -1300,117 +1170,58 @@ paths:
                         schema:
                             type: object
                             required:
-                                - employeeId
-                                - typeId
-                                - projectId
                                 - workDate
+                                - projectId
+                                - typeId
                                 - time
                             properties:
-                                employeeId:
+                                workDate:
+                                    type: string
+                                    format: date
+                                projectId:
                                     type: string
                                     format: uuid
                                 typeId:
                                     type: string
                                     format: uuid
-                                projectId:
-                                    type: string
-                                    format: uuid
-                                    description: An active project of the company that the employee owns or is a member of; a time entry always belongs to one. Any other project is 404.
-                                workDate:
-                                    type: string
-                                    format: date
-                                    description: Calendar day of the work in Europe/Kyiv.
+                                    description: Id of the project's time type version.
                                 time:
                                     type: string
-                                    pattern: '^\s*(?:\d{1,2}h)?\s*(?:\d{1,2}m)?\s*$'
-                                    description: Time worked on the day as the form shows it, "02h 30m"; "2h" and "45m" are accepted too, zero padding and the space are optional, minutes stay below 60. It is stored as minutes, from 1 to 1440; all not rejected entries of the employee on one day add up to at most 24 hours. Anything else responds 422.
-                                    example: "07h 17m"
+                                    description: Duration as the form shows it, from 1 minute to 24 hours.
+                                    example: "02h 30m"
+                                comment:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 1000
                             additionalProperties: false
-                            example:
-                                employeeId: 22222222-2222-4222-8222-222222222222
-                                typeId: 44444444-4444-4444-8444-444444444444
-                                projectId: 66666666-6666-4666-8666-666666666666
-                                workDate: "2026-11-27"
-                                time: "07h 17m"
             responses:
                 "201":
-                    description: Create a time entry
+                    description: Time logged
                     content:
                         application/json:
                             schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                    - timeEntry
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                                    timeEntry:
-                                        $ref: "#/components/schemas/TimeEntry"
+                                $ref: "#/components/schemas/WorkDayMessageResponse"
                 "400":
                     $ref: "#/components/responses/BadRequest"
                 "401":
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
                 "409":
-                    description: The employee already has a not rejected entry for this day, project and type; the day would exceed 24 hours; the day is a weekday under a pending, approved or completed leave request; the payroll of the day is CLOSED or PAID; or a concurrent change conflicted.
+                    description: The day is not editable, its month is closed, the day limit is exceeded, the employee is on leave, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
-    /time-entries/{id}:
-        get:
-            operationId: getTimeEntry
-            summary: Get a time entry
-            tags:
-                - Time Entries
-            description: OWNER and HR act on any employee of the company, a MANAGER on own and direct subordinates' entries, other roles on their own entries only; anything else responds 404.
-            security:
-                - cookieAuth: []
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                      type: string
-                      format: uuid
-            responses:
-                "200":
-                    description: Get a time entry
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                required:
-                                    - success
-                                    - timeEntry
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    timeEntry:
-                                        $ref: "#/components/schemas/TimeEntry"
-                "401":
-                    $ref: "#/components/responses/EmployeeUnauthorized"
-                "404":
-                    $ref: "#/components/responses/NotFound"
                 "422":
                     $ref: "#/components/responses/ValidationError"
+    /work-days/entries/{id}:
         patch:
-            operationId: updateTimeEntry
-            summary: Change the day, time, time type or project of a time entry
+            operationId: updateWorkDayEntry
+            summary: Change a time entry of the caller's own day
             tags:
-                - Time Entries
-            description: Only DRAFT and REJECTED entries, and neither the old nor the new workDate may fall into a CLOSED or PAID payroll (409). Omitted fields keep their values; at least one field is required. A REJECTED entry returns to DRAFT and its rejection and approval metadata are cleared; it must be submitted again. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
+                - Work Days
+            description: "Only the employee, for a DRAFT or REJECTED day (a REJECTED day becomes DRAFT, review fields are cleared). At least one field is required; comment null clears it. Changing projectId requires a typeId of the new project (otherwise 422). 409: another entry of the day already has the project and type, the day's total would exceed 24 hours, the day is not editable, or its month is CLOSED or PAID. A trusted Origin is required."
             security:
                 - cookieAuth: []
             parameters:
@@ -1433,63 +1244,48 @@ paths:
                             type: object
                             minProperties: 1
                             properties:
+                                time:
+                                    type: string
+                                    example: "01h 15m"
+                                comment:
+                                    type: string
+                                    nullable: true
+                                    minLength: 1
+                                    maxLength: 1000
                                 typeId:
                                     type: string
                                     format: uuid
-                                    description: An active time type of the entry's project (of the new project when projectId changes) whose company type is switched on. Required when projectId changes, because types belong to projects.
                                 projectId:
                                     type: string
                                     format: uuid
-                                    description: An active project the employee owns or is a member of. Omit to keep the current project; it cannot be cleared.
-                                workDate:
-                                    type: string
-                                    format: date
-                                time:
-                                    type: string
-                                    pattern: '^\s*(?:\d{1,2}h)?\s*(?:\d{1,2}m)?\s*$'
-                                    description: Time worked on the day as the form shows it, "02h 30m"; "2h" and "45m" are accepted too, zero padding and the space are optional, minutes stay below 60. It is stored as minutes, from 1 to 1440; all not rejected entries of the employee on one day add up to at most 24 hours. Anything else responds 422.
-                                    example: "07h 17m"
                             additionalProperties: false
             responses:
                 "200":
-                    description: Update a time entry
+                    description: Time entry updated
                     content:
                         application/json:
                             schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                    - timeEntry
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                                    timeEntry:
-                                        $ref: "#/components/schemas/TimeEntry"
+                                $ref: "#/components/schemas/WorkDayMessageResponse"
                 "400":
                     $ref: "#/components/responses/BadRequest"
                 "401":
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
                 "409":
-                    description: The entry is not editable, would duplicate another entry of the day, project and type, would take the day over 24 hours, falls on a weekday under leave or into a closed payroll, or a concurrent change conflicted.
+                    description: Duplicate project and type, day limit exceeded, the day is not editable or its month is closed, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
         delete:
-            operationId: deleteTimeEntry
-            summary: Delete a draft time entry
+            operationId: deleteWorkDayEntry
+            summary: Delete a time entry of the caller's own day
             tags:
-                - Time Entries
-            description: Hard delete, only for DRAFT entries. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
+                - Work Days
+            description: Only the employee, for a DRAFT or REJECTED day whose month is OPEN (otherwise 409). The day stays, possibly empty. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1506,7 +1302,85 @@ paths:
                       type: string
             responses:
                 "200":
-                    description: Delete a time entry
+                    description: Time entry deleted
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/WorkDayMessageResponse"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: The day is not editable or its month is closed, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /work-days/{id}:
+        get:
+            operationId: getWorkDay
+            summary: Get a work day with its entries
+            tags:
+                - Work Days
+            description: "Salary view rule: OWNER and HR see the whole company, a direct MANAGER also sees direct subordinates, every employee sees their own; anything else responds 404."
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: Get a work day
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - workDay
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    workDay:
+                                        $ref: "#/components/schemas/WorkDay"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        delete:
+            operationId: deleteWorkDay
+            summary: Delete a work day
+            tags:
+                - Work Days
+            description: The employee deletes their own DRAFT or REJECTED day; OWNER, HR and the direct manager may delete a REJECTED one. Other statuses respond 409, anything else 404. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Work day deleted
                     content:
                         application/json:
                             schema:
@@ -1525,21 +1399,21 @@ paths:
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
                 "409":
-                    description: The entry is not a draft.
+                    description: The day is not deletable in its status, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
-    /time-entries/{id}/submit:
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /work-days/{id}/submit:
         patch:
-            operationId: submitTimeEntry
-            summary: Submit a time entry for approval
+            operationId: submitWorkDay
+            summary: Submit the caller's own day for approval
             tags:
-                - Time Entries
-            description: DRAFT to PENDING; refused (409) when a CLOSED or PAID payroll covers the start of workDate. Only the employee's own entries, whatever the role; OWNER, HR and managers can read and review others' hours but never create, change, delete or submit them; anything else responds 404. A trusted Origin is required.
+                - Work Days
+            description: Only the employee. DRAFT with at least one entry to PENDING (otherwise 409); a day later than today (Europe/Kyiv) responds 422; a CLOSED or PAID month responds 409. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1556,43 +1430,30 @@ paths:
                       type: string
             responses:
                 "200":
-                    description: Submit a time entry for approval
+                    description: Work day submitted
                     content:
                         application/json:
                             schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                    - timeEntry
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                                    timeEntry:
-                                        $ref: "#/components/schemas/TimeEntry"
+                                $ref: "#/components/schemas/WorkDayMessageResponse"
                 "401":
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
                 "409":
-                    description: The entry is not a draft, or a concurrent change conflicted.
+                    description: The day is not a DRAFT with entries or its month is closed, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
-    /time-entries/{id}/approve:
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /work-days/{id}/approve:
         patch:
-            operationId: approveTimeEntry
-            summary: Approve a time entry
+            operationId: approveWorkDay
+            summary: Approve a pending work day
             tags:
-                - Time Entries
-            description: PENDING to APPROVED. OWNER and HR for any employee, MANAGER for direct subordinates; nobody reviews their own entry, except that a manager's own entry may be approved by the manager themself or by their direct manager (HR and OWNER only if they manage that manager). approvedAt and approvedById are set from the server clock and the authenticated account. In the same transaction the minutes are counted in the active payroll covering the start of workDate (Kyiv midnight), and the entry total is recalculated; if no payroll covers it yet, it is opened from the company's payroll settings in the same transaction; if it is CLOSED or PAID the approval responds 409. A trusted Origin is required.
+                - Work Days
+            description: "OWNER, HR and MANAGER. A manager's days are approved by the manager themself or by their direct manager; anyone else's by OWNER, HR or their direct manager (others 404); one's own day otherwise responds 409. PENDING to APPROVED; in the same transaction the payroll of the day's month is opened if needed and every entry is counted in the employee's payroll entry exactly once. A CLOSED or PAID month, or a month that has not started, responds 409. A trusted Origin is required."
             security:
                 - cookieAuth: []
             parameters:
@@ -1609,43 +1470,30 @@ paths:
                       type: string
             responses:
                 "200":
-                    description: Approve a time entry
+                    description: Work day approved
                     content:
                         application/json:
                             schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                    - timeEntry
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                                    timeEntry:
-                                        $ref: "#/components/schemas/TimeEntry"
+                                $ref: "#/components/schemas/WorkDayMessageResponse"
                 "401":
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
                 "409":
-                    description: The entry is not pending or belongs to the reviewer, or a concurrent change conflicted.
+                    description: The day is not PENDING, it is the reviewer's own, its month is closed, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
-    /time-entries/{id}/reject:
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /work-days/{id}/reject:
         patch:
-            operationId: rejectTimeEntry
-            summary: Reject a time entry
+            operationId: rejectWorkDay
+            summary: Reject a pending work day
             tags:
-                - Time Entries
-            description: PENDING to REJECTED with a required reason. Same reviewers as approve. A trusted Origin is required.
+                - Work Days
+            description: Same reviewers as approve. PENDING to REJECTED with a required reason; the employee can then edit the day (it returns to DRAFT) or delete it. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1676,38 +1524,25 @@ paths:
                             additionalProperties: false
             responses:
                 "200":
-                    description: Reject a time entry
+                    description: Work day rejected
                     content:
                         application/json:
                             schema:
-                                type: object
-                                required:
-                                    - success
-                                    - message
-                                    - timeEntry
-                                properties:
-                                    success:
-                                        type: boolean
-                                        enum:
-                                            - true
-                                    message:
-                                        type: string
-                                    timeEntry:
-                                        $ref: "#/components/schemas/TimeEntry"
+                                $ref: "#/components/schemas/WorkDayMessageResponse"
                 "400":
                     $ref: "#/components/responses/BadRequest"
                 "401":
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "404":
                     $ref: "#/components/responses/NotFound"
-                "422":
-                    $ref: "#/components/responses/ValidationError"
                 "409":
-                    description: The entry is not pending or belongs to the reviewer, or a concurrent change conflicted.
+                    description: The day is not PENDING or it is the reviewer's own, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
     /financial-adjustments:
         get:
             operationId: listFinancialAdjustments
@@ -1759,7 +1594,7 @@ paths:
             summary: Create a bonus or deduction
             tags:
                 - Financial Adjustments
-            description: OWNER and HR. The company is taken from the JWT and the employee must belong to it. A dismissed employee may get adjustments only with effectiveAt before the dismissal (422). In the same transaction the adjustment is linked to the company payroll whose period [periodStart, periodEnd) contains effectiveAt (defaults to now; the payroll is opened from the payroll settings if needed), creating the employee's payroll entry if needed; without such a payroll it stays unlinked. Records cannot be edited after creation. A trusted Origin is required.
+            description: OWNER and HR. The company is taken from the JWT and the employee must belong to it. A dismissed employee may get adjustments only with effectiveAt before the dismissal (422). In the same transaction the adjustment is linked to the payroll of the month containing effectiveAt (defaults to now; the month is opened if needed), creating the employee's payroll entry if needed. An adjustment in a future month stays unlinked until that month opens (approval of time in it or the daily process); a CLOSED or PAID month responds 409. Records cannot be edited after creation. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -2004,7 +1839,7 @@ paths:
             summary: Rename, switch on or off, or change the default multiplier of a time type
             tags:
                 - Time Types
-            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Changes in place; type and codeName never change. At least one field is required. A switched-off type keeps every record that points to it, but no new hours can be logged on it and it cannot be added to projects. The new name shows everywhere the type is used, except payroll lines, which keep a snapshot. defaultMultiplier is for WORK types only (422 for LEAVE) and does not change projects that already use the type.
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Changes in place; type and codeName never change. At least one field is required. A switched-off type keeps every record that points to it, but no new hours can be logged on it and it cannot be added to projects. The new name shows everywhere the type is used, except payroll lines, which keep a snapshot. defaultMultiplier is for WORK types only (422 for LEAVE) and does not change projects that already use the type. Switching a LEAVE type off first accrues what its balances earned so far and stops accrual; switching it back on restarts accrual from today, so periods while it was off earn nothing. Balances, grants and approved leave stay.
             security:
                 - cookieAuth: []
             parameters:
@@ -2079,7 +1914,7 @@ paths:
             summary: List leave balances of an employee
             tags:
                 - Leave Balances
-            description: Available to all authenticated roles. Without employeeId the balances of the signed-in employee are returned. OWNER and HR see every employee of the company, a MANAGER also sees direct subordinates, everyone sees themselves; any other employee responds 404. There is one balance per LEAVE type. Balances are settled on read in a Serializable transaction (missing balances are opened, pending initial grants applied and every accrual period that ended is accrued; a period is earned on the day it ends, counted from the hire date in Europe/Kyiv, and accrual stops at dismissal), and approved leave consumes its Mon–Fri days as they come (USAGE rows for types with a balance; the request is COMPLETED after its last day). `npm run leave:process` does the same for all companies.
+            description: Available to all authenticated roles. Without employeeId the balances of the signed-in employee are returned. OWNER and HR see every employee of the company, a MANAGER also sees direct subordinates, everyone sees themselves; any other employee responds 404. There is one balance per LEAVE type. Balances are settled on read in a Serializable transaction (missing balances are opened, pending initial grants applied and every accrual period that ended is accrued; a period is earned on the day it ends, counted from the hire date in Europe/Kyiv, and accrual stops at dismissal), and approved leave consumes its Mon–Fri days as they come (USAGE rows for types with a balance; the request is COMPLETED after its last day). `npm run daily:process` does the same for all companies.
             security:
                 - cookieAuth: []
             parameters:
@@ -2398,7 +2233,7 @@ paths:
             summary: Approve a pending leave request
             tags:
                 - Leave Requests
-            description: Only the employee's direct manager; an employee without a manager is reviewed by an OWNER. Anyone else gets 404, and nobody reviews their own request (409). A trusted Origin is required. In one Serializable transaction the type must still be active, the weekdays must still be free of logged work and the balance must still cover the days; days that have already come are consumed at once; for a paid type (leavePolicy.isPaid) every Mon–Fri day is counted in the payroll containing it as 8 hours × hourlyRate × payMultiplier (payrolls are opened from the payroll settings when missing; a CLOSED or PAID one responds 409); and the absence is added to the calendar (and Google Calendar when enabled) as an event with leaveRequestId, typed by the time type's eventType and owned by the employee's account. Other events of the employee do not block it.
+            description: Only the employee's direct manager; an employee without a manager is reviewed by an OWNER. Anyone else gets 404, and nobody reviews their own request (409). A trusted Origin is required. In one Serializable transaction the type must still be active, the weekdays must still be free of logged work and the balance must still cover the days; days that have already come are consumed at once; for a paid type (leavePolicy.isPaid) every Mon–Fri day is counted in the payroll of its month as 8 hours × hourlyRate × payMultiplier (a month without a payroll yet counts its days when it opens; a CLOSED or PAID one responds 409); and the absence is added to the calendar (and Google Calendar when enabled) as an event with leaveRequestId, typed by the time type's eventType and owned by the employee's account. Other events of the employee do not block it.
             security:
                 - cookieAuth: []
             parameters:
@@ -2573,7 +2408,7 @@ paths:
             summary: Change the leave policy of a LEAVE type
             tags:
                 - Time Types
-            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Only LEAVE types have a policy (WORK responds 422). Fields that are sent are merged into the current policy and the result is checked as a whole (422 when inconsistent). Leaving fields out follows a switch-off, so hasBalance false also clears initialGrant, accrualAmount, the accrual schedule and allowNegativeBalance, accrualAmount 0 clears the schedule, and isPaid false sets payMultiplier to 0. The policy changes in place, and accruals already recorded are never rewritten. In the same transaction, balances of the type are first accrued under the old policy; a changed accrual schedule then counts from the last period the old schedule completed (or from today when the old policy did not accrue), and an initial grant that was not applied yet is applied to current employees. A CUSTOM interval in the UI is sent as accrualInterval days with accrualUnit DAY.
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Only LEAVE types have a policy (WORK responds 422). Fields that are sent are merged into the current policy and the result is checked as a whole (422 when inconsistent). Leaving fields out follows a switch-off, so hasBalance false also clears initialGrant, accrualAmount, the accrual schedule and allowNegativeBalance, accrualAmount 0 clears the schedule, and isPaid false sets payMultiplier to 0. The policy changes in place, and accruals already recorded are never rewritten. In the same transaction, balances of the type are first accrued under the old policy; a changed accrual schedule then counts from the last period the old schedule completed (or from today when the old policy did not accrue), and a new or increased initialGrant applies only to employees whose balance opens afterwards (new employees); current employees keep what they had. A CUSTOM interval in the UI is sent as accrualInterval days with accrualUnit DAY.
             security:
                 - cookieAuth: []
             parameters:
@@ -4673,28 +4508,58 @@ paths:
                 "200": { description: Photo saved }
                 "413": { $ref: "#/components/responses/PayloadTooLarge" }
                 "415": { $ref: "#/components/responses/UnsupportedMediaType" }
-    /employees/{id}/salary:
+    /employees/{employeeId}/salaries:
         parameters:
-            - name: id
+            - name: employeeId
               in: path
               required: true
               schema:
                   type: string
                   format: uuid
-        patch:
+        get:
             tags:
                 - Employees
-            operationId: updateEmployeeSalary
-            summary: Update an employee salary
+            operationId: listEmployeeSalaries
+            summary: Salary history of an employee
             description: |
-                Available only to OWNER, HR, and the employee's direct MANAGER (indirect managers
-                cannot). The employee themselves cannot update salary. A user without access
-                receives the same 404 response as for a missing employee. In the same transaction
-                the new rate (salary / workingHours) is applied to the employee's entries in active
-                payrolls whose period has not ended yet, with line amounts and totals recalculated;
-                entries with APPROVED or PAID payments keep their rate, as do entries whose linked
-                adjustments are in a different currency than the new one. Ended periods are not
-                changed.
+                Every version, replaced ones included (supersededAt set), newest date first. Salary
+                view rule: OWNER and HR, the direct MANAGER, and the employee themselves; anyone else
+                receives the same 404 as for a missing employee.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Salary versions.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [success, salaries]
+                                properties:
+                                    success: { type: boolean, enum: [true] }
+                                    salaries:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/EmployeeSalary" }
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        post:
+            tags:
+                - Employees
+            operationId: createEmployeeSalary
+            summary: Add a salary version
+            description: |
+                OWNER, HR and the direct MANAGER (others get 404); a trusted Origin is required. The
+                version applies from effectiveFrom (default: today in Europe/Kyiv) until the next
+                active version. In one transaction, the rows of OPEN payroll months dated in that range
+                are re-rated (hourly rate = salary / working hours of the month, 6 decimals; row
+                amounts rounded to kopecks) and their totals recalculated. Versions are immutable: a
+                mistake is fixed with the replace operation.
             security:
                 - cookieAuth: []
             requestBody:
@@ -4704,37 +4569,140 @@ paths:
                         schema:
                             type: object
                             additionalProperties: false
-                            required:
-                                - salary
+                            required: [amount, currency]
                             properties:
-                                salary:
-                                    type: number
-                                    minimum: 0
-                                currency:
-                                    type: string
-                                    pattern: "^[A-Z]{3}$"
+                                amount:
+                                    {
+                                        type: number,
+                                        minimum: 0,
+                                        maximum: 9999999999.99,
+                                        multipleOf: 0.01,
+                                    }
+                                currency: { type: string, enum: [UAH, USD, EUR] }
+                                effectiveFrom: { type: string, format: date }
                         example:
-                            salary: 4200.5
+                            amount: 4200.5
                             currency: USD
+                            effectiveFrom: "2026-12-01"
             responses:
-                "200":
-                    description: Salary updated.
+                "201":
+                    description: Salary version created.
                     content:
                         application/json:
                             schema:
-                                $ref: "#/components/schemas/EmployeeUpdateSuccess"
+                                type: object
+                                required: [success, message, salary]
+                                properties:
+                                    success: { type: boolean, enum: [true] }
+                                    message: { type: string }
+                                    salary: { $ref: "#/components/schemas/EmployeeSalary" }
                 "400":
                     $ref: "#/components/responses/BadRequest"
                 "401":
                     $ref: "#/components/responses/EmployeeUnauthorized"
+                "403":
+                    $ref: "#/components/responses/Forbidden"
                 "404":
                     $ref: "#/components/responses/NotFound"
+                "409":
+                    description: An active version already starts on this date (replace it instead), the date is before the end of the latest CLOSED or PAID payroll month, an open month would change currency while it has active adjustments in the old one, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "413":
                     $ref: "#/components/responses/PayloadTooLarge"
                 "415":
                     $ref: "#/components/responses/UnsupportedMediaType"
                 "422":
-                    $ref: "#/components/responses/ValidationError"
+                    description: Invalid body or id, or the currency would change on a day other than the 1st (also at the start of the next version).
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /employees/{employeeId}/salaries/{id}/replace:
+        parameters:
+            - name: employeeId
+              in: path
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+            - name: id
+              in: path
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+        post:
+            tags:
+                - Employees
+            operationId: replaceEmployeeSalary
+            summary: Replace a salary version
+            description: |
+                Fixes a mistake. The version is kept, marked superseded with who and when, and a new
+                version with the same effectiveFrom takes its place; payroll rows are re-rated as on
+                create. Same access and Origin rule as create.
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required: [amount, currency]
+                            properties:
+                                amount:
+                                    {
+                                        type: number,
+                                        minimum: 0,
+                                        maximum: 9999999999.99,
+                                        multipleOf: 0.01,
+                                    }
+                                currency: { type: string, enum: [UAH, USD, EUR] }
+                        example:
+                            amount: 4100
+                            currency: USD
+            responses:
+                "201":
+                    description: The new version that replaces the old one.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [success, message, salary]
+                                properties:
+                                    success: { type: boolean, enum: [true] }
+                                    message: { type: string }
+                                    salary: { $ref: "#/components/schemas/EmployeeSalary" }
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "403":
+                    $ref: "#/components/responses/Forbidden"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: The version was already replaced, its date is before the end of the latest CLOSED or PAID payroll month, an open month would change currency while it has active adjustments in the old one, or a concurrent change conflicted.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    description: Invalid body or id, or the currency would change on a day other than the 1st (also at the start of the next version).
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "500":
                     $ref: "#/components/responses/InternalServerError"
     /employees/{id}:
@@ -5315,6 +5283,36 @@ components:
                 used. Use credentials: include / withCredentials: true. Deploy same-origin, or
                 explicitly configure credentialed CORS for separate origins."
     schemas:
+        EmployeeSalary:
+            type: object
+            required:
+                [
+                    id,
+                    employeeId,
+                    amount,
+                    currency,
+                    effectiveFrom,
+                    createdById,
+                    createdAt,
+                    supersededAt,
+                    supersededById,
+                ]
+            properties:
+                id: { type: string, format: uuid }
+                employeeId: { type: string, format: uuid }
+                amount: { type: number, minimum: 0 }
+                currency: { type: string, enum: [UAH, USD, EUR] }
+                effectiveFrom: { type: string, format: date }
+                createdById:
+                    {
+                        type: string,
+                        format: uuid,
+                        nullable: true,
+                        description: "Employee who set it; null for seed rows.",
+                    }
+                createdAt: { type: string, format: date-time }
+                supersededAt: { type: string, format: date-time, nullable: true }
+                supersededById: { type: string, format: uuid, nullable: true }
         InAppNotification:
             type: object
             required:
@@ -5347,20 +5345,6 @@ components:
                     type: string
                     format: date-time
                     nullable: true
-        PayrollSettings:
-            type: object
-            required:
-                - startDays
-            properties:
-                startDays:
-                    type: array
-                    description: Sorted days of the month a payroll period starts on; 29–31 fall on a shorter month's last day.
-                    items:
-                        type: integer
-                        minimum: 1
-                        maximum: 31
-                    example: [1, 16]
-            additionalProperties: false
         Payment:
             type: object
             required:
@@ -5372,6 +5356,9 @@ components:
                 - amount
                 - status
                 - paidAt
+                - cancelReason
+                - cancelledById
+                - cancelledAt
                 - createdAt
             properties:
                 id:
@@ -5393,8 +5380,21 @@ components:
                     type: number
                 status:
                     type: string
-                    enum: [DRAFT, PENDING, APPROVED, PAID, REJECTED]
+                    enum: [DRAFT, PENDING, APPROVED, PAID, REJECTED, CANCELLED]
                 paidAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                cancelReason:
+                    type: string
+                    nullable: true
+                    description: Set only for CANCELLED.
+                cancelledById:
+                    type: string
+                    format: uuid
+                    nullable: true
+                    description: Employee who cancelled; set only for CANCELLED.
+                cancelledAt:
                     type: string
                     format: date-time
                     nullable: true
@@ -5410,7 +5410,6 @@ components:
                 - payrollId
                 - totalAmount
                 - currency
-                - hourlyRate
                 - createdAt
                 - updatedAt
             properties:
@@ -5425,13 +5424,11 @@ components:
                     format: uuid
                 totalAmount:
                     type: number
-                    description: Sum of counted time amounts plus bonuses minus deductions.
+                    description: Sum of counted time and paid leave amounts plus bonuses minus deductions.
                 currency:
                     type: string
                     enum: [UAH, USD, EUR]
-                hourlyRate:
-                    type: number
-                    description: Employee salary divided by the payroll workingHours, fixed at creation.
+                    description: Currency of the salary version in force at the end of the month (versions change currency only from the 1st); UAH without salary.
                 createdAt:
                     type: string
                     format: date-time
@@ -5447,7 +5444,6 @@ components:
                 - payrollId
                 - totalAmount
                 - currency
-                - hourlyRate
                 - createdAt
                 - updatedAt
                 - lines
@@ -5469,9 +5465,6 @@ components:
                 currency:
                     type: string
                     enum: [UAH, USD, EUR]
-                hourlyRate:
-                    type: number
-                    description: Employee salary divided by the payroll workingHours, fixed at creation.
                 createdAt:
                     type: string
                     format: date-time
@@ -5484,49 +5477,63 @@ components:
                     items:
                         type: object
                         required:
-                            [timeTypeId, typeName, minutes, hours, multiplier, hourlyRate, amount, timeEntries]
+                            [timeTypeId, typeName, multiplier, minutes, hours, amount, timeEntries]
                         properties:
                             timeTypeId:
                                 type: string
                                 format: uuid
                             typeName:
                                 type: string
+                            multiplier:
+                                type: number
                             minutes:
                                 type: integer
                             hours:
                                 type: number
                                 description: minutes / 60, rounded to 2 decimals for display.
-                            multiplier:
-                                type: number
-                            hourlyRate:
-                                type: number
                             amount:
                                 type: number
                                 description: Sum of the counted entries' amounts.
                             timeEntries:
                                 type: array
-                                description: Approved time entries of this type counted in the payroll entry; each is counted exactly once.
+                                description: Time entries of approved work days counted in the payroll entry; each is counted exactly once.
                                 items:
                                     type: object
-                                    required: [id, workDate, projectId, minutes, hours, amount]
+                                    required:
+                                        [
+                                            id,
+                                            workDayId,
+                                            projectId,
+                                            workDate,
+                                            minutes,
+                                            hours,
+                                            hourlyRate,
+                                            amount,
+                                        ]
                                     properties:
                                         id:
+                                            type: string
+                                            format: uuid
+                                        workDayId:
+                                            type: string
+                                            format: uuid
+                                        projectId:
                                             type: string
                                             format: uuid
                                         workDate:
                                             type: string
                                             format: date
-                                        projectId:
-                                            type: string
-                                            format: uuid
                                         minutes:
                                             type: integer
                                         hours:
                                             type: number
                                             description: minutes / 60, rounded to 2 decimals.
+                                        hourlyRate:
+                                            type: number
+                                            description: Salary version in force on workDate / month workingHours, 6 decimals.
                                         amount:
                                             type: number
-                                            description: minutes / 60 × multiplier × hourlyRate, rounded once to 2 decimals.
+                                            description: minutes / 60 × multiplier × hourlyRate, rounded half up once to 2 decimals.
                                     additionalProperties: false
                         additionalProperties: false
                 leaveLines:
@@ -5535,7 +5542,7 @@ components:
                     items:
                         type: object
                         required:
-                            [timeTypeId, typeName, payMultiplier, hourlyRate, days, hours, amount, leaveDays]
+                            [timeTypeId, typeName, payMultiplier, days, hours, amount, leaveDays]
                         properties:
                             timeTypeId:
                                 type: string
@@ -5546,8 +5553,6 @@ components:
                             payMultiplier:
                                 type: number
                                 description: Snapshot of leavePolicy.payMultiplier when the request was approved.
-                            hourlyRate:
-                                type: number
                             days:
                                 type: integer
                             hours:
@@ -5558,7 +5563,7 @@ components:
                                 type: array
                                 items:
                                     type: object
-                                    required: [leaveRequestId, leaveDate, amount]
+                                    required: [leaveRequestId, leaveDate, hourlyRate, amount]
                                     properties:
                                         leaveRequestId:
                                             type: string
@@ -5566,9 +5571,12 @@ components:
                                         leaveDate:
                                             type: string
                                             format: date
+                                        hourlyRate:
+                                            type: number
+                                            description: Salary version in force on leaveDate / month workingHours, 6 decimals.
                                         amount:
                                             type: number
-                                            description: 8 × payMultiplier × hourlyRate, rounded to 2 decimals.
+                                            description: 8 × payMultiplier × hourlyRate, rounded half up to 2 decimals.
                                     additionalProperties: false
                         additionalProperties: false
                 adjustments:
@@ -5593,6 +5601,7 @@ components:
             additionalProperties: false
         Payroll:
             type: object
+            description: The company's payroll for one calendar month (Europe/Kyiv), one per month.
             required:
                 - id
                 - periodStart
@@ -5600,42 +5609,100 @@ components:
                 - workingHours
                 - status
                 - createdAt
+                - updatedAt
             properties:
                 id:
                     type: string
                     format: uuid
                 periodStart:
                     type: string
-                    format: date-time
+                    format: date
+                    description: The 1st of the month.
                 periodEnd:
                     type: string
-                    format: date-time
-                    description: Exclusive bound.
+                    format: date
+                    description: The 1st of the next month, exclusive.
                 workingHours:
                     type: integer
-                    description: Mon–Fri days × 8 within the period (Europe/Kyiv dates, holidays not excluded).
+                    description: Mon–Fri days × 8 within the month (Europe/Kyiv dates, holidays not excluded).
                 status:
                     type: string
                     enum: [OPEN, CLOSED, PAID]
-                    description: OPEN accepts hours and adjustments; CLOSED freezes amounts and allows payments; PAID is final.
+                    description: OPEN accepts time, paid leave and adjustments; CLOSED freezes amounts and allows payments; PAID is set automatically once every entry is paid in full.
                 createdAt:
                     type: string
                     format: date-time
-            additionalProperties: false
-        TimeEntry:
+                updatedAt:
+                    type: string
+                    format: date-time
+        WorkDayStatus:
+            type: string
+            enum: [DRAFT, PENDING, APPROVED, REJECTED]
+        WorkDayEntry:
             type: object
             required:
                 - id
-                - employeeId
-                - typeId
                 - projectId
-                - workDate
+                - typeId
                 - minutes
                 - time
+                - comment
+                - projectTitle
+                - typeName
+                - typeCodeName
+                - createdAt
+                - updatedAt
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                projectId:
+                    type: string
+                    format: uuid
+                typeId:
+                    type: string
+                    format: uuid
+                    description: Id of the project's time type version; it keeps the multiplier the time was logged with.
+                minutes:
+                    type: integer
+                    minimum: 1
+                    maximum: 1440
+                time:
+                    type: string
+                    description: The same time as the form shows it, hours and minutes padded to two digits.
+                    example: "07h 17m"
+                comment:
+                    type: string
+                    nullable: true
+                    description: Comments of merged logs, one per line.
+                projectTitle:
+                    type: string
+                typeName:
+                    type: string
+                typeCodeName:
+                    type: string
+                createdAt:
+                    type: string
+                    format: date-time
+                updatedAt:
+                    type: string
+                    format: date-time
+            additionalProperties: false
+        WorkDay:
+            type: object
+            description: One employee's day (Europe/Kyiv). It is submitted, approved or rejected as a whole; one entry per project and time type, at most 24 hours in total.
+            required:
+                - id
+                - employeeId
+                - workDate
                 - status
+                - submittedAt
+                - reviewedById
+                - reviewedAt
                 - rejectionReason
-                - approvedAt
-                - approvedById
+                - totalMinutes
+                - totalTime
+                - entries
                 - createdAt
                 - updatedAt
             properties:
@@ -5645,39 +5712,36 @@ components:
                 employeeId:
                     type: string
                     format: uuid
-                typeId:
-                    type: string
-                    format: uuid
-                projectId:
-                    type: string
-                    format: uuid
                 workDate:
                     type: string
                     format: date
-                    description: Calendar day of the work in Europe/Kyiv.
-                minutes:
-                    type: integer
-                    minimum: 1
-                    maximum: 1440
-                    description: Stored time of the entry in minutes.
-                time:
-                    type: string
-                    description: The same time as the form shows it, hours and minutes padded to two digits.
-                    example: "07h 17m"
                 status:
-                    type: string
-                    enum: [DRAFT, PENDING, APPROVED, REJECTED]
-                rejectionReason:
-                    type: string
-                    nullable: true
-                approvedAt:
+                    $ref: "#/components/schemas/WorkDayStatus"
+                submittedAt:
                     type: string
                     format: date-time
                     nullable: true
-                approvedById:
+                reviewedById:
                     type: string
                     format: uuid
                     nullable: true
+                    description: Employee who approved or rejected the day.
+                reviewedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                rejectionReason:
+                    type: string
+                    nullable: true
+                totalMinutes:
+                    type: integer
+                totalTime:
+                    type: string
+                    example: "08h 00m"
+                entries:
+                    type: array
+                    items:
+                        $ref: "#/components/schemas/WorkDayEntry"
                 createdAt:
                     type: string
                     format: date-time
@@ -5685,6 +5749,21 @@ components:
                     type: string
                     format: date-time
             additionalProperties: false
+        WorkDayMessageResponse:
+            type: object
+            required:
+                - success
+                - message
+                - workDay
+            properties:
+                success:
+                    type: boolean
+                    enum:
+                        - true
+                message:
+                    type: string
+                workDay:
+                    $ref: "#/components/schemas/WorkDay"
         FinancialAdjustmentType:
             type: string
             enum: [BONUS, DEDUCTION]
@@ -6504,7 +6583,12 @@ components:
                     readOnly: true
                 experience: { type: number, nullable: true }
                 certifications: { type: array, items: { type: string } }
-                salary: { type: number, nullable: true, description: "Present for OWNER, HR, the direct MANAGER and the employee themselves; omitted otherwise." }
+                salary:
+                    {
+                        type: number,
+                        nullable: true,
+                        description: "The salary version in force today (Europe/Kyiv). Present for OWNER, HR, the direct MANAGER and the employee themselves when such a version exists; omitted otherwise.",
+                    }
                 currency: { type: string }
                 managers:
                     type: array
@@ -6554,7 +6638,12 @@ components:
                 fullName: { type: string }
                 phoneNumber: { type: string }
                 position: { type: string }
-                salary: { type: number, minimum: 0 }
+                salary:
+                    type: number
+                    minimum: 0
+                    multipleOf: 0.01
+                    description: The first salary version, effective from hireDate. Later changes go to /employees/{employeeId}/salaries.
+                currency: { type: string, enum: [UAH, USD, EUR], default: USD }
                 experience: { type: number, minimum: 0, maximum: 100 }
                 managerId: { type: string, format: uuid }
                 hireDate:
@@ -6578,6 +6667,10 @@ components:
                     type: string
                     maxLength: 100
                     description: Send an empty string to clear the position.
+                hireDate:
+                    type: string
+                    format: date
+                    description: OWNER and HR only (others get 404). Leave rows already accrued stay; a balance moves its accrual anchor to the new date only if it never accrued a period, and then catches up in the same transaction. Salary versions and opened payroll months are not changed.
         AuthSuccess:
             type: object
             additionalProperties: false

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+    paymentCancelSchema,
     paymentCreateSchema,
     paymentListSchema,
     paymentUpdateSchema,
@@ -43,5 +44,18 @@ describe("paymentCreateSchema", () => {
         expect(paymentCreateSchema.safeParse({ ...valid, payrollEntryId: "1" }).success).toBe(
             false,
         );
+    });
+});
+
+describe("paymentCancelSchema", () => {
+    it("requires a non-empty reason and trims it", () => {
+        expect(paymentCancelSchema.parse({ cancelReason: "  wrong IBAN " })).toEqual({
+            cancelReason: "wrong IBAN",
+        });
+        expect(paymentCancelSchema.safeParse({ cancelReason: "  " }).success).toBe(false);
+        expect(paymentCancelSchema.safeParse({}).success).toBe(false);
+        expect(
+            paymentCancelSchema.safeParse({ cancelReason: "x", status: "CANCELLED" }).success,
+        ).toBe(false);
     });
 });

@@ -36,6 +36,7 @@ function balanceRow(
         grantedAt: Date | null;
         deletedAt: Date | null;
         balance: number;
+        isActive: boolean;
         policy: PolicyOverrides | null;
     }> = {},
 ) {
@@ -61,7 +62,7 @@ function balanceRow(
         timeType: {
             name: "Paid Time Off",
             codeName: "paid_time_off",
-            isActive: true,
+            isActive: overrides.isActive ?? true,
             leavePolicy:
                 overrides.policy === null
                     ? null
@@ -88,6 +89,8 @@ function makeService(rows = [balanceRow()]) {
         applyGrant: vi.fn().mockResolvedValue(true),
         applyAccrual: vi.fn().mockResolvedValue(true),
         rebase: vi.fn(),
+        closePendingGrants: vi.fn(),
+        hasAccruals: vi.fn().mockResolvedValue(false),
         getTransactions: vi.fn(),
         getUsableRequests: vi.fn().mockResolvedValue([]),
         applyUsage: vi.fn().mockResolvedValue(true),
@@ -464,6 +467,103 @@ describe("LeaveBalanceService", () => {
 
             expect(repository.rebase).not.toHaveBeenCalled();
             expect(repository.createMissing).toHaveBeenCalled();
+        });
+
+        it("keeps a new or increased grant for balances opened from now on", async () => {
+            const { repository, service, tx } = makeService([]);
+
+            await service.afterPolicyChange(COMPANY_ID, TYPE_ID, policy(), policy(), tx);
+
+            expect(repository.closePendingGrants).toHaveBeenCalledWith(COMPANY_ID, TYPE_ID, tx);
+            // Closed before the settle that would otherwise grant existing balances.
+            expect(repository.closePendingGrants.mock.invocationCallOrder[0]).toBeLessThan(
+                repository.createMissing.mock.invocationCallOrder[0],
+            );
+        });
+    });
+
+    describe("switched-off type", () => {
+        it("earns no periods while the type is off but keeps the grant", async () => {
+            const { repository, service, tx } = makeService([
+                balanceRow({ isActive: false, policy: { initialGrant: 3 } }),
+            ]);
+
+            await service.settle(COMPANY_ID, {}, tx, day("2026-12-10"));
+
+            expect(repository.applyGrant).toHaveBeenCalled();
+            expect(repository.applyAccrual).not.toHaveBeenCalled();
+        });
+
+        it("settles what was earned before switching off", async () => {
+            const { repository, service, tx } = makeService([balanceRow()]);
+
+            await service.beforeTypeDisabled(COMPANY_ID, TYPE_ID, tx);
+
+            expect(repository.getBalances).toHaveBeenCalledWith(
+                COMPANY_ID,
+                { timeTypeId: TYPE_ID },
+                tx,
+            );
+            expect(repository.applyAccrual).toHaveBeenCalled();
+        });
+
+        it("restarts accrual from today when switched back on", async () => {
+            vi.useFakeTimers({ toFake: ["Date"] });
+            vi.setSystemTime(new Date("2026-12-10T10:00:00.000Z"));
+            const { repository, service, tx } = makeService([balanceRow({ accruedPeriods: 1 })]);
+
+            await service.afterTypeEnabled(COMPANY_ID, TYPE_ID, tx);
+
+            expect(repository.rebase).toHaveBeenCalledWith(
+                COMPANY_ID,
+                "balance-1",
+                new Date("2026-12-10T00:00:00.000Z"),
+                tx,
+            );
+        });
+    });
+
+    describe("hire date change", () => {
+        const hireDate = new Date("2026-09-01T00:00:00.000Z");
+
+        it("moves the anchor of balances that never accrued and catches up", async () => {
+            const { repository, service, tx } = makeService([balanceRow()]);
+
+            await service.afterHireDateChange(COMPANY_ID, EMPLOYEE_ID, hireDate, tx);
+
+            expect(repository.hasAccruals).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                TYPE_ID,
+                tx,
+            );
+            expect(repository.rebase).toHaveBeenCalledWith(COMPANY_ID, "balance-1", hireDate, tx);
+            expect(repository.getBalances).toHaveBeenLastCalledWith(
+                COMPANY_ID,
+                { employeeId: EMPLOYEE_ID },
+                tx,
+            );
+        });
+
+        it("keeps the anchor once a period has accrued, under this or an earlier anchor", async () => {
+            const accrued = makeService([balanceRow({ accruedPeriods: 1 })]);
+            await accrued.service.afterHireDateChange(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                hireDate,
+                accrued.tx,
+            );
+            expect(accrued.repository.rebase).not.toHaveBeenCalled();
+
+            const rebased = makeService([balanceRow()]);
+            rebased.repository.hasAccruals.mockResolvedValue(true);
+            await rebased.service.afterHireDateChange(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                hireDate,
+                rebased.tx,
+            );
+            expect(rebased.repository.rebase).not.toHaveBeenCalled();
         });
     });
 

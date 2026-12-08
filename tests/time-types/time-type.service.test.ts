@@ -38,6 +38,24 @@ function row(
             defaultMultiplier === null
                 ? null
                 : { defaultMultiplier: { toString: () => defaultMultiplier } },
+        leavePolicy: null as null | Record<string, unknown>,
+    };
+}
+
+function leaveRow(isActive = true) {
+    return {
+        ...row({ type: "LEAVE", name: "Paid Time Off", isActive, defaultMultiplier: null }),
+        codeName: "paid_time_off",
+        leavePolicy: {
+            hasBalance: true,
+            initialGrant: { toString: () => "0" },
+            accrualAmount: { toString: () => "2" },
+            accrualInterval: 1,
+            accrualUnit: "MONTH",
+            allowNegativeBalance: false,
+            isPaid: true,
+            payMultiplier: { toString: () => "1" },
+        },
     };
 }
 
@@ -56,6 +74,8 @@ function makeService() {
         ),
         beforePolicyChange: vi.fn(),
         afterPolicyChange: vi.fn(),
+        beforeTypeDisabled: vi.fn(),
+        afterTypeEnabled: vi.fn(),
     };
     const service = new TimeTypeService(
         repository as unknown as TimeTypeRepository,
@@ -124,6 +144,48 @@ describe("TimeTypeService", () => {
             service.update(COMPANY_ID, TYPE_ID, { isActive: false }),
         ).resolves.toMatchObject({ id: TYPE_ID, isActive: false });
         expect(repository.update).toHaveBeenCalledWith(COMPANY_ID, TYPE_ID, { isActive: false });
+    });
+
+    it("settles a LEAVE type before switching it off, in one transaction", async () => {
+        const { repository, leaveBalances, service, tx } = makeService();
+        repository.getById.mockResolvedValue(leaveRow());
+        repository.update.mockResolvedValue(leaveRow(false));
+
+        await service.update(COMPANY_ID, TYPE_ID, { isActive: false });
+
+        expect(leaveBalances.beforeTypeDisabled).toHaveBeenCalledWith(COMPANY_ID, TYPE_ID, tx);
+        expect(repository.update).toHaveBeenCalledWith(
+            COMPANY_ID,
+            TYPE_ID,
+            { isActive: false },
+            tx,
+        );
+        expect(leaveBalances.beforeTypeDisabled.mock.invocationCallOrder[0]).toBeLessThan(
+            repository.update.mock.invocationCallOrder[0],
+        );
+        expect(leaveBalances.afterTypeEnabled).not.toHaveBeenCalled();
+    });
+
+    it("restarts accrual after switching a LEAVE type back on", async () => {
+        const { repository, leaveBalances, service, tx } = makeService();
+        repository.getById.mockResolvedValue(leaveRow(false));
+        repository.update.mockResolvedValue(leaveRow(true));
+
+        await service.update(COMPANY_ID, TYPE_ID, { isActive: true });
+
+        expect(leaveBalances.afterTypeEnabled).toHaveBeenCalledWith(COMPANY_ID, TYPE_ID, tx);
+        expect(leaveBalances.beforeTypeDisabled).not.toHaveBeenCalled();
+    });
+
+    it("touches no balances when a LEAVE type keeps its state", async () => {
+        const { repository, leaveBalances, service } = makeService();
+        repository.getById.mockResolvedValue(leaveRow());
+        repository.update.mockResolvedValue(leaveRow());
+
+        await service.update(COMPANY_ID, TYPE_ID, { isActive: true, name: "PTO" });
+
+        expect(leaveBalances.transaction).not.toHaveBeenCalled();
+        expect(leaveBalances.afterTypeEnabled).not.toHaveBeenCalled();
     });
 
     it("renames a type when no other type of the company has the name", async () => {

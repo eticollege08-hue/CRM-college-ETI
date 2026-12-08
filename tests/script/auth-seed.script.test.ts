@@ -22,8 +22,12 @@ vi.mock("#config/prisma.config.js", () => {
         $disconnect: vi.fn(),
         projectLink: { createMany: vi.fn() },
         employeeProject: { createMany: vi.fn() },
-        employeeCompensation: { findUnique: vi.fn(), create: vi.fn() },
-        employee: { findUnique: vi.fn(), update: vi.fn() },
+        employeeSalary: { findFirst: vi.fn(), create: vi.fn() },
+        employee: {
+            findUnique: vi.fn(),
+            findUniqueOrThrow: vi.fn(async () => ({ hireDate: new Date("2026-12-01") })),
+            update: vi.fn(),
+        },
         userAccount: { findUnique: vi.fn(), update: vi.fn() },
         project: {
             findFirst: vi.fn(),
@@ -182,24 +186,26 @@ describe("seedMockAccounts", () => {
         ).toHaveLength(0);
     });
 
-    it("creates a compensation for each seeded employee without one", async () => {
-        vi.mocked(prisma.employeeCompensation.findUnique).mockImplementation((async (args: {
+    it("creates a salary version from the hire date for each seeded employee without one", async () => {
+        vi.mocked(prisma.employeeSalary.findFirst).mockImplementation((async (args: {
             where: { employeeId: string };
         }) =>
             args.where.employeeId === accounts.get("example1@example.com")?.employeeId
-                ? { employeeId: args.where.employeeId, salary: 9999 }
+                ? { id: "existing-salary" }
                 : null) as never);
 
         await seedMockAccounts();
 
-        expect(prisma.employeeCompensation.create).toHaveBeenCalledTimes(
-            MOCK_SEED_ACCOUNTS.length - 1,
-        );
-        expect(prisma.employeeCompensation.create).toHaveBeenCalledWith({
-            data: expect.objectContaining({ salary: 6000, currency: "USD" }),
+        expect(prisma.employeeSalary.create).toHaveBeenCalledTimes(MOCK_SEED_ACCOUNTS.length - 1);
+        expect(prisma.employeeSalary.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({
+                amount: 6000,
+                currency: "USD",
+                effectiveFrom: new Date("2026-12-01"),
+            }),
         });
-        expect(prisma.employeeCompensation.create).toHaveBeenCalledWith({
-            data: expect.objectContaining({ salary: 2500 }),
+        expect(prisma.employeeSalary.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ amount: 2500 }),
         });
     });
 

@@ -30,10 +30,11 @@ export function salaryScopeWhere(scope: SalaryViewScope): Prisma.EmployeeWhereIn
     };
 }
 
-type EmployeeWithCompensation = {
+// `salaries` holds the version in force today (at most one), as the employee repository loads it.
+type EmployeeWithSalary = {
     id: string;
     companyId: string;
-    compensation?: { salary: { toString(): string } | null; currency: string | null } | null;
+    salaries?: { amount: { toString(): string }; currency: string }[];
 };
 
 export class EmployeePersonalDataService {
@@ -46,7 +47,7 @@ export class EmployeePersonalDataService {
     // Every employee may view (not edit) their own salary.
     async mayAccess(
         actor: Actor,
-        employee: Pick<EmployeeWithCompensation, "id" | "companyId">,
+        employee: Pick<EmployeeWithSalary, "id" | "companyId">,
         field: ProtectedEmployeeField,
         action: ProtectedFieldAction,
     ) {
@@ -81,26 +82,24 @@ export class EmployeePersonalDataService {
         return employee;
     }
 
-    async serialize<T extends EmployeeWithCompensation>(
+    async serialize<T extends EmployeeWithSalary>(
         employee: T,
         actor: Pick<JWT, "userId" | "role" | "companyId">,
     ) {
         const publicEmployee = { ...employee };
-        delete publicEmployee.compensation;
-        if (!(await this.mayAccess(actor, employee, "salary", "view")) || !employee.compensation) {
+        delete publicEmployee.salaries;
+        const current = employee.salaries?.[0];
+        if (!current || !(await this.mayAccess(actor, employee, "salary", "view"))) {
             return publicEmployee;
         }
         return {
             ...publicEmployee,
-            salary:
-                employee.compensation.salary === null
-                    ? null
-                    : Number(employee.compensation.salary.toString()),
-            currency: employee.compensation.currency,
+            salary: Number(current.amount.toString()),
+            currency: current.currency,
         };
     }
 
-    async serializeMany<T extends EmployeeWithCompensation>(
+    async serializeMany<T extends EmployeeWithSalary>(
         employees: T[],
         actor: Pick<JWT, "userId" | "role" | "companyId">,
     ) {

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "#config/prisma.config.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
+import { isTransactionConflict } from "#utils/transaction.util.js";
 
 import { WORK_DAY_MESSAGES, WORK_DAY_TRANSACTION_MAX_ATTEMPTS } from "./work-day.constants.js";
 
@@ -73,7 +74,7 @@ export class WorkDayRepository {
                 });
             } catch (error: unknown) {
                 if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
-                if (error.code !== "P2034" && !isRetryableDuplicate(error)) throw error;
+                if (!isTransactionConflict(error) && !isRetryableDuplicate(error)) throw error;
             }
         }
         throw new ApiError(HttpStatus.CONFLICT, WORK_DAY_MESSAGES.TRANSACTION_CONFLICT);

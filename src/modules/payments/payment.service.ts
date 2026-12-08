@@ -4,6 +4,7 @@ import {
     salaryScopeWhere,
 } from "#modules/employees/employee-personal-data.service.js";
 import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
+import { userAccountService } from "#modules/user-accounts/user-account.service.js";
 import { ApiError } from "#utils/error.util.js";
 
 import { PAYMENT_MESSAGES } from "./payment.constants.js";
@@ -12,9 +13,15 @@ import { paymentRepository } from "./payment.repository.js";
 import type { Currency, PaymentStatus, Prisma } from "@prisma/client";
 import type { EmployeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
 import type { PayrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
+import type { UserAccountService } from "#modules/user-accounts/user-account.service.js";
 import type { JWT } from "#types/common.types.js";
-import type { PaymentRepository } from "./payment.repository.js";
-import type { PaymentCreateInput, PaymentListQuery, PaymentUpdateInput } from "./payment.types.js";
+import type { PaymentRepository, PaymentTransition } from "./payment.repository.js";
+import type {
+    PaymentCancelInput,
+    PaymentCreateInput,
+    PaymentListQuery,
+    PaymentUpdateInput,
+} from "./payment.types.js";
 
 type PaymentRow = {
     amount: { toString(): string };
@@ -39,6 +46,7 @@ export class PaymentService {
         private readonly repository: PaymentRepository = paymentRepository,
         private readonly personalData: EmployeePersonalDataService = employeePersonalDataService,
         private readonly payrollEntries: PayrollEntryService = payrollEntryService,
+        private readonly userAccounts: UserAccountService = userAccountService,
     ) {}
 
     // Payments reveal pay, so reading follows the salary rule of employeePersonalDataService.
@@ -69,7 +77,7 @@ export class PaymentService {
         };
     }
 
-    // Payments together (except rejected ones) may not exceed what the entry owes.
+    // Payments together (except rejected and cancelled ones) may not exceed what the entry owes.
     async create(companyId: string, data: PaymentCreateInput) {
         return await this.repository.transaction(async (tx) => {
             const entry = await this.repository.getActivePayrollEntry(
@@ -178,6 +186,26 @@ export class PaymentService {
         );
     }
 
+    // An approved payment that will not be paid out. It stops reserving the entry total, so a
+    // replacement can be created. Racing with pay, whichever commits second gets 409.
+    async cancel(actor: Actor, id: string, { cancelReason }: PaymentCancelInput) {
+        const author = await this.userAccounts.getEmployeeByAccountId(actor.userId);
+        if (!author || author.companyId !== actor.companyId) notFound();
+
+        return await this.move(
+            actor.companyId,
+            id,
+            "APPROVED",
+            {
+                status: "CANCELLED",
+                cancelReason,
+                cancelledById: author.id,
+                cancelledAt: new Date(),
+            },
+            PAYMENT_MESSAGES.NOT_CANCELLABLE,
+        );
+    }
+
     // Same rule as mayAccess, applied in the query so pagination stays correct.
     private async employeeScope(actor: Actor) {
         const scope = await this.personalData.getSalaryViewScope(actor);
@@ -191,7 +219,7 @@ export class PaymentService {
         companyId: string,
         id: string,
         from: PaymentStatus,
-        data: { status: PaymentStatus; paidAt?: Date },
+        data: PaymentTransition,
         invalidMessage: string,
         after?: (tx: Prisma.TransactionClient, payrollId: string) => Promise<void>,
     ) {

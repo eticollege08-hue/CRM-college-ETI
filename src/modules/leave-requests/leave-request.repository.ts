@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "#config/prisma.config.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
+import { isTransactionConflict } from "#utils/transaction.util.js";
 
 import {
     EVENT_TRANSACTION_MAX_WAIT_MS,
@@ -67,7 +68,7 @@ export class LeaveRequestRepository {
                     throw new ApiError(HttpStatus.CONFLICT, LEAVE_REQUEST_MESSAGES.OVERLAP);
                 }
                 if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
-                if (error.code !== "P2034" && error.code !== "P2002") throw error;
+                if (!isTransactionConflict(error) && error.code !== "P2002") throw error;
             }
         }
         throw new ApiError(HttpStatus.CONFLICT, LEAVE_REQUEST_MESSAGES.TRANSACTION_CONFLICT);

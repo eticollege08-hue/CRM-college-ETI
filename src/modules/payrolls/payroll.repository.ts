@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "#config/prisma.config.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
+import { isTransactionConflict } from "#utils/transaction.util.js";
 
 import { PAYROLL_MESSAGES, PAYROLL_TRANSACTION_MAX_ATTEMPTS } from "./payroll.constants.js";
 
@@ -42,7 +43,7 @@ export class PayrollRepository {
             } catch (error: unknown) {
                 if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
                 // P2002: another transaction opened the same month first; the retry finds it.
-                if (error.code !== "P2034" && error.code !== "P2002") throw error;
+                if (!isTransactionConflict(error) && error.code !== "P2002") throw error;
             }
         }
         throw new ApiError(HttpStatus.CONFLICT, PAYROLL_MESSAGES.TRANSACTION_CONFLICT);

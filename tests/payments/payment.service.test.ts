@@ -9,6 +9,7 @@ import type { PaymentStatus, Role } from "@prisma/client";
 import type { EmployeePersonalDataService } from "../../src/modules/employees/employee-personal-data.service.js";
 import type { PayrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
 import type { PaymentRepository } from "../../src/modules/payments/payment.repository.js";
+import type { UserAccountService } from "../../src/modules/user-accounts/user-account.service.js";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
 
@@ -77,13 +78,19 @@ function makeService() {
         getSalaryViewScope: vi.fn().mockResolvedValue({ all: true }),
     };
     const payrollEntries = { isFullyPaid: vi.fn().mockResolvedValue(false) };
+    const userAccounts = {
+        getEmployeeByAccountId: vi
+            .fn()
+            .mockResolvedValue({ id: MANAGER_ID, companyId: COMPANY_ID }),
+    };
     const service = new PaymentService(
         repository as unknown as PaymentRepository,
         personalData as unknown as EmployeePersonalDataService,
         payrollEntries as unknown as PayrollEntryService,
+        userAccounts as unknown as UserAccountService,
     );
 
-    return { repository, personalData, payrollEntries, service };
+    return { repository, personalData, payrollEntries, userAccounts, service };
 }
 
 describe("PaymentService", () => {
@@ -313,6 +320,59 @@ describe("PaymentService", () => {
             repository.getById.mockResolvedValue(null);
 
             await expect(service.approve(COMPANY_ID, ID)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+            expect(repository.transition).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("cancel", () => {
+        it("cancels an APPROVED payment with the reason, who and when", async () => {
+            const { repository, payrollEntries, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(payment("APPROVED"))
+                .mockResolvedValueOnce(payment("CANCELLED"));
+
+            const result = await service.cancel(actor("HR"), ID, { cancelReason: "Wrong account" });
+
+            expect(repository.transition).toHaveBeenCalledWith(
+                COMPANY_ID,
+                ID,
+                "APPROVED",
+                {
+                    status: "CANCELLED",
+                    cancelReason: "Wrong account",
+                    cancelledById: MANAGER_ID,
+                    cancelledAt: NOW,
+                },
+                tx,
+            );
+            expect(result).toMatchObject({ status: "CANCELLED" });
+            expect(payrollEntries.isFullyPaid).not.toHaveBeenCalled();
+        });
+
+        it("refuses any other status with 409, also when pay wins the race", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(payment("PAID", NOW));
+            repository.transition.mockResolvedValue(false);
+
+            await expect(
+                service.cancel(actor(), ID, { cancelReason: "Too late" }),
+            ).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: PAYMENT_MESSAGES.NOT_CANCELLABLE,
+            });
+        });
+
+        it("returns 404 for a foreign payment or an actor without an employee in the company", async () => {
+            const { repository, userAccounts, service } = makeService();
+            repository.getById.mockResolvedValue(null);
+            await expect(service.cancel(actor(), ID, { cancelReason: "x" })).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+            });
+
+            userAccounts.getEmployeeByAccountId.mockResolvedValueOnce(null);
+            await expect(service.cancel(actor(), ID, { cancelReason: "x" })).rejects.toMatchObject({
                 status: HttpStatus.NOT_FOUND,
             });
             expect(repository.transition).not.toHaveBeenCalled();

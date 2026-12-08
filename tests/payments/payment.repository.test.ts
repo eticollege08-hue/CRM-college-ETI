@@ -56,7 +56,11 @@ describe("PaymentRepository", () => {
             new Prisma.Decimal(0),
         );
         expect(client.employeePayment.aggregate).toHaveBeenCalledWith({
-            where: { companyId: COMPANY_ID, payrollEntryId: ENTRY_ID, status: { not: "REJECTED" } },
+            where: {
+                companyId: COMPANY_ID,
+                payrollEntryId: ENTRY_ID,
+                status: { notIn: ["REJECTED", "CANCELLED"] },
+            },
             _sum: { amount: true },
         });
     });
@@ -125,7 +129,7 @@ describe("PaymentRepository", () => {
             where: {
                 companyId: COMPANY_ID,
                 payrollEntryId: ENTRY_ID,
-                status: { not: "REJECTED" },
+                status: { notIn: ["REJECTED", "CANCELLED"] },
                 id: { not: ID },
             },
             _sum: { amount: true },

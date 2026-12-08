@@ -7,7 +7,7 @@ import { validateBody, validateParams } from "#middlewares/validate.middleware.j
 import { uuidSchema } from "#schemas/id.schema.js";
 
 import { paymentController } from "./payment.controller.js";
-import { paymentCreateSchema, paymentUpdateSchema } from "./payment.schema.js";
+import { paymentCancelSchema, paymentCreateSchema, paymentUpdateSchema } from "./payment.schema.js";
 
 const router = Router();
 const write = [accessFor(["OWNER", "HR"]), checkAuthOrigin];
@@ -37,6 +37,13 @@ router.patch(
     asyncCatch(paymentController.reject),
 );
 router.patch("/:id/pay", ...write, validateParams(uuidSchema), asyncCatch(paymentController.pay));
+router.patch(
+    "/:id/cancel",
+    ...write,
+    validateParams(uuidSchema),
+    validateBody(paymentCancelSchema),
+    asyncCatch(paymentController.cancel),
+);
 
 // Only DRAFT payments; anything later is changed through its status routes.
 router.patch(

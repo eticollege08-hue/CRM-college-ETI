@@ -19,6 +19,7 @@ export class PaymentController {
         this.approve = this.approve.bind(this);
         this.reject = this.reject.bind(this);
         this.pay = this.pay.bind(this);
+        this.cancel = this.cancel.bind(this);
     }
 
     async list(req: Request, res: Response) {
@@ -109,6 +110,20 @@ export class PaymentController {
         const payment = await this.service.pay(getAuthUser(req).companyId, String(req.params.id));
 
         res.status(HttpStatus.OK).json({ success: true, message: PAYMENT_MESSAGES.PAID, payment });
+    }
+
+    async cancel(req: Request, res: Response) {
+        const payment = await this.service.cancel(
+            getAuthUser(req),
+            String(req.params.id),
+            req.body,
+        );
+
+        res.status(HttpStatus.OK).json({
+            success: true,
+            message: PAYMENT_MESSAGES.CANCELLED,
+            payment,
+        });
     }
 }
 

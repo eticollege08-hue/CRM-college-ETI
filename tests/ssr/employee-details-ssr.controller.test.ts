@@ -32,7 +32,7 @@ const employee = {
     viber: null,
     whatsapp: null,
     discord: null,
-    compensation: null,
+    salaries: [],
     userAccount: null,
     _count: { subordinates: 0 },
     memberships: [],

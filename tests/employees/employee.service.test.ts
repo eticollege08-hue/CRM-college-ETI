@@ -5,10 +5,7 @@ import { EmployeeService } from "../../src/modules/employees/employee.service.js
 
 import type { Role } from "@prisma/client";
 import type { EmployeeRepository } from "../../src/modules/employees/employee.repository.js";
-import type { Prisma } from "@prisma/client";
-import type { EmployeePersonalDataService } from "../../src/modules/employees/employee-personal-data.service.js";
 import type { HierarchyService } from "../../src/modules/hierarchy/hierarchy.service.js";
-import type { PayrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
 import type { UserAccountService } from "../../src/modules/user-accounts/user-account.service.js";
 
 vi.mock("#config/prisma.config.js", () => ({ default: {} }));
@@ -47,7 +44,7 @@ function setup({
 } = {}) {
     const repository = {
         getById: vi.fn().mockResolvedValue(target),
-        getWithCompensation: vi.fn().mockResolvedValue(target),
+        getWithSalary: vi.fn().mockResolvedValue(target),
         update: vi.fn().mockResolvedValue(target),
     };
     const hierarchy = { isManager: vi.fn().mockResolvedValue(isManager) };
@@ -132,61 +129,76 @@ describe("EmployeeService.update", () => {
     );
 });
 
-describe("EmployeeService.updateSalary", () => {
-    const tx = {} as Prisma.TransactionClient;
-    const compensation = { salary: { toString: () => "32000" }, currency: "UAH" };
+describe("EmployeeService.update hire date", () => {
+    const hireDate = new Date("2026-09-01T00:00:00.000Z");
+    const tx = { tx: true };
 
-    function salarySetup(mayEdit = true) {
+    function hireSetup() {
         const repository = {
             getById: vi.fn().mockResolvedValue(employee(targetId)),
-            transaction: vi.fn((operation: (client: Prisma.TransactionClient) => unknown) =>
-                operation(tx),
+            update: vi.fn(
+                async (
+                    _id: string,
+                    _companyId: string,
+                    _data: unknown,
+                    onUpdated?: (client: unknown) => Promise<void>,
+                ) => {
+                    if (onUpdated) await onUpdated(tx);
+                    return employee(targetId);
+                },
             ),
-            upsertCompensation: vi.fn().mockResolvedValue(compensation),
         };
-        const personalData = { mayAccess: vi.fn().mockResolvedValue(mayEdit) };
-        const payrollEntries = { applySalaryChange: vi.fn() };
+        const leaveBalances = { afterHireDateChange: vi.fn() };
         const service = new EmployeeService(
             repository as unknown as EmployeeRepository,
-            { isManager: vi.fn() } as unknown as HierarchyService,
-            { getEmployeeByAccountId: vi.fn() } as unknown as UserAccountService,
-            personalData as unknown as EmployeePersonalDataService,
-            payrollEntries as unknown as PayrollEntryService,
+            { isManager: vi.fn().mockResolvedValue(true) } as unknown as HierarchyService,
+            {
+                getEmployeeByAccountId: vi.fn().mockResolvedValue(employee(managerEmployeeId)),
+            } as unknown as UserAccountService,
+            {} as never,
+            leaveBalances as never,
         );
 
-        return { service, repository, payrollEntries };
+        return { service, repository, leaveBalances };
     }
 
-    it("stores the salary and re-rates open payroll entries in one transaction", async () => {
-        const { service, repository, payrollEntries } = salarySetup();
+    it.each<Role>(["OWNER", "HR"])(
+        "lets %s move it with leave accrual in one transaction",
+        async (role) => {
+            const { service, repository, leaveBalances } = hireSetup();
+
+            await service.update(targetId, actor(role), { hireDate });
+
+            expect(repository.update).toHaveBeenCalledWith(
+                targetId,
+                companyId,
+                { hireDate },
+                expect.any(Function),
+            );
+            expect(leaveBalances.afterHireDateChange).toHaveBeenCalledWith(
+                companyId,
+                targetId,
+                hireDate,
+                tx,
+            );
+        },
+    );
+
+    it("hides the change from a MANAGER behind 404", async () => {
+        const { service, repository, leaveBalances } = hireSetup();
 
         await expect(
-            service.updateSalary(targetId, actor("HR"), { salary: 32000, currency: "UAH" }),
-        ).resolves.toBe(compensation);
-
-        expect(repository.transaction).toHaveBeenCalledTimes(1);
-        expect(repository.upsertCompensation).toHaveBeenCalledWith(
-            targetId,
-            companyId,
-            32000,
-            "UAH",
-            tx,
-        );
-        expect(payrollEntries.applySalaryChange).toHaveBeenCalledWith(
-            companyId,
-            targetId,
-            { salary: compensation.salary, currency: "UAH" },
-            tx,
-        );
+            service.update(targetId, actor("MANAGER"), { hireDate }),
+        ).rejects.toMatchObject({ message: EMPLOYEE_MESSAGES.NOT_FOUND });
+        expect(repository.update).not.toHaveBeenCalled();
+        expect(leaveBalances.afterHireDateChange).not.toHaveBeenCalled();
     });
 
-    it("changes nothing when the actor may not edit salaries", async () => {
-        const { service, repository, payrollEntries } = salarySetup(false);
+    it("leaves leave accrual alone for other fields", async () => {
+        const { service, repository } = hireSetup();
 
-        await expect(
-            service.updateSalary(targetId, actor("MANAGER"), { salary: 32000 }),
-        ).rejects.toMatchObject({ message: EMPLOYEE_MESSAGES.NOT_FOUND });
-        expect(repository.transaction).not.toHaveBeenCalled();
-        expect(payrollEntries.applySalaryChange).not.toHaveBeenCalled();
+        await service.update(targetId, actor("HR"), { position: "Lead" });
+
+        expect(repository.update).toHaveBeenCalledWith(targetId, companyId, { position: "Lead" });
     });
 });

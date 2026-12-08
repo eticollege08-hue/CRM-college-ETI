@@ -75,7 +75,7 @@ function serializeBalance(row: LeaveBalanceRow, today: Temporal.PlainDate) {
     const policy = row.timeType.leavePolicy;
     const schedule = policy ? scheduleOf(policy) : null;
     let nextAccrualDate: string | null = null;
-    if (schedule) {
+    if (schedule && row.timeType.isActive) {
         const next = accrualPeriodEnd(
             dateFromDb(row.accrualAnchor),
             row.accruedPeriods + 1,
@@ -104,7 +104,7 @@ function serializeBalance(row: LeaveBalanceRow, today: Temporal.PlainDate) {
 
 // Leave balances are settled lazily: whoever reads or changes them first creates missing
 // balances, applies pending initial grants and accrues every period that has ended. The
-// `leave:process` script does the same for all companies.
+// `daily:process` script does the same for all companies.
 export class LeaveBalanceService {
     constructor(
         private readonly repository: LeaveBalanceRepository = leaveBalanceRepository,
@@ -216,7 +216,38 @@ export class LeaveBalanceService {
                 await this.repository.rebase(companyId, row.id, dateToDb(anchor), tx);
             }
         }
+        // A new or increased grant applies only to employees whose balance opens from now on.
+        await this.repository.closePendingGrants(companyId, timeTypeId, tx);
         await this.settle(companyId, { timeTypeId }, tx, today);
+    }
+
+    // A switched-off LEAVE type stops accruing. Called in the transaction that switches it:
+    // before switching off, what was earned so far accrues; after switching back on, accrual
+    // restarts from today, so the periods while it was off earn nothing.
+    async beforeTypeDisabled(companyId: string, timeTypeId: string, tx: Tx) {
+        await this.settle(companyId, { timeTypeId }, tx);
+    }
+
+    async afterTypeEnabled(companyId: string, timeTypeId: string, tx: Tx) {
+        const today = todayLocal();
+        for (const row of await this.repository.getBalances(companyId, { timeTypeId }, tx)) {
+            await this.repository.rebase(companyId, row.id, dateToDb(today), tx);
+        }
+        await this.settle(companyId, { timeTypeId }, tx, today);
+    }
+
+    // Called in the transaction that changes an employee's hire date. Accrued rows stay; only
+    // balances that never accrued a period move their anchor to the new date, then catch up.
+    async afterHireDateChange(companyId: string, employeeId: string, hireDate: Date, tx: Tx) {
+        await this.repository.createMissing(companyId, tx, employeeId);
+        for (const row of await this.repository.getBalances(companyId, { employeeId }, tx)) {
+            if (row.accruedPeriods > 0) continue;
+            if (await this.repository.hasAccruals(companyId, employeeId, row.timeTypeId, tx)) {
+                continue;
+            }
+            await this.repository.rebase(companyId, row.id, hireDate, tx);
+        }
+        await this.settle(companyId, { employeeId }, tx);
     }
 
     private async settleBalance(
@@ -248,6 +279,8 @@ export class LeaveBalanceService {
             );
         }
 
+        // A switched-off type keeps its balance and grant but earns no periods.
+        if (!row.timeType.isActive) return;
         const schedule = scheduleOf(policy);
         if (!schedule) return;
         const anchor = dateFromDb(row.accrualAnchor);

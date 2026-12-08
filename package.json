@@ -13,6 +13,7 @@
         "test:watch": "vitest",
         "test:typecheck": "tsc --project tests/tsconfig.json --noEmit",
         "test:calendar:integration": "tsx tests/integration/calendar.integration.ts",
+        "test:finance:integration": "tsx tests/integration/finance.integration.ts",
         "docker:dev": "docker compose -f docker-compose.dev.yaml up --build",
         "docker:dev:down": "docker compose -f docker-compose.dev.yaml down",
         "docker:dev:down:volumes": "docker compose -f docker-compose.dev.yaml down -v",
@@ -20,7 +21,8 @@
         "docker:prod": "docker compose -f docker-compose.yaml up --build -d",
         "docker:prod:down": "docker compose -f docker-compose.yaml down",
         "db:seed": "tsx src/scripts/auth-seed.script.ts",
-        "leave:process": "tsx src/scripts/leave-process.script.ts",
+        "db:seed:demo": "tsx src/scripts/demo-seed.script.ts",
+        "daily:process": "tsx src/scripts/daily-process.script.ts",
         "google:auth": "tsx src/scripts/google-oauth.script.ts"
     },
     "keywords": [],

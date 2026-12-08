@@ -132,7 +132,7 @@ describe("PayrollService.openMonth", () => {
     it("opens the current month of every company in its own transaction", async () => {
         const { service, repository } = makeService();
 
-        await service.openCurrentMonths();
+        await expect(service.openCurrentMonths()).resolves.toBe(2);
 
         expect(repository.transaction).toHaveBeenCalledTimes(2);
         expect(repository.create.mock.calls.map((call) => call[0])).toEqual([

@@ -6,6 +6,7 @@ export const PAYMENT_MESSAGES = {
     NOT_SUBMITTABLE: "Only draft payments can be submitted",
     NOT_REVIEWABLE: "Only pending payments can be approved or rejected",
     NOT_PAYABLE: "Only approved payments can be marked as paid",
+    NOT_CANCELLABLE: "Only approved payments can be cancelled",
     TRANSACTION_CONFLICT: "Payment was changed concurrently, try again",
     CREATED: "Payment created",
     UPDATED: "Payment updated",
@@ -15,6 +16,7 @@ export const PAYMENT_MESSAGES = {
     APPROVED: "Payment approved",
     REJECTED: "Payment rejected",
     PAID: "Payment marked as paid",
+    CANCELLED: "Payment cancelled",
 };
 
 export const PAYMENT_TRANSACTION_MAX_ATTEMPTS = 3;

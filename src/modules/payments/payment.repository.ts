@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "#config/prisma.config.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
+import { isTransactionConflict } from "#utils/transaction.util.js";
 
 import { PAYMENT_MESSAGES, PAYMENT_TRANSACTION_MAX_ATTEMPTS } from "./payment.constants.js";
 
@@ -14,11 +15,22 @@ const paymentSelect = {
     amount: true,
     status: true,
     paidAt: true,
+    cancelReason: true,
+    cancelledById: true,
+    cancelledAt: true,
     createdAt: true,
     payrollEntry: { select: { employeeId: true, payrollId: true, currency: true } },
 } satisfies Prisma.EmployeePaymentSelect;
 
 type Client = Prisma.TransactionClient;
+
+export type PaymentTransition = {
+    status: PaymentStatus;
+    paidAt?: Date;
+    cancelReason?: string;
+    cancelledById?: string;
+    cancelledAt?: Date;
+};
 
 export type PaymentListFilter = {
     payrollEntryId?: string;
@@ -39,7 +51,7 @@ export class PaymentRepository {
                 });
             } catch (error: unknown) {
                 if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
-                if (error.code !== "P2034") throw error;
+                if (!isTransactionConflict(error)) throw error;
             }
         }
         throw new ApiError(HttpStatus.CONFLICT, PAYMENT_MESSAGES.TRANSACTION_CONFLICT);
@@ -53,7 +65,7 @@ export class PaymentRepository {
         });
     }
 
-    // Rejected payments are not money owed, so they do not use up the entry total.
+    // Rejected and cancelled payments are not money owed, so they do not use up the entry total.
     // excludeId leaves out the payment being edited.
     async sumOpenPayments(
         companyId: string,
@@ -65,7 +77,7 @@ export class PaymentRepository {
             where: {
                 companyId,
                 payrollEntryId,
-                status: { not: "REJECTED" },
+                status: { notIn: ["REJECTED", "CANCELLED"] },
                 ...(excludeId ? { id: { not: excludeId } } : {}),
             },
             _sum: { amount: true },
@@ -137,7 +149,7 @@ export class PaymentRepository {
         companyId: string,
         id: string,
         from: PaymentStatus,
-        data: { status: PaymentStatus; paidAt?: Date },
+        data: PaymentTransition,
         tx: Client,
     ) {
         const { count } = await tx.employeePayment.updateMany({
