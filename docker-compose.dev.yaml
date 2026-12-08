@@ -7,6 +7,7 @@ services:
         ports:
             - "${APP_PORT:-3000}:3000"
         environment:
+            NODE_ENV: development
             DATABASE_URL: postgresql://${DATABASE_USER}:${DATABASE_PASSWORD}@db:5432/${DATABASE_DB}?schema=public
         volumes:
             - .:/app

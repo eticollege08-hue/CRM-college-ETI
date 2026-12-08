@@ -30,7 +30,8 @@
     };
 
     const updateTeamPreview = () => {
-        if (!(teamOptions instanceof HTMLElement) || !(teamSelectedList instanceof HTMLElement)) return;
+        if (!(teamOptions instanceof HTMLElement) || !(teamSelectedList instanceof HTMLElement))
+            return;
         const selected = [...teamOptions.querySelectorAll("[data-employee-id]")].filter(
             (checkbox) => checkbox instanceof HTMLInputElement && checkbox.checked,
         );
@@ -181,7 +182,7 @@
 
         setFieldInvalid("title", !title.value.trim());
         setFieldInvalid("owner", !owner.value);
-        setFieldInvalid("budget", !budget.validity.valid || !budget.value.trim());
+        setFieldInvalid("budget", !budget.validity.valid);
         setFieldInvalid("description", !description.value.trim());
         if (!form.reportValidity()) return;
 
@@ -200,7 +201,7 @@
                 title: title.value.trim(),
                 description: description.value.trim(),
                 ownerId: owner.value,
-                budget: budget.value.trim(),
+                budget: budget.value.trim() || undefined,
                 deadline: deadline.value || undefined,
                 links,
                 teamIds: [...selectedTeamIds],

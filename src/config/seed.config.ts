@@ -203,3 +203,44 @@ export const MOCK_SEED_ACCOUNTS: MockSeedAccount[] = [
         "example6@example.com",
     ),
 ];
+
+export type MockSeedProject = {
+    title: string;
+    description: string;
+    ownerEmail: string;
+    budget: string | null;
+    deadline: string | null;
+    links: string[];
+    teamEmails: string[];
+};
+
+// Mock projects for local checks; each owner and team member must belong to the same company.
+export const MOCK_SEED_PROJECTS: MockSeedProject[] = [
+    {
+        title: "CRM Platform",
+        description: "Internal CRM for employees, teams, hierarchy and projects.",
+        ownerEmail: "example1@example.com",
+        budget: "15000.00",
+        deadline: "2027-03-31",
+        links: ["https://github.com/example/crm", "https://example.com/crm-roadmap"],
+        teamEmails: ["example2@example.com", "example3@example.com", "example5@example.com"],
+    },
+    {
+        title: "Office Relocation",
+        description: "Move the team to the new office and set up the workplace.",
+        ownerEmail: "example2@example.com",
+        budget: null,
+        deadline: null,
+        links: [],
+        teamEmails: ["example4@example.com"],
+    },
+    {
+        title: "Customer Portal",
+        description: "Public portal for customers to track their requests.",
+        ownerEmail: "example6@example.com",
+        budget: "8500.50",
+        deadline: "2027-06-15",
+        links: ["https://example.com/portal"],
+        teamEmails: ["example7@example.com", "example8@example.com", "example10@example.com"],
+    },
+];

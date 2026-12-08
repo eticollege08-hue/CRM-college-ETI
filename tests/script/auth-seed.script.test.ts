@@ -5,6 +5,7 @@ import prisma from "../../src/config/prisma.config.js";
 import {
     MOCK_SEED_ACCOUNTS,
     MOCK_SEED_COMPANY_NAME,
+    MOCK_SEED_PROJECTS,
     MOCK_SEED_SECOND_COMPANY_NAME,
 } from "../../src/config/seed.config.js";
 import { hierarchyService } from "../../src/modules/hierarchy/hierarchy.service.js";
@@ -12,14 +13,25 @@ import { userAccountService } from "../../src/modules/user-accounts/user-account
 import { seedMockAccounts } from "../../src/scripts/auth-seed.script.js";
 import { hashPassword } from "../../src/utils/password.util.js";
 
-vi.mock("#config/prisma.config.js", () => ({
-    default: {
+vi.mock("#modules/notifications/notifications.service.js", () => ({
+    notificationsService: { notify: vi.fn() },
+}));
+vi.mock("#config/prisma.config.js", () => {
+    const client: Record<string, unknown> = {
+        $transaction: vi.fn((operation: (tx: unknown) => unknown) => operation(client)),
         $disconnect: vi.fn(),
+        projectLink: { createMany: vi.fn() },
+        employeeProject: { createMany: vi.fn() },
         employeeCompensation: { findUnique: vi.fn(), create: vi.fn() },
         employee: { findUnique: vi.fn(), update: vi.fn() },
         userAccount: { findUnique: vi.fn(), update: vi.fn() },
-    },
-}));
+        project: {
+            findFirst: vi.fn(),
+            create: vi.fn(async () => ({ id: "project-id" })),
+        },
+    };
+    return { default: client };
+});
 vi.mock("#modules/hierarchy/hierarchy.service.js", () => ({
     hierarchyService: { getAll: vi.fn(), create: vi.fn() },
 }));
@@ -189,6 +201,71 @@ describe("seedMockAccounts", () => {
         expect(prisma.employeeCompensation.create).toHaveBeenCalledWith({
             data: expect.objectContaining({ salary: 2500 }),
         });
+    });
+
+    it("creates mock projects with owner, team and links, and skips ones that already exist", async () => {
+        vi.mocked(prisma.project.create).mockResolvedValue({ id: "project-id" } as never);
+
+        await seedMockAccounts();
+
+        expect(prisma.project.create).toHaveBeenCalledTimes(MOCK_SEED_PROJECTS.length);
+        expect(prisma.project.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({
+                title: "CRM Platform",
+                companyId: "company-Default company",
+                ownerId: "employee-example1@example.com",
+                budget: "15000.00",
+                deadline: new Date("2027-03-31T00:00:00.000Z"),
+            }),
+        });
+        expect(prisma.project.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({
+                title: "Office Relocation",
+                budget: null,
+                deadline: null,
+            }),
+        });
+        expect(prisma.projectLink.createMany).toHaveBeenCalledWith({
+            data: [
+                {
+                    projectId: "project-id",
+                    companyId: "company-Default company",
+                    url: "https://github.com/example/crm",
+                    sortOrder: 0,
+                },
+                {
+                    projectId: "project-id",
+                    companyId: "company-Default company",
+                    url: "https://example.com/crm-roadmap",
+                    sortOrder: 1,
+                },
+            ],
+        });
+        expect(prisma.employeeProject.createMany).toHaveBeenCalledWith({
+            data: [
+                {
+                    projectId: "project-id",
+                    employeeId: "employee-example2@example.com",
+                    companyId: "company-Default company",
+                },
+                {
+                    projectId: "project-id",
+                    employeeId: "employee-example3@example.com",
+                    companyId: "company-Default company",
+                },
+                {
+                    projectId: "project-id",
+                    employeeId: "employee-example5@example.com",
+                    companyId: "company-Default company",
+                },
+            ],
+        });
+
+        vi.mocked(prisma.project.create).mockClear();
+        vi.mocked(prisma.project.findFirst).mockResolvedValue({ id: "existing" } as never);
+        await seedMockAccounts();
+        expect(prisma.project.create).not.toHaveBeenCalled();
+        vi.mocked(prisma.project.findFirst).mockReset();
     });
 
     it("does not change existing credentials or add duplicate hierarchy links on reruns", async () => {

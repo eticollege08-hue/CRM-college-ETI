@@ -4,9 +4,16 @@
     <span class="brand-name">CRM<small>Design System &amp; UI Kit</small></span>
   </a>{% endif %}
   <div class="topbar-actions" data-current-user-role="{% if profile %}{{ profile.roleKey }}{% endif %}">
-    <details class="header-popover notifications-popover">
-      <summary class="icon-button" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></summary>
-      <div class="header-popover-panel"><strong>Notifications</strong><p>No new notifications.</p></div>
+    <details class="header-popover notifications-popover" data-notification-inbox>
+      <summary class="icon-button" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span class="notification-count" data-count hidden></span></summary>
+      <section class="header-popover-panel inbox-panel" aria-label="Your notifications">
+        <div class="inbox-head">
+          <strong>Notifications</strong>
+          <button type="button" class="inbox-read-all" data-read-all hidden>Mark all as read</button>
+        </div>
+        <ul class="inbox-list" data-list></ul>
+        <p class="inbox-status" role="status" data-status hidden></p>
+      </section>
     </details>
     <span class="avatar avatar-small" aria-hidden="true">{% if profile.employee.imageId %}<img width="32" height="32" alt="" src="/api/employees/{{ profile.employee.id }}/photo">{% elif profile %}{{ profile.initials }}{% else %}UN{% endif %}</span>
     <details class="header-popover user-popover">

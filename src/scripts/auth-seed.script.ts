@@ -3,8 +3,9 @@ import { pathToFileURL } from "node:url";
 
 import { Role } from "@prisma/client";
 
+import { notificationsService } from "#modules/notifications/notifications.service.js";
 import prisma from "#config/prisma.config.js";
-import { MOCK_SEED_ACCOUNTS } from "#config/seed.config.js";
+import { MOCK_SEED_ACCOUNTS, MOCK_SEED_PROJECTS } from "#config/seed.config.js";
 import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
 import { userAccountService } from "#modules/user-accounts/user-account.service.js";
 import { hashPassword } from "#utils/password.util.js";
@@ -74,7 +75,7 @@ export async function seedMockAccounts() {
     const companyIdsByName = new Map<string, string>();
 
     for (const config of MOCK_SEED_ACCOUNTS) {
-        let account: { employeeId: string; companyId: string } | null =
+        let account: { id: string; employeeId: string; companyId: string } | null =
             await userAccountService.getByEmail(config.email);
         if (!account) {
             const passwordHash = await hashPassword(config.password);
@@ -89,6 +90,26 @@ export async function seedMockAccounts() {
         if (existingCompanyId && existingCompanyId !== account.companyId) {
             throw new Error("Seed accounts for a company must belong to the same tenant.");
         }
+        const recipient = {
+            companyId: account.companyId,
+            recipientAccountIds: [account.id],
+            type: "system.message" as const,
+            payload: {},
+        };
+        await notificationsService.notify({
+            ...recipient,
+            deduplicationKey: "demo-welcome",
+            title: "Welcome to your CRM inbox",
+            body: "Your personal notifications will appear here.",
+        });
+        await notificationsService.notify({
+            ...recipient,
+            deduplicationKey: "demo-profile",
+            title: "Profile available",
+            body: "You can view your employee profile.",
+            targetPath: "/profile",
+            readAt: new Date(),
+        });
         companyIdsByName.set(config.companyName, account.companyId);
         accountsByEmail.set(config.email, {
             employeeId: account.employeeId,
@@ -113,6 +134,55 @@ export async function seedMockAccounts() {
                 salary: SEED_SALARY_BY_ROLE[config.roleKey],
                 currency: "USD",
             },
+        });
+    }
+
+    for (const config of MOCK_SEED_PROJECTS) {
+        const owner = accountsByEmail.get(config.ownerEmail);
+        const members = config.teamEmails
+            .map((email) => accountsByEmail.get(email))
+            .filter(
+                (member): member is { employeeId: string; companyId: string } =>
+                    member !== undefined && member.companyId === owner?.companyId,
+            );
+        if (!owner || members.length !== config.teamEmails.length) {
+            throw new Error("Seed project references must stay within the same tenant.");
+        }
+
+        const existing = await prisma.project.findFirst({
+            where: { companyId: owner.companyId, title: config.title },
+            select: { id: true },
+        });
+        if (existing) continue;
+
+        await prisma.$transaction(async (tx) => {
+            const project = await tx.project.create({
+                data: {
+                    title: config.title,
+                    description: config.description,
+                    companyId: owner.companyId,
+                    ownerId: owner.employeeId,
+                    budget: config.budget,
+                    deadline: config.deadline ? new Date(`${config.deadline}T00:00:00.000Z`) : null,
+                },
+            });
+            if (config.links.length) {
+                await tx.projectLink.createMany({
+                    data: config.links.map((url, sortOrder) => ({
+                        projectId: project.id,
+                        companyId: owner.companyId,
+                        url,
+                        sortOrder,
+                    })),
+                });
+            }
+            await tx.employeeProject.createMany({
+                data: members.map((member) => ({
+                    projectId: project.id,
+                    employeeId: member.employeeId,
+                    companyId: owner.companyId,
+                })),
+            });
         });
     }
 

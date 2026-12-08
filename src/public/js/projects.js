@@ -89,7 +89,10 @@
         currentPage = Math.min(Math.max(currentPage, 1), Math.max(pageCount, 1));
         rows.forEach((row) => {
             const index = filteredRows.indexOf(row);
-            row.hidden = index < 0 || index < (currentPage - 1) * pageSize || index >= currentPage * pageSize;
+            row.hidden =
+                index < 0 ||
+                index < (currentPage - 1) * pageSize ||
+                index >= currentPage * pageSize;
         });
         if (count) {
             const first = filteredRows.length ? (currentPage - 1) * pageSize + 1 : 0;
@@ -125,6 +128,13 @@
         }
         addButton("›", currentPage + 1, "Next page", currentPage >= pageCount);
     };
+    const tabIndicator = document.querySelector(".projects-tabs-indicator");
+    const moveTabIndicator = (tab) => {
+        if (!(tab instanceof HTMLElement) || !(tabIndicator instanceof HTMLElement)) return;
+        tabIndicator.style.width = `${tab.offsetWidth}px`;
+        tabIndicator.style.transform = `translateX(${tab.offsetLeft}px)`;
+    };
+    const currentTab = () => document.querySelector("[data-project-filter].is-active");
     document.querySelectorAll("[data-project-filter]").forEach((button) => {
         button.addEventListener("click", () => {
             if (!(button instanceof HTMLButtonElement)) return;
@@ -136,8 +146,13 @@
                 if (selected) tab.setAttribute("aria-current", "page");
                 else tab.removeAttribute("aria-current");
             });
+            moveTabIndicator(button);
             renderPage();
         });
     });
+    // Fonts can change tab widths after the first layout, so re-measure once they are ready.
+    moveTabIndicator(currentTab());
+    document.fonts?.ready.then(() => moveTabIndicator(currentTab()));
+    window.addEventListener("resize", () => moveTabIndicator(currentTab()));
     renderPage();
 })();
