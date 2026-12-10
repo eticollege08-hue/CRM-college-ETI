@@ -679,6 +679,173 @@ paths:
                                     type: string
                                     format: uuid
                             additionalProperties: false
+    /projects/{id}/estimates:
+        parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+        get:
+            operationId: listProjectEstimates
+            summary: List the company's estimates with their status in a project
+            tags:
+                - Estimates
+            description: >-
+                Estimates are shared across the company's projects. Returns every non-deleted
+                estimate of the company; isActive is the estimate's status in this project.
+                An estimate added in another project is disabled here until it is enabled.
+                OWNER, MANAGER, HR and WORKER have access.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Company estimates with their status in the project
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - estimates
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    estimates:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/Estimate"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        post:
+            operationId: createProjectEstimate
+            summary: Add an estimate to a project
+            tags:
+                - Estimates
+            description: >-
+                Creates a company estimate enabled in this project (disabled if isActive is
+                false). Every other project of the company gets it disabled. OWNER and MANAGER
+                only. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/EstimateCreateRequest"
+            responses:
+                "201":
+                    description: Estimate created; isActive is its status in this project
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - estimate
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                        example: Estimate created successfully.
+                                    estimate:
+                                        $ref: "#/components/schemas/Estimate"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /projects/{id}/estimates/{estimateId}:
+        patch:
+            operationId: setProjectEstimateStatus
+            summary: Enable or disable an estimate in a project
+            tags:
+                - Estimates
+            description: >-
+                Changes the estimate's status in this project only; other projects keep theirs.
+                OWNER and MANAGER only. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: estimateId
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - isActive
+                            properties:
+                                isActive:
+                                    type: boolean
+                            additionalProperties: false
+            responses:
+                "200":
+                    description: Status updated; isActive is the estimate's status in this project
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - estimate
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                        example: Estimate status in the project updated successfully.
+                                    estimate:
+                                        $ref: "#/components/schemas/Estimate"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
     /estimates:
         get:
             tags:
@@ -3040,7 +3207,7 @@ components:
                 clients cannot send it, and records of other companies respond as not found.
         Project:
             type: object
-            required: [id, title, description]
+            required: [id, title, description, companyId, ownerId, budget, deadline, isActive]
             properties:
                 id:
                     type: string
@@ -3051,20 +3218,63 @@ components:
                 title:
                     type: string
                     minLength: 1
+                    maxLength: 120
                 description:
                     type: string
                     minLength: 1
+                    maxLength: 1000
+                ownerId:
+                    type: string
+                    nullable: true
+                    format: uuid
+                budget:
+                    type: string
+                    nullable: true
+                    pattern: "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$"
+                    example: "50000.00"
+                deadline:
+                    type: string
+                    nullable: true
+                    format: date-time
+                isActive:
+                    type: boolean
+                    description: Whether the project is enabled.
         ProjectInput:
             type: object
             additionalProperties: false
-            required: [title, description]
+            required: [title, description, ownerId, budget, links, teamIds]
             properties:
                 title:
                     type: string
                     minLength: 1
+                    maxLength: 120
                 description:
                     type: string
                     minLength: 1
+                    maxLength: 1000
+                ownerId:
+                    type: string
+                    format: uuid
+                budget:
+                    type: string
+                    pattern: "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$"
+                deadline:
+                    type: string
+                    format: date
+                links:
+                    type: array
+                    maxItems: 20
+                    items:
+                        type: string
+                        format: uri
+                        pattern: "^https?://"
+                teamIds:
+                    type: array
+                    maxItems: 200
+                    uniqueItems: true
+                    items:
+                        type: string
+                        format: uuid
         ProjectUpdateInput:
             type: object
             additionalProperties: false
@@ -3073,9 +3283,39 @@ components:
                 title:
                     type: string
                     minLength: 1
+                    maxLength: 120
                 description:
                     type: string
                     minLength: 1
+                    maxLength: 1000
+                ownerId:
+                    type: string
+                    nullable: true
+                    format: uuid
+                budget:
+                    type: string
+                    nullable: true
+                    pattern: "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$"
+                deadline:
+                    type: string
+                    nullable: true
+                    format: date
+                links:
+                    type: array
+                    maxItems: 20
+                    items:
+                        type: string
+                        format: uri
+                        pattern: "^https?://"
+                teamIds:
+                    type: array
+                    maxItems: 200
+                    uniqueItems: true
+                    items:
+                        type: string
+                        format: uuid
+                isActive:
+                    type: boolean
         ProjectDeleteInput:
             type: object
             additionalProperties: false
@@ -3327,6 +3567,23 @@ components:
                     type: number
                     nullable: true
                     description: Must be greater than 0, up to 2 decimal places
+                timeMin:
+                    type: number
+                    nullable: true
+                timeMax:
+                    type: number
+                    nullable: true
+                paymentMin:
+                    type: number
+                    nullable: true
+                paymentMax:
+                    type: number
+                    nullable: true
+                currency:
+                    type: string
+                    enum: [USD, EUR, GBP, UAH]
+                isActive:
+                    type: boolean
                 createdBy:
                     type: string
                     format: uuid
@@ -3347,7 +3604,6 @@ components:
             additionalProperties: false
             required:
                 - name
-                - description
             properties:
                 name:
                     type: string
@@ -3355,7 +3611,6 @@ components:
                     maxLength: 100
                 description:
                     type: string
-                    minLength: 1
                     maxLength: 1000
                 time:
                     type: number
@@ -3365,6 +3620,31 @@ components:
                     type: number
                     minimum: 0.01
                     nullable: true
+                timeMin:
+                    type: number
+                    minimum: 0
+                    exclusiveMinimum: true
+                    nullable: true
+                timeMax:
+                    type: number
+                    minimum: 0
+                    exclusiveMinimum: true
+                    nullable: true
+                paymentMin:
+                    type: number
+                    minimum: 0
+                    exclusiveMinimum: true
+                    nullable: true
+                paymentMax:
+                    type: number
+                    minimum: 0
+                    exclusiveMinimum: true
+                    nullable: true
+                currency:
+                    type: string
+                    enum: [USD, EUR, GBP, UAH]
+                isActive:
+                    type: boolean
         EstimateUpdateRequest:
             type: object
             additionalProperties: false
@@ -3386,6 +3666,31 @@ components:
                     type: number
                     minimum: 0.01
                     nullable: true
+                timeMin:
+                    type: number
+                    minimum: 0
+                    exclusiveMinimum: true
+                    nullable: true
+                timeMax:
+                    type: number
+                    minimum: 0
+                    exclusiveMinimum: true
+                    nullable: true
+                paymentMin:
+                    type: number
+                    minimum: 0
+                    exclusiveMinimum: true
+                    nullable: true
+                paymentMax:
+                    type: number
+                    minimum: 0
+                    exclusiveMinimum: true
+                    nullable: true
+                currency:
+                    type: string
+                    enum: [USD, EUR, GBP, UAH]
+                isActive:
+                    type: boolean
         EstimatePaginationMeta:
             type: object
             required:

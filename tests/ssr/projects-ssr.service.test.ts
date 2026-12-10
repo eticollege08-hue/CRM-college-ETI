@@ -2,10 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { projectsPageService } from "../../src/modules/projects-ssr/projects-ssr.service.js";
 
-const { getAll } = vi.hoisted(() => ({ getAll: vi.fn() }));
+const { getAll, getById, getProjectList } = vi.hoisted(() => ({
+    getAll: vi.fn(),
+    getById: vi.fn(),
+    getProjectList: vi.fn(),
+}));
 
 vi.mock("#modules/projects/projects.service.js", () => ({
-    projectsService: { getAll },
+    projectsService: { getAll, getById },
+}));
+vi.mock("#modules/estimates/estimate.service.js", () => ({
+    estimateService: { getProjectList },
 }));
 
 const companyId = "550e8400-e29b-41d4-a716-4466554400c1";
@@ -24,6 +31,8 @@ const projects = [
 describe("projectsPageService", () => {
     beforeEach(() => {
         getAll.mockReset();
+        getById.mockReset();
+        getProjectList.mockReset();
     });
 
     it("returns the company's projects for the SSR page", async () => {
@@ -43,5 +52,30 @@ describe("projectsPageService", () => {
         getAll.mockRejectedValue(error);
 
         await expect(projectsPageService.getPageData(companyId)).rejects.toBe(error);
+    });
+
+    it("returns the project and its per-project estimate statuses for the estimate page", async () => {
+        const estimates = [
+            { id: "on", name: "Login", isActive: true },
+            { id: "off", name: "Reports", isActive: false },
+        ];
+        getById.mockResolvedValue(projects[0]);
+        getProjectList.mockResolvedValue(estimates);
+
+        const result = await projectsPageService.getEstimatePageData(projects[0].id, companyId);
+
+        expect(getById).toHaveBeenCalledExactlyOnceWith(projects[0].id, companyId);
+        expect(getProjectList).toHaveBeenCalledExactlyOnceWith(projects[0].id, companyId);
+        expect(result).toEqual({ project: { id: projects[0].id, title: "CRM" }, estimates });
+    });
+
+    it("does not load estimates for a project outside the company", async () => {
+        const error = Object.assign(new Error("Project not found"), { status: 404 });
+        getById.mockRejectedValue(error);
+
+        await expect(
+            projectsPageService.getEstimatePageData(projects[0].id, companyId),
+        ).rejects.toBe(error);
+        expect(getProjectList).not.toHaveBeenCalled();
     });
 });
