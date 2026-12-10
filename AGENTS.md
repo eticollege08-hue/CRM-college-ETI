@@ -63,22 +63,22 @@
 
 Виконуй з кореня проєкту. Менеджер пакетів — npm; зберігай `package-lock.json`, не додавай lock-файли інших менеджерів.
 
-| Команда                      | Призначення / передумови                                                                  |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| `npm ci`                     | Встановити залежності за lock-файлом; потрібна активна версія Node.js.                    |
-| `npx prisma generate`        | Оновити Prisma Client після встановлення залежностей або зміни схеми.                     |
-| `npm run start:dev`          | Nodemon + tsx, стеження за `.ts` у `src`; потрібні env та доступна БД.                    |
-| `npx tsc --noEmit`           | Перевірити типи без створення `dist`.                                                     |
-| `npm run build`              | Компілювати TypeScript у `dist`.                                                          |
-| `npm start`                  | Виконати `node dist/app.js`; див. застереження щодо ESM нижче.                            |
-| `npm run docker:dev`         | Зібрати й запустити dev app + PostgreSQL; працює у foreground.                            |
-| `npm run docker:dev:down`    | Зупинити dev-оточення без видалення volume.                                               |
-| `npm run docker:dev:migrate` | `prisma migrate dev` у запущеному dev-контейнері; створює/застосовує міграції, змінює БД. |
-| `npm run docker:prod`        | Зібрати й запустити production у background; старт застосовує `prisma migrate deploy`.    |
-| `npm run docker:prod:down`   | Зупинити production-оточення без видалення volume.                                        |
-| `npx prisma validate`        | Перевірити Prisma-схему; потрібен заданий `DATABASE_URL`.                                 |
+| Команда                      | Призначення / передумови                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `npm ci`                     | Встановити залежності за lock-файлом; потрібна активна версія Node.js.                            |
+| `npx prisma generate`        | Оновити Prisma Client після встановлення залежностей або зміни схеми.                             |
+| `npm run start:dev`          | Nodemon + tsx, стеження за `.ts` у `src`; потрібні env та доступна БД.                            |
+| `npx tsc --noEmit`           | Перевірити типи без створення `dist`.                                                             |
+| `npm run build`              | Компілювати TypeScript у `dist`.                                                                  |
+| `npm start`                  | Виконати `node dist/app.js`; див. застереження щодо ESM нижче.                                    |
+| `npm run docker:dev`         | Зібрати й запустити dev app + PostgreSQL; працює у foreground.                                    |
+| `npm run docker:dev:down`    | Зупинити dev-оточення без видалення volume.                                                       |
+| `npm run docker:dev:migrate` | `prisma migrate dev` у запущеному dev-контейнері; створює/застосовує міграції, змінює БД.         |
+| `npm run docker:prod`        | Зібрати й запустити production у background; старт застосовує `prisma migrate deploy`.            |
+| `npm run docker:prod:down`   | Зупинити production-оточення без видалення volume.                                                |
+| `npx prisma validate`        | Перевірити Prisma-схему; потрібен заданий `DATABASE_URL`.                                         |
 | `npm run daily:process`      | Щоденний cron: відкрити поточний місяць пейролу й нарахувати відпустки всім компаніям; змінює БД. |
-| `npm run db:seed:demo`      | Обʼємні демо-дані після `db:seed`, лише development; триває кілька хвилин, змінює БД. |
+| `npm run db:seed:demo`       | Обʼємні демо-дані після `db:seed`, лише development; триває кілька хвилин, змінює БД.             |
 
 Юніт-тести використовують Vitest у `dependencies`. ESLint 9 перевіряє код через `npm run lint`; Prettier форматує через `npm run format`. Не звітуй про неіснуючі перевірки. Не запускай production, міграції чи зупинку сервісів як звичайну перевірку зміни коду.
 
