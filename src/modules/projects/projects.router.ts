@@ -1,5 +1,11 @@
 import { Router } from "express";
 
+import { estimateController } from "#modules/estimates/estimate.controller.js";
+import {
+    estimateCreateSchema,
+    projectEstimateParamsSchema,
+    projectEstimateStatusSchema,
+} from "#modules/estimates/estimate.schema.js";
 import { teamsController } from "#modules/teams/teams.controller.js";
 import { projectTeamSchema } from "#modules/teams/teams.schema.js";
 import { checkAuthOrigin } from "#middlewares/auth-origin.middleware.js";
@@ -28,6 +34,30 @@ router.post(
     validateParams(uuidSchema),
     validateBody(projectTeamSchema),
     asyncCatch(teamsController.addToProject),
+);
+
+// Roles match /api/estimates: RECRUITER has no access to estimates.
+router.get(
+    "/:id/estimates",
+    accessFor(["OWNER", "MANAGER", "HR", "WORKER"]),
+    validateParams(uuidSchema),
+    asyncCatch(estimateController.getProjectList),
+);
+router.post(
+    "/:id/estimates",
+    accessFor(["OWNER", "MANAGER"]),
+    checkAuthOrigin,
+    validateParams(uuidSchema),
+    validateBody(estimateCreateSchema),
+    asyncCatch(estimateController.createForProject),
+);
+router.patch(
+    "/:id/estimates/:estimateId",
+    accessFor(["OWNER", "MANAGER"]),
+    checkAuthOrigin,
+    validateParams(projectEstimateParamsSchema),
+    validateBody(projectEstimateStatusSchema),
+    asyncCatch(estimateController.setProjectStatus),
 );
 
 const validateDeleteProject: RequestHandler = (req, _res, next) => {

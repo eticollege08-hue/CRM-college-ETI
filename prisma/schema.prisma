@@ -322,6 +322,7 @@ model EmployeeProject {
 model Project {
   memberships EmployeeProject[]
   links       ProjectLink[]
+  estimates   ProjectEstimate[]
   id          String            @id @default(dbgenerated("gen_random_uuid()"))
   title       String
   description String
@@ -361,6 +362,12 @@ model Estimate {
   description String   @db.VarChar(1000)
   time        Float?
   payment     Decimal? @db.Decimal(12, 2)
+  timeMin     Float?   @map("time_min")
+  timeMax     Float?   @map("time_max")
+  paymentMin  Decimal? @map("payment_min") @db.Decimal(12, 2)
+  paymentMax  Decimal? @map("payment_max") @db.Decimal(12, 2)
+  currency    String   @default("USD") @db.VarChar(3)
+  isActive    Boolean  @default(true) @map("is_active")
 
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -369,9 +376,11 @@ model Estimate {
   createdBy String @map("created_by")
   companyId String @map("company_id")
 
-  company Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  creator UserAccount @relation(fields: [createdBy, companyId], references: [id, companyId], onDelete: Restrict)
+  company  Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  creator  UserAccount       @relation(fields: [createdBy, companyId], references: [id, companyId], onDelete: Restrict)
+  projects ProjectEstimate[]
 
+  @@unique([id, companyId])
   @@index([companyId, deletedAt])
   @@index([createdBy])
   @@map("estimates")
@@ -407,4 +416,18 @@ model RoomTag {
   @@unique([companyId, name])
   @@index([companyId])
   @@map("room_tags")
+}
+
+model ProjectEstimate {
+  projectId  String   @map("project_id")
+  estimateId String   @map("estimate_id")
+  companyId  String   @map("company_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project  Project  @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Cascade)
+  estimate Estimate @relation(fields: [estimateId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@id([projectId, estimateId])
+  @@index([estimateId, companyId])
+  @@map("project_estimates")
 }
