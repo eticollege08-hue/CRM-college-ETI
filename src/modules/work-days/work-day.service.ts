@@ -122,6 +122,37 @@ export class WorkDayService {
         };
     }
 
+    // The current employees whose days the actor may see, themself included.
+    async listViewableEmployees(actor: Actor) {
+        const scope = await this.personalData.getSalaryViewScope(actor);
+        if (!scope) notFound();
+
+        return await this.repository.listEmployees({
+            ...salaryScopeWhere(scope),
+            companyId: actor.companyId,
+            deletedAt: null,
+        });
+    }
+
+    // Every visible day of [from, to] without pagination, for pages that draw a whole month.
+    async listPeriod(actor: Actor, from: Date, to: Date) {
+        const scope = await this.personalData.getSalaryViewScope(actor);
+        if (!scope) notFound();
+
+        const rows = await this.repository.listPeriod({
+            companyId: actor.companyId,
+            employee: salaryScopeWhere(scope),
+            workDate: { gte: from, lte: to },
+        });
+
+        return rows.map(({ employee, reviewer, ...day }) => ({
+            ...serialize(day),
+            employeeName: employee.fullName,
+            employeePosition: employee.position,
+            reviewerName: reviewer?.fullName ?? null,
+        }));
+    }
+
     // Logging the same project and type again adds the time to that entry.
     async logTime(actor: Actor, input: TimeLogInput) {
         const employeeId = await this.getActorEmployeeIdOrThrow(actor);

@@ -827,6 +827,13 @@ export async function seedDemoData() {
         orderBy: { name: "asc" },
     });
     if (!companies.length) throw new Error("Run npm run db:seed before the demo seed.");
+    // Checked before anything is written: a half-made demo set cannot be completed by a rerun.
+    for (const company of companies) {
+        const codes = new Set((await timeTypeService.getAll(company.id)).map((t) => t.codeName));
+        if (!["work", "overtime_work", "training"].every((code) => codes.has(code))) {
+            throw new Error("Run npm run db:seed before the demo seed.");
+        }
+    }
 
     for (const [companyIndex, company] of companies.entries()) {
         console.log(`${company.name}: people, salaries and projects...`);

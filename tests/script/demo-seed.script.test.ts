@@ -5,7 +5,12 @@ const prisma = vi.hoisted(() => ({
     company: { findMany: vi.fn() },
 }));
 
+const getTimeTypes = vi.hoisted(() => vi.fn());
+
 vi.mock("#config/prisma.config.js", () => ({ default: prisma }));
+vi.mock("#modules/time-types/time-type.service.js", () => ({
+    timeTypeService: { getAll: getTimeTypes },
+}));
 
 import { reviewerOf, seedDemoData } from "../../src/scripts/demo-seed.script.js";
 
@@ -35,6 +40,18 @@ describe("demo seed", () => {
         expect(prisma.company.findMany).not.toHaveBeenCalled();
         // Demo data must never reach a real calendar.
         expect(process.env.GOOGLE_CALENDAR_ENABLED).toBe("false");
+        vi.unstubAllEnvs();
+    });
+
+    it("stops before writing anything when the company has no work time types", async () => {
+        vi.stubEnv("NODE_ENV", "development");
+        prisma.userAccount.findUnique.mockResolvedValue(null);
+        prisma.company.findMany.mockResolvedValue([{ id: "company", name: "Default company" }]);
+        getTimeTypes.mockResolvedValue([]);
+
+        await expect(seedDemoData()).rejects.toThrow("db:seed");
+        // Only the marker lookup: no accounts were loaded, so no data was created.
+        expect(prisma.userAccount.findUnique).toHaveBeenCalledTimes(1);
         vi.unstubAllEnvs();
     });
 

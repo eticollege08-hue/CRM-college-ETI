@@ -37,6 +37,13 @@ const workDaySelect = {
     entries: { select: entrySelect, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
 } satisfies Prisma.EmployeeWorkDaySelect;
 
+// A month grid also names the people on each day, including dismissed ones.
+const periodSelect = {
+    ...workDaySelect,
+    employee: { select: { fullName: true, position: true } },
+    reviewer: { select: { fullName: true } },
+} satisfies Prisma.EmployeeWorkDaySelect;
+
 export type WorkDayRecord = Prisma.EmployeeWorkDayGetPayload<{ select: typeof workDaySelect }>;
 
 type NewEntry = {
@@ -258,6 +265,22 @@ export class WorkDayRepository {
         });
 
         return count > 0;
+    }
+
+    async listEmployees(where: Prisma.EmployeeWhereInput) {
+        return await this.db.employee.findMany({
+            where,
+            select: { id: true, fullName: true, position: true },
+            orderBy: [{ fullName: "asc" }, { id: "asc" }],
+        });
+    }
+
+    async listPeriod(where: Prisma.EmployeeWorkDayWhereInput) {
+        return await this.db.employeeWorkDay.findMany({
+            where,
+            select: periodSelect,
+            orderBy: [{ workDate: "asc" }, { employeeId: "asc" }],
+        });
     }
 
     async list(where: Prisma.EmployeeWorkDayWhereInput, skip: number, take: number) {

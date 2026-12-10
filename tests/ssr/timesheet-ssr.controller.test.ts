@@ -41,20 +41,31 @@ describe("timesheetPageController", () => {
         const timesheetData = {
             employees: [{ id: "employee", fullName: "Employee", position: null }],
             projects: [{ id: "project", title: "CRM Platform" }],
-        };
+            details: { "employee|2026-06-01": [{ comment: "</script>" }] },
+            projectTypes: {},
+        } as unknown as Awaited<ReturnType<typeof timesheetPageService.getPageData>>;
         vi.mocked(authPageService.getProfilePageData).mockResolvedValue(profileData);
         vi.mocked(timesheetPageService.getPageData).mockResolvedValue(timesheetData);
-        const req = { user: { userId: "account", companyId: "company" } } as unknown as Request;
+        const user = { userId: "account", role: "WORKER", companyId: "company" };
+        const req = { user, query: { month: "2026-06" } } as unknown as Request;
         const res = { setHeader: vi.fn(), render: vi.fn() };
 
         await timesheetPageController.timesheet(req, res as unknown as Response);
 
         expect(authPageService.getProfilePageData).toHaveBeenCalledExactlyOnceWith("account");
-        expect(timesheetPageService.getPageData).toHaveBeenCalledExactlyOnceWith("company");
+        expect(timesheetPageService.getPageData).toHaveBeenCalledExactlyOnceWith(user, {
+            month: "2026-06",
+            hide: [],
+            people: [],
+            projects: [],
+        });
         expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
         expect(res.render).toHaveBeenCalledWith("pages/timesheet", {
             ...profileData,
-            ...timesheetData,
+            employees: timesheetData.employees,
+            projects: timesheetData.projects,
+            // A comment must not be able to close the script tag the JSON is embedded in.
+            bootstrap: expect.not.stringContaining("<"),
             css: "timesheet",
             js: "timesheet",
             activePage: "calendar",

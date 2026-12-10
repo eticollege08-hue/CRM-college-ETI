@@ -13,7 +13,7 @@
 {% include "partials/header.njk" %}
 <div class="app-shell">
   {% include "partials/sidebar.njk" %}
-  <main class="workspace timesheet-workspace" data-timesheet>
+  <main class="workspace timesheet-workspace" data-timesheet data-month="{{ period.month }}" data-default-date="{{ period.defaultDate }}">
     <header class="ts-head">
       <div>
         <h1>Timesheet</h1>
@@ -26,31 +26,89 @@
       <div class="ts-toolbar">
         <label class="ts-control ts-period">
           <img src="/icons/timesheet/calendar.svg" width="16" height="16" alt="">
-          <span><strong>Period:</strong> <span id="period-label"></span></span>
+          <span><strong>Period:</strong> <span id="period-label">{{ period.label }}</span></span>
           <img class="ts-chevron" src="/icons/timesheet/chevron-down.svg" width="16" height="16" alt="">
-          <input id="period-input" class="ts-period-input" type="month" aria-label="Reporting period">
+          <input id="period-input" class="ts-period-input" type="month" value="{{ period.month }}" aria-label="Reporting period">
         </label>
         <button class="ts-control" type="button" id="open-filters">
-          <img src="/icons/timesheet/filter.svg" width="16" height="16" alt="">Filters
+          <img src="/icons/timesheet/filter.svg" width="16" height="16" alt="">Filters{% if selectedPeople + selectedProjects %} ({{ selectedPeople + selectedProjects }}){% endif %}
         </button>
         <div class="ts-status-filters" role="group" aria-label="Status filters">
           {% for key in filterStatuses %}
-          <button class="ts-status-chip" type="button" data-status="{{ key }}" aria-pressed="true"><span class="ts-dot ts-dot-{{ key }}" aria-hidden="true"></span>{{ key | capitalize }}</button>
+          <button class="ts-status-chip" type="button" data-status="{{ key }}" aria-pressed="{{ 'false' if key in statusFilters.hidden else 'true' }}"><span class="ts-dot ts-dot-{{ key }}" aria-hidden="true"></span>{{ key | capitalize }}</button>
           {% endfor %}
         </div>
         <button class="ts-link-button" type="button" id="clear-filters">Clear all filters</button>
       </div>
 
       <div class="ts-summary">
-        <p class="ts-planned">
-          Planned working hours: <strong id="planned-hours">0 hrs</strong>
-          <button class="ts-icon-button ts-edit-button" type="button" id="edit-planned" aria-label="Edit planned working hours"><span class="ts-icon ts-icon-edit" aria-hidden="true"></span></button>
-        </p>
         <button class="ts-button-small" type="button" id="log-time">Log Time</button>
       </div>
 
       <div class="ts-table-wrap">
-        <table class="ts-table" id="timesheet-table" aria-live="polite"></table>
+        {% macro hourCells(person, row) %}
+          {% for cell in row.cells %}
+          <td{% if days[loop.index0].weekend %} class="is-weekend"{% endif %}>
+            {% if cell.minutes %}<button class="ts-hours-cell" type="button" data-entry-cell data-employee-id="{{ person.id }}" data-employee-name="{{ person.name }}" data-date="{{ days[loop.index0].key }}" data-text="{{ cell.text }}"><span class="ts-dot ts-dot-{{ cell.status }}" aria-hidden="true"></span>{{ cell.text }}<span class="ts-visually-hidden"> {{ cell.status }}</span></button>{% endif %}
+          </td>
+          {% endfor %}
+          <td class="ts-total-cell">{{ row.total }}</td>
+        {% endmacro %}
+        <table class="ts-table" id="timesheet-table">
+          <colgroup>
+            <col class="ts-col-name">
+            {% for day in days %}<col class="ts-col-day{% if day.weekend %} is-weekend{% endif %}">{% endfor %}
+            <col class="ts-col-total">
+          </colgroup>
+          <thead>
+            <tr>
+              <th class="ts-name-cell" scope="col">Employee / Project</th>
+              {% for day in days %}
+              <th class="ts-day-head{% if day.weekend %} is-weekend{% endif %}" scope="col"{% if day.today %} aria-current="date"{% endif %}>
+                <button class="ts-day-button" type="button" data-select-day="{{ day.key }}" aria-pressed="{{ 'true' if day.key == period.defaultDate else 'false' }}"><span class="ts-day-number">{{ day.number }}</span><small class="ts-day-name">{{ day.weekday }}</small></button>
+              </th>
+              {% endfor %}
+              <th class="ts-total-cell" scope="col">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for person in rows %}
+            <tr class="ts-person-row">
+              <th class="ts-name-cell" scope="row">{{ person.name }}{% if person.position %}<small>{{ person.position }}</small>{% endif %}</th>
+              {{ hourCells(person, person) }}
+            </tr>
+            {% for project in person.projects %}
+            <tr class="ts-project-row">
+              <th class="ts-name-cell" scope="row">{{ project.title }}</th>
+              {{ hourCells(person, project) }}
+            </tr>
+            {% endfor %}
+            {% else %}
+            <tr class="ts-empty-row">
+              <td class="ts-empty-cell" colspan="{{ (days | length) + 2 }}">
+                <div class="ts-empty-copy"><strong>No logged hours for this period</strong><span>Logged hours of your team will appear here.</span></div>
+              </td>
+            </tr>
+            {% endfor %}
+            <tr class="ts-total-row">
+              <th class="ts-name-cell" scope="row">Daily total</th>
+              {% for cell in daily.cells %}<td{% if days[loop.index0].weekend %} class="is-weekend"{% endif %}>{{ cell.text }}</td>{% endfor %}
+              <td class="ts-total-cell">{{ daily.total }}</td>
+            </tr>
+            <tr class="ts-total-row ts-weekly-row">
+              <th class="ts-name-cell" scope="row">Weekly total</th>
+              {% for week in weeks %}<td class="ts-week-cell" colspan="{{ week.days }}">{{ week.text }}</td>{% endfor %}
+              <td class="ts-total-cell">{{ daily.total }}</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr class="ts-monthly-row">
+              <th class="ts-name-cell" scope="row">Monthly total</th>
+              <td colspan="{{ days | length }}"></td>
+              <td class="ts-total-cell">{{ daily.total }}</td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
 
       <ul class="ts-legend" aria-label="Status legend">
@@ -69,47 +127,62 @@
         {% for category in filterCategories %}
         <li>
           <button class="filters-item" type="button" data-filter="{{ category }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
-            <span>{{ category }}</span><span class="filters-count" hidden>0</span>
+            {% set chosen = selectedPeople if category == "Employee" else (selectedProjects if category == "Project" else 0) %}<span>{{ category }}</span><span class="filters-count"{% if not chosen %} hidden{% endif %}>{{ chosen }}</span>
           </button>
-          <button class="filters-clear" type="button" data-clear-filter="{{ category }}" hidden>Clear</button>
+          <button class="filters-clear" type="button" data-clear-filter="{{ category }}"{% if not (selectedPeople if category == "Employee" else (selectedProjects if category == "Project" else 0)) %} hidden{% endif %}>Clear</button>
         </li>
         {% endfor %}
       </ul>
     </section>
     <section class="filters-main">
-      <ol class="filters-chain" id="filters-chain" aria-label="Grouping"></ol>
-      <h2>Choose category</h2>
-      <ul class="filters-options" id="filters-options"></ul>
+      <div data-picker="Employee">
+        <h2>Choose employees</h2>
+        <input class="ts-input filters-search" type="search" autocomplete="off" placeholder="Search by name or position" aria-label="Search employees">
+        <div class="filters-quick">
+          {% for person in people %}{% if person.self %}<button class="ts-link-button" type="button" id="filters-only-me" data-person="{{ person.id }}">Only me</button>{% endif %}{% endfor %}
+          <button class="ts-link-button" type="button" data-pick-none>Everyone</button>
+        </div>
+        <ul class="filters-values">
+          {% for person in people %}
+          <li data-search="{{ person.name }} {{ person.position or '' }}">
+            <label class="filters-value">
+              <input type="checkbox" value="{{ person.id }}"{% if person.selected %} checked{% endif %}>
+              <span>{{ person.name }}{% if person.self %} (you){% endif %}{% if person.position %}<small>{{ person.position }}</small>{% endif %}</span>
+            </label>
+          </li>
+          {% endfor %}
+        </ul>
+        <p class="filters-options-empty" data-pick-empty hidden>Nothing found</p>
+      </div>
+      <div data-picker="Project" hidden>
+        <h2>Choose projects</h2>
+        <input class="ts-input filters-search" type="search" autocomplete="off" placeholder="Search project" aria-label="Search projects">
+        <div class="filters-quick">
+          <button class="ts-link-button" type="button" data-pick-none>All projects</button>
+        </div>
+        <ul class="filters-values">
+          {% for project in filterProjects %}
+          <li data-search="{{ project.title }}">
+            <label class="filters-value">
+              <input type="checkbox" value="{{ project.id }}"{% if project.selected %} checked{% endif %}>
+              <span>{{ project.title }}</span>
+            </label>
+          </li>
+          {% endfor %}
+        </ul>
+        <p class="filters-options-empty" data-pick-empty hidden>Nothing found</p>
+      </div>
+      <div id="filters-grouping" hidden>
+        <ol class="filters-chain" id="filters-chain" aria-label="Grouping"></ol>
+        <h2>Choose category</h2>
+        <ul class="filters-options" id="filters-options"></ul>
+      </div>
       <div class="ts-dialog-actions">
         <button class="ts-button ts-button-secondary ts-button-accent" type="button" id="filters-default">Default view</button>
         <button class="ts-button ts-button-primary" type="button" id="filters-apply">Apply</button>
       </div>
     </section>
   </div>
-</dialog>
-
-<dialog id="planned-dialog" class="ts-dialog planned-dialog" aria-labelledby="planned-title">
-  <form id="planned-form" novalidate>
-    <div class="ts-dialog-head">
-      <div>
-        <h2 id="planned-title">Planned working hours</h2>
-        <p class="ts-dialog-subtitle" id="planned-period"></p>
-      </div>
-      <button class="ts-close ts-close-dark" type="button" data-close aria-label="Close"></button>
-    </div>
-    <label class="ts-field" data-field="planned">
-      <span class="ts-label">Hours <em>*</em></span>
-      <span class="ts-input ts-hours-input">
-        <input name="planned" type="number" min="0" step="0.5" inputmode="decimal" required>
-        <span aria-hidden="true">hrs</span>
-      </span>
-      <small class="ts-error" data-error-for="planned"></small>
-    </label>
-    <div class="ts-dialog-actions ts-dialog-footer">
-      <button class="ts-button ts-button-secondary" type="button" data-close>Cancel</button>
-      <button class="ts-button ts-button-primary" type="submit">Save</button>
-    </div>
-  </form>
 </dialog>
 
 <dialog id="hours-dialog" class="ts-dialog hours-dialog" aria-labelledby="hours-title">
@@ -165,6 +238,16 @@
       <small class="ts-error" data-error-for="project"></small>
     </div>
 
+    <label class="ts-field" data-field="type">
+      <span class="ts-label">Time type <em>*</em></span>
+      <span class="ts-select-wrap">
+        <select name="type" class="ts-input ts-select" required disabled>
+          <option value="">Select project first</option>
+        </select>
+      </span>
+      <small class="ts-error" data-error-for="type"></small>
+    </label>
+
     <label class="ts-field" data-field="date">
       <span class="ts-label">Date <em>*</em></span>
       <span class="ts-input ts-date">
@@ -202,4 +285,6 @@
     </div>
   </form>
 </dialog>
+
+<script id="timesheet-bootstrap" type="application/json">{{ bootstrap | safe }}</script>
 {% endblock %}
