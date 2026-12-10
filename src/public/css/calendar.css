@@ -29,7 +29,29 @@
 
 /* Page head */
 .calendar-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
     margin-bottom: 3px;
+}
+
+.calendar-head-link {
+    display: inline-grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 130px;
+    height: 45px;
+    border-radius: 100px;
+    background: var(--cal-primary);
+    filter: drop-shadow(0 2px 2px rgb(10 66 117 / 14%));
+    color: #fff;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.calendar-head-link:hover {
+    background: #073b6a;
 }
 
 .calendar-head h1 {
@@ -1794,6 +1816,7 @@
     line-height: 28px !important;
 }
 
+.app-shell > .calendar-workspace .calendar-head-link,
 .app-shell > .calendar-workspace .cal-create,
 .app-shell > .calendar-workspace .mini-calendar-head h3 {
     font-size: 16px !important;
