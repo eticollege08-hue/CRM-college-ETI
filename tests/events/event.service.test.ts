@@ -63,6 +63,7 @@ describe("EventService", () => {
         create: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),
+        getByLeaveRequest: vi.fn(),
     };
     const accounts = { getById: vi.fn() };
     const calendar = {
@@ -182,20 +183,92 @@ describe("EventService", () => {
         expect(repository.create).not.toHaveBeenCalled();
     });
     it.each(["LEAVE", "SICK_LEAVE", "VACATION", "TIME_OFF"] as const)(
-        "allows a multi-day %s",
+        "sends a new %s to leave requests instead of creating it",
         async (type) => {
             const range = { startsAt: "2026-10-26T00:00:00Z", endsAt: "2026-10-30T00:00:00Z" };
-            await service.create({ ...input, ...range, type }, actor);
-            expect(repository.create).toHaveBeenCalledWith(
-                expect.any(String),
-                actorId,
-                companyId,
-                expect.objectContaining({ type, endsAt: new Date(range.endsAt) }),
-                [employeeId],
-                tx,
+            await expect(service.create({ ...input, ...range, type }, actor)).rejects.toMatchObject(
+                { status: 422, details: [{ field: "type" }] },
             );
+            expect(repository.create).not.toHaveBeenCalled();
         },
     );
+    it("does not turn an existing event into an absence", async () => {
+        await expect(service.update(eventId, { type: "VACATION" }, actor)).rejects.toMatchObject({
+            status: 422,
+        });
+        expect(repository.update).not.toHaveBeenCalled();
+    });
+    it("keeps the absence of a leave request out of the events API", async () => {
+        repository.getById.mockResolvedValue({
+            ...structuredClone(existing),
+            type: "VACATION",
+            leaveRequestId: "request-1",
+        });
+
+        await expect(service.update(eventId, { title: "New" }, actor)).rejects.toMatchObject({
+            status: 409,
+        });
+        await expect(service.delete(eventId, input.title, actor)).rejects.toMatchObject({
+            status: 409,
+        });
+        expect(repository.update).not.toHaveBeenCalled();
+        expect(repository.delete).not.toHaveBeenCalled();
+    });
+    it("creates the absence of an approved leave request under the request's id", async () => {
+        const leave = {
+            leaveRequestId: eventId,
+            companyId,
+            ownerAccountId: actorId,
+            employeeId,
+            type: "VACATION" as const,
+            title: "Paid Time Off",
+            description: "",
+            startsAt: new Date("2026-10-18T21:00:00Z"),
+            endsAt: new Date("2026-10-20T21:00:00Z"),
+            timeZone: "Europe/Kyiv",
+        };
+
+        const undo = await service.createLeaveEvent(leave, tx);
+
+        expect(repository.create).toHaveBeenCalledWith(
+            eventId,
+            actorId,
+            companyId,
+            expect.objectContaining({
+                type: "VACATION",
+                leaveRequestId: eventId,
+                googleEventId: toGoogleEventId(eventId),
+            }),
+            [employeeId],
+            tx,
+        );
+        expect(calendar.insertEvent).toHaveBeenCalledWith(
+            toGoogleEventId(eventId),
+            expect.anything(),
+        );
+        await undo?.();
+        expect(calendar.deleteEvent).toHaveBeenCalledWith(toGoogleEventId(eventId));
+    });
+    it("removes the absence of a cancelled leave request with its Google copy", async () => {
+        repository.getByLeaveRequest.mockResolvedValue(structuredClone(existing));
+
+        const undo = await service.deleteLeaveEvent("request-1", companyId, tx);
+
+        expect(repository.getByLeaveRequest).toHaveBeenCalledWith("request-1", companyId, tx);
+        expect(repository.delete).toHaveBeenCalledWith(eventId, companyId, tx);
+        expect(calendar.deleteEvent).toHaveBeenCalledWith(toGoogleEventId(eventId));
+        await undo?.();
+        expect(calendar.insertEvent).toHaveBeenCalledWith(
+            toGoogleEventId(eventId),
+            expect.anything(),
+        );
+    });
+    it("does nothing for a leave request without an absence", async () => {
+        repository.getByLeaveRequest.mockResolvedValue(null);
+
+        await expect(service.deleteLeaveEvent("request-1", companyId, tx)).resolves.toBeNull();
+        expect(repository.delete).not.toHaveBeenCalled();
+    });
     it.each(["MEETING", "ROOM_BOOKING"] as const)("keeps a %s within one day", async (type) => {
         const range = { startsAt: "2026-10-26T10:00:00Z", endsAt: "2026-10-27T10:00:00Z" };
         await expect(service.create({ ...input, ...range, type }, actor)).rejects.toMatchObject({

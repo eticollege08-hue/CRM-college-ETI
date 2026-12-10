@@ -189,38 +189,9 @@
 .timesheet-workspace .ts-summary {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 12px;
     margin: 24px 0 12px;
-}
-
-.timesheet-workspace .ts-summary p {
-    margin: 0;
-    color: var(--ts-muted);
-}
-
-.timesheet-workspace .ts-summary strong {
-    color: #000;
-    font-weight: 600;
-}
-
-.timesheet-workspace .ts-planned {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.timesheet-workspace .ts-edit-button {
-    width: 26px;
-    height: 26px;
-}
-
-.ts-icon-edit {
-    --icon: url("/icons/timesheet/edit.svg");
-}
-
-.ts-edit-button:hover .ts-icon-edit {
-    background: var(--ts-primary);
 }
 
 .timesheet-workspace .ts-button-small {
@@ -257,16 +228,16 @@
 }
 
 .ts-table .ts-col-day {
-    width: 50px;
+    width: 64px;
 }
 
 .ts-table .ts-col-total {
-    width: 75px;
+    width: 96px;
 }
 
 .ts-table th,
 .ts-table td {
-    padding: 0 6px;
+    padding: 0 4px;
     border-right: 1px solid var(--ts-cell-border);
     border-bottom: 1px solid var(--ts-cell-border);
     text-align: center;
@@ -353,6 +324,7 @@
 /* Name and Total columns stay pinned while the days scroll horizontally. */
 .ts-table .ts-total-cell {
     position: sticky;
+    white-space: nowrap;
     right: 0;
     z-index: 1;
     border-left: 1px solid var(--ts-cell-border);
@@ -390,6 +362,53 @@
 
 .ts-table .ts-total-row > * {
     height: 44px;
+    white-space: nowrap;
+}
+
+.ts-table .ts-person-row > * {
+    height: 44px;
+}
+
+.ts-table .ts-person-row th small {
+    display: block;
+    color: var(--ts-gray);
+    font-weight: 400;
+}
+
+.ts-table .ts-project-row > * {
+    height: 36px;
+}
+
+.ts-table .ts-project-row .ts-name-cell {
+    padding-left: 32px;
+    font-weight: 400;
+}
+
+.ts-table .ts-hours-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.ts-table .ts-hours-cell:hover {
+    background: rgb(59 130 246 / 8%);
+}
+
+.ts-visually-hidden {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
 }
 
 .ts-table .ts-weekly-row td {
@@ -727,50 +746,46 @@
     height: 40px;
 }
 
-/* Planned working hours dialog */
-.planned-dialog {
-    width: 360px;
+.filters-dialog .filters-search {
+    width: 100%;
+    margin-top: 12px;
 }
 
-.planned-dialog form {
-    display: grid;
-    gap: 14px;
+.filters-quick {
+    display: flex;
+    gap: 16px;
+    margin: 12px 0 4px;
 }
 
-.planned-dialog .ts-dialog-head {
-    margin-bottom: 0;
+.filters-values {
+    max-height: 280px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
 }
 
-.ts-dialog-subtitle {
-    margin: 2px 0 0;
-    color: var(--ts-gray);
-    font-weight: 500;
-}
-
-.ts-hours-input {
+.filters-value {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    min-height: 44px;
+    border-bottom: 1px solid var(--ts-cell-border);
+    cursor: pointer;
+}
+
+.filters-value small {
+    display: block;
     color: var(--ts-gray);
 }
 
-.ts-hours-input input {
-    flex: 1;
-    min-width: 0;
+.filters-quick .ts-link-button {
+    padding: 0;
     border: 0;
-    outline: 0;
     background: transparent;
-    color: #000;
-    font: inherit;
-}
-
-.planned-dialog .ts-dialog-footer {
-    margin-top: 6px;
-}
-
-.planned-dialog .ts-dialog-actions .ts-button {
-    flex: 1;
-    height: 41px;
+    color: var(--ts-info);
+    font-weight: 600;
+    cursor: pointer;
 }
 
 /* Logged hours dialog */

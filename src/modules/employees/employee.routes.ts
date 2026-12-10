@@ -7,11 +7,7 @@ import { validateBody, validateParams } from "#middlewares/validate.middleware.j
 import { uuidSchema } from "#schemas/id.schema.js";
 
 import { employeeController } from "./employee.controller.js";
-import {
-    employeeCreateSchema,
-    employeeSalaryUpdateSchema,
-    employeeUpdateSchema,
-} from "./employee.schema.js";
+import { employeeCreateSchema, employeeUpdateSchema } from "./employee.schema.js";
 
 const router = Router();
 
@@ -49,15 +45,6 @@ router.put(
     validateParams(uuidSchema),
     raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "5mb" }),
     asyncCatch(employeeController.upload),
-);
-
-router.patch(
-    "/:id/salary",
-    checkAuthOrigin,
-    accessFor(["OWNER", "HR", "MANAGER"]),
-    validateParams(uuidSchema),
-    validateBody(employeeSalaryUpdateSchema),
-    asyncCatch(employeeController.updateSalary),
 );
 
 router.patch(

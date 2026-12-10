@@ -19,6 +19,7 @@ const employee = {
     certifications: [],
     experience: null,
     deletedAt: null,
+    hireDate: new Date("2026-12-05T00:00:00.000Z"),
     position: "HR",
     phoneNumber: null,
     slack: null,

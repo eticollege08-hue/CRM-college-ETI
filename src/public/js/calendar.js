@@ -817,11 +817,57 @@ if (root) {
             form.elements.endTime.value = ALL_DAY_END;
         }
     }
+    /* Absences are leave requests: the form sends one for approval instead of creating an
+       event, and the absence appears in the calendar once the request is approved. */
+    let leaveMode = false;
+    let leaveTypes = null;
+    const leaveTypeField = document.querySelector("#leave-type-field");
+    async function loadLeaveTypes() {
+        if (!leaveTypes) {
+            const result = await request("/api/time-types");
+            leaveTypes = (result.timeTypes || []).filter(
+                (type) => type.type === "LEAVE" && type.isActive,
+            );
+        }
+        return leaveTypes;
+    }
+    async function fillLeaveTypes(eventType) {
+        const select = form.elements.timeTypeId;
+        select.replaceChildren();
+        try {
+            const types = (await loadLeaveTypes()).filter((type) => type.eventType === eventType);
+            for (const type of types) {
+                const option = document.createElement("option");
+                option.value = type.id;
+                option.textContent = type.name;
+                select.append(option);
+            }
+            if (types.length === 0)
+                showFormAlert("No leave types", "This kind of absence is not available.");
+        } catch {
+            showFormAlert("Failed to load leave types", "Something went wrong. Please try again.");
+        }
+    }
+    function setLeaveMode(enabled, eventType) {
+        leaveMode = enabled;
+        leaveTypeField.hidden = !enabled;
+        document.querySelector("#title-field").hidden = enabled;
+        document.querySelector(".event-zone-field").hidden = enabled;
+        // A request is always whole days in the company's zone.
+        form.elements.allDay.closest(".cal-check").hidden = enabled;
+        if (enabled) {
+            form.elements.timeZone.value = timeZone;
+            fillLeaveTypes(eventType);
+        }
+    }
+
     function openEvent(event = null, date = cursor, type = "MEETING") {
         editing = event;
         form.reset();
         formMessage.hidden = true;
-        ["title", "time", "members", "room"].forEach((name) => setFieldError(name, ""));
+        ["title", "time", "members", "room", "leaveType"].forEach((name) =>
+            setFieldError(name, ""),
+        );
         selectedRoomId = event?.roomId || event?.room?.id || null;
         form.elements.title.value = event?.title || "";
         const eventType = event?.type || type;
@@ -851,9 +897,12 @@ if (root) {
             form.elements.startTime.value = "09:00";
             form.elements.endTime.value = "10:00";
         }
+        setLeaveMode(!event && isAbsence(eventType), eventType);
         setAllDay(allDay);
-        // A past event can still be renamed, so its own dates are not limited by "min".
-        form.elements.date.min = isPastKey(form.elements.date.value) ? "" : root.dataset.today;
+        // A past event can still be renamed, so its own dates are not limited by "min"; leave
+        // (e.g. sick days) may also be requested for past days.
+        form.elements.date.min =
+            leaveMode || isPastKey(form.elements.date.value) ? "" : root.dataset.today;
         form.elements.endDate.min = form.elements.date.value;
         initialStart = event ? startKey() : null;
         selectedMembers.clear();
@@ -868,9 +917,61 @@ if (root) {
         );
         document.querySelector("#event-dialog-title").textContent = event
             ? "Edit event"
-            : "Create event";
-        document.querySelector("#save-event").textContent = "Save";
+            : leaveMode
+              ? "Request leave"
+              : "Create event";
+        document.querySelector("#save-event").textContent = leaveMode ? "Send request" : "Save";
         dialog.showModal();
+    }
+    function validateLeave(values) {
+        let valid = true;
+        if (!values.timeTypeId) {
+            setFieldError("leaveType", "Choose a leave type");
+            valid = false;
+        } else setFieldError("leaveType", "");
+        if (!values.date || !values.endDate) {
+            setFieldError("time", "Dates are required");
+            valid = false;
+        } else if (values.endDate < values.date) {
+            setFieldError("time", "End date must be on or after the start date");
+            valid = false;
+        } else setFieldError("time", "");
+        return valid;
+    }
+    async function submitLeave(values) {
+        if (!validateLeave(values)) {
+            form.querySelector(".is-invalid select, .is-invalid input")?.focus();
+            return;
+        }
+        const button = document.querySelector("#save-event");
+        button.disabled = true;
+        button.setAttribute("aria-busy", "true");
+        try {
+            const comment = values.description.trim();
+            await request("/api/leave-requests", {
+                method: "POST",
+                body: JSON.stringify({
+                    timeTypeId: values.timeTypeId,
+                    startDate: values.date,
+                    endDate: values.endDate,
+                    ...(comment ? { comment } : {}),
+                }),
+            });
+            dialog.close();
+            showToast(
+                "success",
+                "Leave request sent",
+                "It will appear in the calendar once it is approved",
+            );
+        } catch (error) {
+            showFormAlert(
+                "Failed to send the request",
+                error.message || "Something went wrong. Please try again.",
+            );
+        } finally {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+        }
     }
     function validate(values) {
         let valid = true;
@@ -951,6 +1052,10 @@ if (root) {
             allDay: form.elements.allDay.checked,
             timeZone: form.elements.timeZone.value,
         };
+        if (leaveMode) {
+            await submitLeave({ ...values, timeTypeId: form.elements.timeTypeId.value });
+            return;
+        }
         if (!validate(values)) {
             form.querySelector(".is-invalid input, .is-invalid button")?.focus();
             return;
@@ -1088,9 +1193,49 @@ if (root) {
             add(people, "li", "", participant.employee?.fullName || "Unnamed employee");
         // Finished events are read-only for everyone (the server rejects changes to them too).
         const ended = isPastKey(lastDayKey(event));
-        if (event.ownerAccountId === root.dataset.accountId && ended)
+        const owns = event.ownerAccountId === root.dataset.accountId;
+        if (event.leaveRequestId) {
+            add(
+                content,
+                "p",
+                "event-detail-locked",
+                "Approved leave request. It can only be cancelled before it starts.",
+            );
+            const started = dateKey(new Date(event.startsAt)) <= root.dataset.today;
+            if (owns && !started) {
+                const actions = add(content, "div", "cal-dialog-actions");
+                const cancel = add(
+                    actions,
+                    "button",
+                    "cal-button cal-button-danger",
+                    "Cancel leave",
+                );
+                cancel.type = "button";
+                cancel.addEventListener("click", async () => {
+                    cancel.disabled = true;
+                    try {
+                        await request(`/api/leave-requests/${event.leaveRequestId}/cancel`, {
+                            method: "PATCH",
+                        });
+                        detailDialog.close();
+                        showToast("success", "Leave cancelled", "The absence has been removed");
+                        await load();
+                    } catch (error) {
+                        cancel.disabled = false;
+                        showToast(
+                            "error",
+                            "Failed to cancel leave",
+                            error.message || "Something went wrong. Please try again.",
+                        );
+                    }
+                });
+            }
+            detailDialog.showModal();
+            return;
+        }
+        if (owns && ended)
             add(content, "p", "event-detail-locked", "Past events can't be edited or deleted.");
-        if (event.ownerAccountId === root.dataset.accountId && !ended) {
+        if (owns && !ended) {
             const actions = add(content, "div", "cal-dialog-actions");
             const remove = add(actions, "button", "cal-button cal-button-danger", "Delete");
             remove.type = "button";

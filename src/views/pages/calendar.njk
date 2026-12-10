@@ -90,10 +90,16 @@
       <span class="event-type-badge" id="event-type-badge"><span class="type-dot type-meeting" aria-hidden="true"></span><span id="event-type-label">Meeting</span></span>
     </div>
 
-    <label class="cal-field" data-field="title">
+    <label class="cal-field" data-field="title" id="title-field">
       <span class="cal-label">Title <em>*</em></span>
       <input name="title" class="cal-input" maxlength="200" placeholder="Enter event title" autocomplete="off">
       <small class="cal-error" data-error-for="title"></small>
+    </label>
+
+    <label class="cal-field" data-field="leaveType" id="leave-type-field" hidden>
+      <span class="cal-label">Leave type <em>*</em></span>
+      <span class="cal-select-wrap"><select name="timeTypeId" class="cal-input cal-select"></select></span>
+      <small class="cal-error" data-error-for="leaveType"></small>
     </label>
 
     <div class="cal-field" data-field="time">

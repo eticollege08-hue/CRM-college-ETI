@@ -22,7 +22,10 @@ export type EventWrite = Omit<
     endsAt: Date;
     roomId: string | null;
 };
-export type EventRecordWrite = EventWrite & { googleEventId: string | null };
+export type EventRecordWrite = EventWrite & {
+    googleEventId: string | null;
+    leaveRequestId?: string;
+};
 
 // The authenticated account acting on events, scoped to its own company.
 export interface EventActor {

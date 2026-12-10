@@ -1,6 +1,7 @@
 import { hashPassword } from "#utils/password.util.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
+import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import { userAccountService } from "#modules/user-accounts/user-account.service.js";
 import { ApiError } from "#utils/error.util.js";
 
@@ -10,6 +11,7 @@ import { employeeRepository } from "./employee.repository.js";
 
 import type { Prisma } from "@prisma/client";
 import type { HierarchyService } from "#modules/hierarchy/hierarchy.service.js";
+import type { LeaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import type { JWT } from "#types/common.types.js";
 import type { UserAccountService } from "#modules/user-accounts/user-account.service.js";
 import type { EmployeeRepository } from "./employee.repository.js";
@@ -17,7 +19,6 @@ import type { EmployeePersonalDataService } from "./employee-personal-data.servi
 import type {
     EmployeeCreateInput,
     EmployeeListQuery,
-    EmployeeSalaryUpdateInput,
     EmployeeUpdateInput,
 } from "./employee.types.js";
 
@@ -29,14 +30,15 @@ export class EmployeeService {
         private readonly hierarchy: HierarchyService = hierarchyService,
         private readonly userAccounts: UserAccountService = userAccountService,
         private readonly personalData: EmployeePersonalDataService = employeePersonalDataService,
+        private readonly leaveBalances: LeaveBalanceService = leaveBalanceService,
     ) {}
 
     async getAll(actor: EmployeeActor | string) {
         const companyId = typeof actor === "string" ? actor : actor.companyId;
         const employees = await this.repository.getAll(companyId);
         if (typeof actor === "string") {
-            return employees.map(({ compensation, ...employee }) => {
-                void compensation;
+            return employees.map(({ salaries, ...employee }) => {
+                void salaries;
                 return employee;
             });
         }
@@ -45,11 +47,11 @@ export class EmployeeService {
 
     async getById(id: string, actor: EmployeeActor | string) {
         const companyId = typeof actor === "string" ? actor : actor.companyId;
-        const employee = await this.repository.getWithCompensation(id, companyId);
+        const employee = await this.repository.getWithSalary(id, companyId);
         if (!employee) throw new ApiError(HttpStatus.NOT_FOUND, EMPLOYEE_MESSAGES.NOT_FOUND);
         if (typeof actor === "string") {
-            const { compensation, ...publicEmployee } = employee;
-            void compensation;
+            const { salaries, ...publicEmployee } = employee;
+            void salaries;
             return publicEmployee;
         }
         return await this.personalData.serialize(employee, actor);
@@ -59,19 +61,15 @@ export class EmployeeService {
         const { companyId } = actor;
         await this.getRawById(id, companyId);
         if (actor.role === "MANAGER") await this.checkDirectManager(id, actor);
-        return await this.repository.update(id, companyId, data);
-    }
+        const { hireDate } = data;
+        if (hireDate === undefined) return await this.repository.update(id, companyId, data);
 
-    async updateSalary(id: string, actor: EmployeeActor, data: EmployeeSalaryUpdateInput) {
-        const employee = await this.getRawById(id, actor.companyId);
-        if (!(await this.personalData.mayAccess(actor, employee, "salary", "edit"))) {
+        // The hire date anchors leave accrual, so only OWNER and HR may move it.
+        if (actor.role !== "OWNER" && actor.role !== "HR") {
             throw new ApiError(HttpStatus.NOT_FOUND, EMPLOYEE_MESSAGES.NOT_FOUND);
         }
-        return await this.repository.upsertCompensation(
-            id,
-            actor.companyId,
-            data.salary,
-            data.currency,
+        return await this.repository.update(id, companyId, data, (tx) =>
+            this.leaveBalances.afterHireDateChange(companyId, id, hireDate, tx),
         );
     }
 
@@ -88,11 +86,17 @@ export class EmployeeService {
         if (actor.role !== "OWNER" && (actor.role !== "RECRUITER" || data.role === "OWNER"))
             throw new ApiError(HttpStatus.NOT_FOUND, EMPLOYEE_MESSAGES.NOT_FOUND);
         const { password, ...employeeData } = data;
+        const author = await this.userAccounts.getEmployeeByAccountId(actor.userId);
+        if (!author || author.companyId !== actor.companyId)
+            throw new ApiError(HttpStatus.NOT_FOUND, EMPLOYEE_MESSAGES.NOT_FOUND);
         try {
             return await this.repository.create(
                 actor.companyId,
                 employeeData,
                 await hashPassword(password),
+                author.id,
+                (employeeId, tx) =>
+                    this.leaveBalances.initializeEmployee(actor.companyId, employeeId, tx),
             );
         } catch (error) {
             if (error && typeof error === "object" && "code" in error && error.code === "P2002")
