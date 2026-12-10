@@ -46,6 +46,8 @@ describe("calendarPageController", () => {
             events: [],
             eventTypes: [],
             employees: [],
+            rooms: [],
+            roomTags: { predefined: [], custom: [], all: [] },
         };
         vi.mocked(authPageService.getProfilePageData).mockResolvedValue(payload);
         vi.mocked(calendarPageService.getPageData).mockResolvedValue(calendarData);

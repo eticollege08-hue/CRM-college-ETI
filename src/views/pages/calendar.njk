@@ -119,6 +119,20 @@
       <span class="cal-textarea"><textarea name="description" maxlength="4000" rows="3" placeholder="Discuss project progress and next steps…"></textarea><small class="description-count"><span id="description-count">0</span>/4000</small></span>
     </label>
 
+    <div class="cal-field" data-field="room" id="room-field" hidden>
+      <span class="cal-label">Room <em>*</em></span>
+      <div class="room-filter-bar">
+        <label class="room-filter-cap">
+          <span>Min capacity</span>
+          <input id="room-filter-capacity" type="number" class="cal-input" min="1" max="10000" placeholder="Any">
+        </label>
+        <div id="room-filter-tags" class="room-filter-tags" aria-label="Filter rooms by tag"></div>
+      </div>
+      <div id="room-selector-list" class="room-selector-list" role="radiogroup" aria-label="Available rooms"></div>
+      <p id="room-capacity-warning" class="cal-warning" role="status" hidden></p>
+      <small class="cal-error" data-error-for="room"></small>
+    </div>
+
     <div class="cal-field" data-field="members" id="members-field">
       <span class="cal-label">Members <em>*</em></span>
       <div class="member-chips" id="member-chips"><button class="member-chip member-chip-add" type="button" id="open-members">+ Add members</button><button class="member-chip member-chip-add member-chip-self" type="button" id="add-yourself">Add yourself</button></div>
@@ -182,4 +196,5 @@
     </div>
   </form>
 </dialog>
+<script id="calendar-rooms-bootstrap" type="application/json">{{ { rooms: rooms, roomTags: roomTags } | dump | safe }}</script>
 {% endblock %}

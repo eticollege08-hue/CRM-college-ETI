@@ -34,6 +34,8 @@ model Company {
   estimates     Estimate[]
   compensations EmployeeCompensation[]
   files         File[]
+  rooms         Room[]
+  roomTags      RoomTag[]
 
   @@map("companies")
 }
@@ -221,16 +223,19 @@ model Event {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  ownerAccountId String @map("owner_account_id")
-  companyId      String @map("company_id")
+  ownerAccountId String  @map("owner_account_id")
+  companyId      String  @map("company_id")
+  roomId         String? @map("room_id")
 
   company Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
   owner   UserAccount @relation(fields: [ownerAccountId, companyId], references: [id, companyId], onDelete: Restrict)
+  room    Room?       @relation(fields: [roomId, companyId], references: [id, companyId], onDelete: Restrict)
 
   participants EventParticipant[]
 
   @@unique([id, companyId])
   @@index([companyId, startsAt, endsAt])
+  @@index([companyId, roomId, startsAt, endsAt])
   @@index([ownerAccountId])
   @@map("events")
 }
@@ -381,8 +386,38 @@ model Estimate {
   @@map("estimates")
 }
 
-// An estimate is shared across the company's projects; a row here means it is enabled
-// in that project. Every other project shows it as disabled.
+model Room {
+  id          String   @id @default(dbgenerated("gen_random_uuid()"))
+  companyId   String   @map("company_id")
+  name        String   @db.VarChar(100)
+  description String?  @db.VarChar(1000)
+  capacity    Int
+  tags        String[] @default([])
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  events  Event[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
+  @@index([companyId])
+  @@map("rooms")
+}
+
+model RoomTag {
+  id        String   @id @default(dbgenerated("gen_random_uuid()"))
+  companyId String   @map("company_id")
+  name      String   @db.VarChar(60)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("room_tags")
+}
+
 model ProjectEstimate {
   projectId  String   @map("project_id")
   estimateId String   @map("estimate_id")

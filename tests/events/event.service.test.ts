@@ -14,6 +14,7 @@ const actorId = "550e8400-e29b-41d4-a716-446655440001";
 const employeeId = "550e8400-e29b-41d4-a716-446655440002";
 const anotherId = "550e8400-e29b-41d4-a716-446655440003";
 const eventId = "550e8400-e29b-41d4-a716-446655440004";
+const roomId = "550e8400-e29b-41d4-a716-446655440099";
 const actor = { accountId: actorId, companyId };
 const otherActor = { accountId: anotherId, companyId };
 const input = {
@@ -36,6 +37,8 @@ const existing = {
     endsAt: new Date(input.endsAt),
     timeZone: "UTC",
     googleEventId: toGoogleEventId(eventId),
+    roomId: null,
+    room: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     participants: [
@@ -55,6 +58,8 @@ describe("EventService", () => {
         getEmployees: vi.fn(),
         getAttendeeEmails: vi.fn(),
         hasConflict: vi.fn(),
+        getRoom: vi.fn(),
+        hasRoomConflict: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),
@@ -81,6 +86,8 @@ describe("EventService", () => {
             ids.map((id) => ({ id })),
         );
         repository.hasConflict.mockResolvedValue(false);
+        repository.getRoom.mockResolvedValue({ id: roomId, capacity: 10 });
+        repository.hasRoomConflict.mockResolvedValue(false);
         repository.getAttendeeEmails.mockResolvedValue(["olena@example.com"]);
         repository.create.mockResolvedValue(existing);
         repository.update.mockResolvedValue(existing);
@@ -503,5 +510,35 @@ describe("EventService", () => {
             companyId,
             { accountId: actorId, employeeId: anotherId },
         );
+    });
+    it("creates a ROOM_BOOKING when room exists and has no overlapping booking", async () => {
+        await service.create({ ...input, type: "ROOM_BOOKING", roomId }, actor);
+        expect(repository.getRoom).toHaveBeenCalledWith(roomId, companyId, tx);
+        expect(repository.hasRoomConflict).toHaveBeenCalledWith(
+            roomId,
+            new Date(input.startsAt),
+            new Date(input.endsAt),
+            companyId,
+            tx,
+            undefined,
+        );
+        expect(repository.create).toHaveBeenCalled();
+    });
+    it("rejects ROOM_BOOKING without roomId (422)", async () => {
+        await expect(
+            service.create({ ...input, type: "ROOM_BOOKING" }, actor),
+        ).rejects.toMatchObject({ status: 422, details: [{ field: "roomId" }] });
+    });
+    it("rejects ROOM_BOOKING when room is already booked for overlapping time (409)", async () => {
+        repository.hasRoomConflict.mockResolvedValue(true);
+        await expect(
+            service.create({ ...input, type: "ROOM_BOOKING", roomId }, actor),
+        ).rejects.toMatchObject({ status: 409, details: [{ field: "roomId" }] });
+        expect(repository.create).not.toHaveBeenCalled();
+    });
+    it("rejects assigning roomId to a non-ROOM_BOOKING event (422)", async () => {
+        await expect(
+            service.create({ ...input, type: "MEETING", roomId }, actor),
+        ).rejects.toMatchObject({ status: 422, details: [{ field: "roomId" }] });
     });
 });
