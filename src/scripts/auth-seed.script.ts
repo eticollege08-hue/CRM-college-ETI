@@ -5,7 +5,11 @@ import { Role } from "@prisma/client";
 
 import { notificationsService } from "#modules/notifications/notifications.service.js";
 import prisma from "#config/prisma.config.js";
-import { MOCK_SEED_ACCOUNTS, MOCK_SEED_PROJECTS } from "#config/seed.config.js";
+import {
+    MOCK_SEED_ACCOUNTS,
+    MOCK_SEED_ESTIMATES,
+    MOCK_SEED_PROJECTS,
+} from "#config/seed.config.js";
 import { hierarchyService } from "#modules/hierarchy/hierarchy.service.js";
 import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import { userAccountService } from "#modules/user-accounts/user-account.service.js";
@@ -74,7 +78,10 @@ export async function seedMockAccounts() {
         throw new Error("Mock account seed is allowed only in development.");
     }
 
-    const accountsByEmail = new Map<string, { employeeId: string; companyId: string }>();
+    const accountsByEmail = new Map<
+        string,
+        { accountId: string; employeeId: string; companyId: string }
+    >();
     const companyIdsByName = new Map<string, string>();
 
     for (const config of MOCK_SEED_ACCOUNTS) {
@@ -115,6 +122,7 @@ export async function seedMockAccounts() {
         });
         companyIdsByName.set(config.companyName, account.companyId);
         accountsByEmail.set(config.email, {
+            accountId: account.id,
             employeeId: account.employeeId,
             companyId: account.companyId,
         });
@@ -152,7 +160,7 @@ export async function seedMockAccounts() {
         const members = config.teamEmails
             .map((email) => accountsByEmail.get(email))
             .filter(
-                (member): member is { employeeId: string; companyId: string } =>
+                (member): member is NonNullable<typeof member> =>
                     member !== undefined && member.companyId === owner?.companyId,
             );
         if (!owner || members.length !== config.teamEmails.length) {
@@ -193,6 +201,54 @@ export async function seedMockAccounts() {
                     companyId: owner.companyId,
                 })),
             });
+        });
+    }
+
+    /*
+     * An existing estimate (same company and name) is left untouched, so statuses switched by
+     * hand survive reruns. A new one is enabled only in its configured projects.
+     */
+    for (const config of MOCK_SEED_ESTIMATES) {
+        const creator = accountsByEmail.get(config.createdByEmail);
+        if (!creator) throw new Error("Seed estimate creator must be a seed account.");
+
+        const existing = await prisma.estimate.findFirst({
+            where: { companyId: creator.companyId, name: config.name, deletedAt: null },
+            select: { id: true },
+        });
+        if (existing) continue;
+
+        const projects = await prisma.project.findMany({
+            where: { companyId: creator.companyId, title: { in: config.enabledInProjects } },
+            select: { id: true },
+        });
+        if (projects.length !== config.enabledInProjects.length) {
+            throw new Error("Seed estimate projects must belong to the creator's company.");
+        }
+
+        await prisma.$transaction(async (tx) => {
+            const estimate = await tx.estimate.create({
+                data: {
+                    name: config.name,
+                    description: config.description,
+                    timeMin: config.timeMin,
+                    timeMax: config.timeMax,
+                    paymentMin: config.paymentMin,
+                    paymentMax: config.paymentMax,
+                    currency: config.currency,
+                    createdBy: creator.accountId,
+                    companyId: creator.companyId,
+                },
+            });
+            if (projects.length) {
+                await tx.projectEstimate.createMany({
+                    data: projects.map((project) => ({
+                        projectId: project.id,
+                        estimateId: estimate.id,
+                        companyId: creator.companyId,
+                    })),
+                });
+            }
         });
     }
 
@@ -251,9 +307,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             console.log("Seed completed.");
         })
         .catch(() => {
-            console.error(
-                "Seed failed. Check development environment and database availability.",
-            );
+            console.error("Seed failed. Check development environment and database availability.");
             process.exitCode = 1;
         })
         .finally(async () => {

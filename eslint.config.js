@@ -24,6 +24,7 @@ export default tseslint.config(
         languageOptions: {
             globals: {
                 CustomEvent: "readonly",
+                CSS: "readonly",
                 Element: "readonly",
                 document: "readonly",
                 fetch: "readonly",
@@ -32,6 +33,7 @@ export default tseslint.config(
                 HTMLDialogElement: "readonly",
                 HTMLFormElement: "readonly",
                 HTMLInputElement: "readonly",
+                HTMLSelectElement: "readonly",
                 HTMLTextAreaElement: "readonly",
                 HTMLElement: "readonly",
                 Image: "readonly",

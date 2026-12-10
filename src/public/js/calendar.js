@@ -31,8 +31,27 @@ if (root) {
     const deleteButton = document.querySelector("#confirm-delete");
     const timeZone = root.dataset.timeZone || "UTC";
     const ownEmployeeId = root.dataset.employeeId || "";
+    const roomsBootstrapEl = document.querySelector("#calendar-rooms-bootstrap");
+    const roomsBootstrap = roomsBootstrapEl ? JSON.parse(roomsBootstrapEl.textContent || "{}") : {};
+    const rooms = Array.isArray(roomsBootstrap.rooms) ? roomsBootstrap.rooms : [];
+    const roomTags = Array.isArray(roomsBootstrap.roomTags?.all) ? roomsBootstrap.roomTags.all : [];
+    const roomField = document.querySelector("#room-field");
+    const roomSummary = document.querySelector("#room-summary");
+    const roomsDialog = document.querySelector("#rooms-dialog");
+    const roomSearch = document.querySelector("#room-search");
+    const roomFilterReset = document.querySelector("#room-filter-reset");
+    const roomCount = document.querySelector("#room-count");
+    const applyRoomButton = document.querySelector("#apply-room");
+    const roomFilterCapacity = document.querySelector("#room-filter-capacity");
+    const roomFilterTags = document.querySelector("#room-filter-tags");
+    const roomSelectorList = document.querySelector("#room-selector-list");
+    const roomCapacityWarning = document.querySelector("#room-capacity-warning");
     const events = new Map();
     const selectedMembers = new Map();
+    const selectedRoomFilterTags = new Set();
+    let selectedRoomId = null;
+    // The dialog edits a draft choice; the form keeps its room until "Select room" is pressed.
+    let pendingRoomId = null;
     let cursor = root.dataset.today?.startsWith(root.dataset.month)
         ? new Date(`${root.dataset.today}T12:00:00`)
         : new Date(`${root.dataset.month}-01T12:00:00`);
@@ -157,6 +176,7 @@ if (root) {
         if (!response.ok) {
             const error = new Error(result.message || "Could not complete the request.");
             error.status = response.status;
+            error.details = result.details || [];
             throw error;
         }
         return result;
@@ -185,16 +205,18 @@ if (root) {
         return Array.from({ length: GRID_DAYS }, (_, index) => dayAt(start, index));
     }
     function eventLabel(event) {
-        if (isAllDay(event)) return `All day ${event.title}`;
+        const roomSuffix = event.room?.name ? ` · ${event.room.name}` : "";
+        if (isAllDay(event)) return `All day ${event.title}${roomSuffix}`;
         const start = formatTime(new Date(event.startsAt));
         const end = formatTime(new Date(event.endsAt));
-        return `${start}-${end} ${event.title}`;
+        return `${start}-${end} ${event.title}${roomSuffix}`;
     }
     function addEventChip(parent, event) {
         const item = add(parent, "button", `calendar-event event-${event.type.toLowerCase()}`);
         item.type = "button";
         add(item, "span", "", eventLabel(event));
-        item.title = `${event.title}${event.description ? ` — ${event.description}` : ""}`;
+        const roomPart = event.room?.name ? ` [Room: ${event.room.name}]` : "";
+        item.title = `${event.title}${roomPart}${event.description ? ` — ${event.description}` : ""}`;
         item.addEventListener("click", () => {
             closeDayPopover();
             showDetails(event);
@@ -417,7 +439,189 @@ if (root) {
         membersField.hidden = isAbsence(type);
         // Only absences may span several days, so only they get an end date.
         endDateField.hidden = !isAbsence(type);
+        if (roomField) {
+            roomField.hidden = type !== "ROOM_BOOKING";
+            if (type === "ROOM_BOOKING") {
+                renderRoomSummary();
+                syncRoomCapacityWarning();
+            } else if (roomCapacityWarning) {
+                roomCapacityWarning.hidden = true;
+            }
+        }
     }
+
+    function syncRoomCapacityWarning() {
+        if (!roomCapacityWarning) return;
+        if (form.elements.type.value !== "ROOM_BOOKING" || !selectedRoomId) {
+            roomCapacityWarning.hidden = true;
+            return;
+        }
+        const room = rooms.find((item) => item.id === selectedRoomId);
+        if (room && selectedMembers.size > room.capacity) {
+            roomCapacityWarning.textContent = `Warning: Room "${room.name}" has capacity for ${room.capacity}, but ${selectedMembers.size} participant(s) are selected.`;
+            roomCapacityWarning.hidden = false;
+        } else {
+            roomCapacityWarning.hidden = true;
+        }
+    }
+
+    const seatsLabel = (capacity) => `${capacity} ${capacity === 1 ? "seat" : "seats"}`;
+
+    function appendRoomTags(parent, room) {
+        if (!room.tags || room.tags.length === 0) return;
+        const tagsRow = add(parent, "div", "room-option-tags");
+        for (const tag of room.tags) add(tagsRow, "span", "room-option-tag", tag);
+    }
+
+    // The form shows only the chosen room (or a button to choose one); filtering lives in the dialog.
+    function renderRoomSummary() {
+        if (!roomSummary) return;
+        roomSummary.replaceChildren();
+        const room = rooms.find((item) => item.id === selectedRoomId);
+        if (!room) {
+            const choose = add(
+                roomSummary,
+                "button",
+                "member-chip member-chip-add",
+                "+ Choose room",
+            );
+            choose.type = "button";
+            choose.id = "open-rooms";
+            choose.addEventListener("click", openRooms);
+            return;
+        }
+        const card = add(roomSummary, "div", "room-summary-card");
+        const info = add(card, "div", "room-summary-info");
+        const top = add(info, "div", "room-option-top");
+        add(top, "strong", "", room.name);
+        add(top, "span", "room-option-cap", seatsLabel(room.capacity));
+        appendRoomTags(info, room);
+        const change = add(card, "button", "room-summary-change", "Change");
+        change.type = "button";
+        change.id = "open-rooms";
+        change.addEventListener("click", openRooms);
+    }
+
+    function openRooms() {
+        pendingRoomId = selectedRoomId;
+        if (roomSearch) roomSearch.value = "";
+        if (roomFilterCapacity) roomFilterCapacity.value = "";
+        selectedRoomFilterTags.clear();
+        renderRoomFilters();
+        renderRoomList();
+        roomsDialog.showModal();
+    }
+
+    function applyRoom() {
+        if (!pendingRoomId) return;
+        selectedRoomId = pendingRoomId;
+        setFieldError("room", "");
+        renderRoomSummary();
+        syncRoomCapacityWarning();
+        roomsDialog.close();
+        document.querySelector("#open-rooms")?.focus();
+    }
+
+    function renderRoomFilters() {
+        if (!roomFilterTags) return;
+        roomFilterTags.replaceChildren();
+        const allTags = [...new Set([...roomTags, ...rooms.flatMap((room) => room.tags || [])])];
+        roomFilterTags.closest(".room-filter-group").hidden = allTags.length === 0;
+        for (const tag of allTags) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            const active = selectedRoomFilterTags.has(tag);
+            btn.className = `room-filter-chip${active ? " is-active" : ""}`;
+            btn.textContent = tag;
+            btn.setAttribute("aria-pressed", String(active));
+            btn.addEventListener("click", () => {
+                if (selectedRoomFilterTags.has(tag)) selectedRoomFilterTags.delete(tag);
+                else selectedRoomFilterTags.add(tag);
+                renderRoomFilters();
+                renderRoomList();
+            });
+            roomFilterTags.append(btn);
+        }
+    }
+
+    function renderRoomList() {
+        if (!roomSelectorList) return;
+        roomSelectorList.replaceChildren();
+        const minCap = Number(roomFilterCapacity?.value || 0);
+        const query = roomSearch?.value.trim().toLocaleLowerCase() || "";
+        const requiredTags = [...selectedRoomFilterTags];
+        if (roomFilterReset) {
+            roomFilterReset.hidden = !query && minCap <= 0 && requiredTags.length === 0;
+        }
+        if (applyRoomButton) applyRoomButton.disabled = !pendingRoomId;
+        const matching = rooms.filter((room) => {
+            if (minCap > 0 && room.capacity < minCap) return false;
+            if (query && !room.name.toLocaleLowerCase().includes(query)) return false;
+            if (requiredTags.length > 0) {
+                const roomTagSet = new Set((room.tags || []).map((t) => t.toLowerCase()));
+                for (const req of requiredTags) {
+                    if (!roomTagSet.has(req.toLowerCase())) return false;
+                }
+            }
+            return true;
+        });
+        if (roomCount) {
+            roomCount.textContent =
+                rooms.length === 0 ? "" : `${matching.length} of ${rooms.length} rooms`;
+        }
+
+        if (matching.length === 0) {
+            const empty = add(
+                roomSelectorList,
+                "p",
+                "room-selector-empty",
+                rooms.length === 0
+                    ? "No rooms available. Ask an Owner or Manager to add rooms."
+                    : "No rooms match your capacity or tag filters.",
+            );
+            empty.setAttribute("role", "status");
+            return;
+        }
+
+        for (const room of matching) {
+            const option = document.createElement("button");
+            option.type = "button";
+            const isSelected = pendingRoomId === room.id;
+            option.className = `room-option-card${isSelected ? " is-selected" : ""}`;
+            option.setAttribute("role", "radio");
+            option.setAttribute("aria-checked", String(isSelected));
+
+            const top = add(option, "div", "room-option-top");
+            add(top, "strong", "", room.name);
+            add(top, "span", "room-option-cap", seatsLabel(room.capacity));
+            appendRoomTags(option, room);
+
+            option.addEventListener("click", () => {
+                pendingRoomId = room.id;
+                renderRoomList();
+                roomSelectorList.querySelector(".is-selected")?.focus();
+            });
+            option.addEventListener("dblclick", () => {
+                pendingRoomId = room.id;
+                applyRoom();
+            });
+            roomSelectorList.append(option);
+        }
+    }
+
+    roomFilterCapacity?.addEventListener("input", renderRoomList);
+    roomSearch?.addEventListener("input", renderRoomList);
+    roomFilterReset?.addEventListener("click", () => {
+        if (roomSearch) roomSearch.value = "";
+        if (roomFilterCapacity) roomFilterCapacity.value = "";
+        selectedRoomFilterTags.clear();
+        renderRoomFilters();
+        renderRoomList();
+    });
+    applyRoomButton?.addEventListener("click", applyRoom);
+    document
+        .querySelectorAll("[data-close-rooms]")
+        .forEach((button) => button.addEventListener("click", () => roomsDialog.close()));
     let pendingDate = null;
     function openCreate(date = cursor) {
         // "Create event" while browsing a past month starts from today instead.
@@ -514,6 +718,7 @@ if (root) {
         );
         addedChip?.classList.add("member-chip-new");
         addYourselfButton.classList.add("is-leaving");
+        syncRoomCapacityWarning();
         addYourselfButton.addEventListener(
             "transitionend",
             () => {
@@ -579,6 +784,7 @@ if (root) {
         for (const box of memberCheckboxes())
             if (box.checked) selectedMembers.set(box.value, box.dataset.name);
         renderChips();
+        syncRoomCapacityWarning();
         setFieldError("members", "");
         membersDialog.close();
     });
@@ -659,7 +865,10 @@ if (root) {
         editing = event;
         form.reset();
         formMessage.hidden = true;
-        ["title", "time", "members", "leaveType"].forEach((name) => setFieldError(name, ""));
+        ["title", "time", "members", "room", "leaveType"].forEach((name) =>
+            setFieldError(name, ""),
+        );
+        selectedRoomId = event?.roomId || event?.room?.id || null;
         form.elements.title.value = event?.title || "";
         const eventType = event?.type || type;
         setType(eventType);
@@ -799,6 +1008,12 @@ if (root) {
             setFieldError("members", "Add at least one member");
             valid = false;
         }
+        if (values.type === "ROOM_BOOKING" && !selectedRoomId) {
+            setFieldError("room", "Select a room");
+            valid = false;
+        } else {
+            setFieldError("room", "");
+        }
         return valid;
     }
     form.elements.title.addEventListener("input", () => setFieldError("title", ""));
@@ -858,6 +1073,11 @@ if (root) {
             endsAt: inputToIso(endsAt, values.timeZone),
             timeZone: values.timeZone,
             participantIds: [...selectedMembers.keys()],
+            ...(values.type === "ROOM_BOOKING"
+                ? { roomId: selectedRoomId }
+                : editing?.roomId
+                  ? { roomId: null }
+                  : {}),
         };
         const button = document.querySelector("#save-event");
         const wasEditing = Boolean(editing);
@@ -879,8 +1099,15 @@ if (root) {
             );
             await load();
         } catch (error) {
-            if (error.status === 409) showFormAlert("Participant conflict", error.message);
-            else
+            if (error.status === 409) {
+                const isRoomConflict = error.details?.some((d) => d.field === "roomId");
+                if (isRoomConflict) {
+                    setFieldError("room", error.message);
+                    showFormAlert("Room conflict", error.message);
+                } else {
+                    showFormAlert("Participant conflict", error.message);
+                }
+            } else
                 showFormAlert(
                     wasEditing ? "Failed to save event" : "Failed to create event",
                     error.message || "Something went wrong. Please try again.",
@@ -947,6 +1174,19 @@ if (root) {
             "event-detail-description",
             event.description || "No description provided.",
         );
+        if (event.room) {
+            const roomBox = add(content, "div", "event-detail-room");
+            add(
+                roomBox,
+                "p",
+                "event-detail-room-title",
+                `Room: ${event.room.name} (${event.room.capacity} ${event.room.capacity === 1 ? "seat" : "seats"})`,
+            );
+            if (event.room.tags && event.room.tags.length > 0) {
+                const tagsRow = add(roomBox, "div", "event-detail-room-tags");
+                for (const tag of event.room.tags) add(tagsRow, "span", "room-option-tag", tag);
+            }
+        }
         add(content, "h3", "", `Members (${event.participants?.length || 0})`);
         const people = add(content, "ul", "event-participant-list");
         for (const participant of event.participants || [])

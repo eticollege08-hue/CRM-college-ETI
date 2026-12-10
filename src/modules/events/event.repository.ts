@@ -21,6 +21,9 @@ const eventInclude = {
             employee: { select: { id: true, fullName: true, imageId: true, position: true } },
         },
     },
+    room: {
+        select: { id: true, name: true, capacity: true, tags: true },
+    },
 } satisfies Prisma.EventInclude;
 
 export class EventRepository {
@@ -114,6 +117,34 @@ export class EventRepository {
                 startsAt: { lt: endsAt },
                 endsAt: { gt: startsAt },
                 participants: { some: { employeeId: { in: ids } } },
+            },
+            select: { id: true },
+        });
+        return conflict !== null;
+    }
+
+    async getRoom(roomId: string, companyId: string, tx: Prisma.TransactionClient) {
+        return await tx.room.findUnique({
+            where: { id: roomId, companyId },
+            select: { id: true, capacity: true },
+        });
+    }
+
+    async hasRoomConflict(
+        roomId: string,
+        startsAt: Date,
+        endsAt: Date,
+        companyId: string,
+        tx: Prisma.TransactionClient,
+        excludeId?: string,
+    ) {
+        const conflict = await tx.event.findFirst({
+            where: {
+                ...(excludeId ? { id: { not: excludeId } } : {}),
+                companyId,
+                roomId,
+                startsAt: { lt: endsAt },
+                endsAt: { gt: startsAt },
             },
             select: { id: true },
         });

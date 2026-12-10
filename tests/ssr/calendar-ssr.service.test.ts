@@ -3,12 +3,16 @@ import { describe, expect, it, vi } from "vitest";
 import { calendarPageService } from "../../src/modules/calendar-ssr/calendar-ssr.service.js";
 import { employeeService } from "../../src/modules/employees/employee.service.js";
 import { eventService } from "../../src/modules/events/event.service.js";
+import { roomsService } from "../../src/modules/rooms/rooms.service.js";
 
 vi.mock("../../src/modules/employees/employee.service.js", () => ({
     employeeService: { getAll: vi.fn() },
 }));
 vi.mock("../../src/modules/events/event.service.js", () => ({
     eventService: { getRange: vi.fn() },
+}));
+vi.mock("../../src/modules/rooms/rooms.service.js", () => ({
+    roomsService: { getAll: vi.fn(), getTagCatalog: vi.fn() },
 }));
 
 const companyId = "550e8400-e29b-41d4-a716-4466554400c1";
@@ -37,6 +41,12 @@ describe("calendarPageService", () => {
             },
         ]);
         vi.mocked(eventService.getRange).mockResolvedValue([]);
+        vi.mocked(roomsService.getAll).mockResolvedValue([]);
+        vi.mocked(roomsService.getTagCatalog).mockResolvedValue({
+            predefined: [],
+            custom: [],
+            all: [],
+        });
         const data = await calendarPageService.getPageData(
             {
                 month: "2026-10",

@@ -1,0 +1,205 @@
+{% extends "base/base.njk" %}
+{% set statuses = [
+  { key: "reported", label: "Reported" },
+  { key: "approved", label: "Approved" },
+  { key: "billed", label: "Billed" },
+  { key: "rejected", label: "Rejected" }
+] %}
+{% set filterStatuses = ["reported", "billed", "approved"] %}
+{% set filterCategories = ["Employee", "Client", "Project", "Ticket"] %}
+{% set quickTimes = [{ minutes: 15, label: "15m" }, { minutes: 30, label: "30m" }, { minutes: 60, label: "1h" }, { minutes: 120, label: "2h" }] %}
+{% block title %}Timesheet · CRM{% endblock %}
+{% block content %}
+{% include "partials/header.njk" %}
+<div class="app-shell">
+  {% include "partials/sidebar.njk" %}
+  <main class="workspace timesheet-workspace" data-timesheet>
+    <header class="ts-head">
+      <div>
+        <h1>Timesheet</h1>
+        <p>Track, review, and manage team hours across reporting periods</p>
+      </div>
+      <a class="ts-head-link" href="/calendar">Calendar</a>
+    </header>
+
+    <section class="ts-board" aria-label="Timesheet">
+      <div class="ts-toolbar">
+        <label class="ts-control ts-period">
+          <img src="/icons/timesheet/calendar.svg" width="16" height="16" alt="">
+          <span><strong>Period:</strong> <span id="period-label"></span></span>
+          <img class="ts-chevron" src="/icons/timesheet/chevron-down.svg" width="16" height="16" alt="">
+          <input id="period-input" class="ts-period-input" type="month" aria-label="Reporting period">
+        </label>
+        <button class="ts-control" type="button" id="open-filters">
+          <img src="/icons/timesheet/filter.svg" width="16" height="16" alt="">Filters
+        </button>
+        <div class="ts-status-filters" role="group" aria-label="Status filters">
+          {% for key in filterStatuses %}
+          <button class="ts-status-chip" type="button" data-status="{{ key }}" aria-pressed="true"><span class="ts-dot ts-dot-{{ key }}" aria-hidden="true"></span>{{ key | capitalize }}</button>
+          {% endfor %}
+        </div>
+        <button class="ts-link-button" type="button" id="clear-filters">Clear all filters</button>
+      </div>
+
+      <div class="ts-summary">
+        <p class="ts-planned">
+          Planned working hours: <strong id="planned-hours">0 hrs</strong>
+          <button class="ts-icon-button ts-edit-button" type="button" id="edit-planned" aria-label="Edit planned working hours"><span class="ts-icon ts-icon-edit" aria-hidden="true"></span></button>
+        </p>
+        <button class="ts-button-small" type="button" id="log-time">Log Time</button>
+      </div>
+
+      <div class="ts-table-wrap">
+        <table class="ts-table" id="timesheet-table" aria-live="polite"></table>
+      </div>
+
+      <ul class="ts-legend" aria-label="Status legend">
+        <li class="ts-legend-title">Status legend</li>
+        {% for status in statuses %}<li><span class="ts-dot ts-dot-{{ status.key }}" aria-hidden="true"></span>{{ status.label }}</li>{% endfor %}
+      </ul>
+    </section>
+  </main>
+</div>
+
+<dialog id="filters-dialog" class="ts-dialog filters-dialog" aria-labelledby="filters-title">
+  <div class="filters-layout">
+    <section class="filters-side">
+      <h2 id="filters-title">Choose filter</h2>
+      <ul class="filters-list">
+        {% for category in filterCategories %}
+        <li>
+          <button class="filters-item" type="button" data-filter="{{ category }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
+            <span>{{ category }}</span><span class="filters-count" hidden>0</span>
+          </button>
+          <button class="filters-clear" type="button" data-clear-filter="{{ category }}" hidden>Clear</button>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    <section class="filters-main">
+      <ol class="filters-chain" id="filters-chain" aria-label="Grouping"></ol>
+      <h2>Choose category</h2>
+      <ul class="filters-options" id="filters-options"></ul>
+      <div class="ts-dialog-actions">
+        <button class="ts-button ts-button-secondary ts-button-accent" type="button" id="filters-default">Default view</button>
+        <button class="ts-button ts-button-primary" type="button" id="filters-apply">Apply</button>
+      </div>
+    </section>
+  </div>
+</dialog>
+
+<dialog id="planned-dialog" class="ts-dialog planned-dialog" aria-labelledby="planned-title">
+  <form id="planned-form" novalidate>
+    <div class="ts-dialog-head">
+      <div>
+        <h2 id="planned-title">Planned working hours</h2>
+        <p class="ts-dialog-subtitle" id="planned-period"></p>
+      </div>
+      <button class="ts-close ts-close-dark" type="button" data-close aria-label="Close"></button>
+    </div>
+    <label class="ts-field" data-field="planned">
+      <span class="ts-label">Hours <em>*</em></span>
+      <span class="ts-input ts-hours-input">
+        <input name="planned" type="number" min="0" step="0.5" inputmode="decimal" required>
+        <span aria-hidden="true">hrs</span>
+      </span>
+      <small class="ts-error" data-error-for="planned"></small>
+    </label>
+    <div class="ts-dialog-actions ts-dialog-footer">
+      <button class="ts-button ts-button-secondary" type="button" data-close>Cancel</button>
+      <button class="ts-button ts-button-primary" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="hours-dialog" class="ts-dialog hours-dialog" aria-labelledby="hours-title">
+  <div class="ts-dialog-head">
+    <div class="hours-title-row"><h2 id="hours-title">Logged Hours</h2><span class="hours-total" id="hours-total">0h total</span></div>
+    <button class="ts-close" type="button" data-close aria-label="Close"></button>
+  </div>
+  <div class="hours-table-wrap">
+    <table class="hours-table">
+      <thead>
+        <tr><th>Project</th><th>Item</th><th>Ticket</th><th>Time</th><th>Type</th><th>Approved by</th><th>Approved at</th><th class="hours-actions-col">Actions</th></tr>
+      </thead>
+      <tbody id="hours-rows">
+        <tr><td class="ts-empty-cell" colspan="8">No logged hours for this day</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="ts-dialog-actions ts-dialog-footer">
+    <button class="ts-button ts-button-secondary" type="button" data-close>Cancel</button>
+    <button class="ts-button ts-button-primary" type="button" id="hours-log-time">Log Time</button>
+  </div>
+</dialog>
+
+<dialog id="log-dialog" class="ts-dialog log-dialog" aria-labelledby="log-title">
+  <form id="log-form" novalidate>
+    <div class="ts-dialog-head">
+      <h2 id="log-title">Log time</h2>
+      <button class="ts-close ts-close-dark" type="button" data-close aria-label="Close"></button>
+    </div>
+
+    {# Native selects keep the form value; timesheet.js turns them into searchable dropdowns. #}
+    <div class="ts-field" data-field="employee">
+      <span class="ts-label" id="employee-label">Employee <em>*</em></span>
+      <span class="ts-select-wrap ts-select-avatar">
+        <span class="ts-avatar-icon" aria-hidden="true"><img src="/icons/timesheet/user.svg" width="16" height="16" alt=""></span>
+        <select name="employee" class="ts-input ts-select" required aria-labelledby="employee-label" data-combo data-search-placeholder="Search by surname or position">
+          <option value="">Select employee</option>
+          {# The signed-in employee is preselected, as in the design. #}
+          {% for employee in employees %}<option value="{{ employee.id }}" data-subtitle="{{ employee.position or '' }}"{% if profile.employee and employee.id == profile.employee.id %} selected{% endif %}>{{ employee.fullName or "Unnamed employee" }}</option>{% endfor %}
+        </select>
+      </span>
+      <small class="ts-error" data-error-for="employee"></small>
+    </div>
+
+    <div class="ts-field" data-field="project">
+      <span class="ts-label" id="project-label">Project <em>*</em></span>
+      <span class="ts-select-wrap">
+        <select name="project" class="ts-input ts-select" required aria-labelledby="project-label" data-combo data-search-placeholder="Search project">
+          <option value="">Select project</option>
+          {% for project in projects %}<option value="{{ project.id }}">{{ project.title }}</option>{% endfor %}
+        </select>
+      </span>
+      <small class="ts-error" data-error-for="project"></small>
+    </div>
+
+    <label class="ts-field" data-field="date">
+      <span class="ts-label">Date <em>*</em></span>
+      <span class="ts-input ts-date">
+        <span class="ts-date-text" id="log-date-text"></span>
+        <img src="/icons/timesheet/calendar.svg" width="16" height="16" alt="">
+        <input name="date" type="date" required aria-label="Date">
+      </span>
+      <small class="ts-error" data-error-for="date"></small>
+    </label>
+
+    {% for stepper in [{ name: "time", label: "Time", required: true }, { name: "overtime", label: "Overtime", required: false }] %}
+    <div class="ts-field" data-field="{{ stepper.name }}">
+      <span class="ts-label" id="{{ stepper.name }}-label">{{ stepper.label }}{% if stepper.required %} <em>*</em>{% endif %}</span>
+      <div class="ts-stepper" data-stepper="{{ stepper.name }}" role="group" aria-labelledby="{{ stepper.name }}-label">
+        <output class="ts-stepper-value" data-value>00h</output>
+        <button type="button" data-step="-15" aria-label="Decrease {{ stepper.label | lower }} by 15 minutes">&minus;</button>
+        <button type="button" data-step="15" aria-label="Increase {{ stepper.label | lower }} by 15 minutes">+</button>
+      </div>
+      <div class="ts-quick-times">
+        {% for quick in quickTimes %}<button type="button" class="ts-quick" data-add="{{ quick.minutes }}" data-target="{{ stepper.name }}">{{ quick.label }}</button>{% endfor %}
+      </div>
+      <small class="ts-error" data-error-for="{{ stepper.name }}"></small>
+    </div>
+    {% endfor %}
+
+    <label class="ts-field">
+      <span class="ts-label">Comment</span>
+      <textarea name="comment" class="ts-textarea" rows="3" maxlength="1000" placeholder="Describe details"></textarea>
+    </label>
+
+    <div id="log-form-message" class="ts-alert" role="alert" hidden></div>
+    <div class="ts-dialog-actions ts-dialog-footer">
+      <button class="ts-button ts-button-secondary" type="button" data-close>Cancel</button>
+      <button class="ts-button ts-button-primary" type="submit">Log Time</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}

@@ -478,6 +478,13 @@
     background-position: 0 0;
 }
 
+.nav-icon-rooms {
+    height: 18px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a4275' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 21h18'/%3E%3Cpath d='M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16'/%3E%3Cpath d='M14 12h.01'/%3E%3C/svg%3E");
+    background-size: 18px 18px;
+    background-position: 0 0;
+}
+
 .sidebar .primary-nav svg {
     width: 15px;
     height: 15px;

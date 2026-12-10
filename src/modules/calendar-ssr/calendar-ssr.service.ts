@@ -3,6 +3,7 @@ import { EventType } from "@prisma/client";
 
 import { employeeService } from "#modules/employees/employee.service.js";
 import { eventService } from "#modules/events/event.service.js";
+import { roomsService } from "#modules/rooms/rooms.service.js";
 import { monthBounds } from "#utils/event-time.util.js";
 
 import type { CalendarQuery } from "#modules/events/event.types.js";
@@ -14,7 +15,7 @@ export const calendarPageService = {
         const today = Temporal.Now.plainDateISO(query.timeZone);
         const month = query.month ?? today.toPlainYearMonth().toString();
         const { from, to } = monthBounds(month, query.timeZone);
-        const [events, employees] = await Promise.all([
+        const [events, employees, rooms, roomTags] = await Promise.all([
             // The calendar is personal: only events the viewer authored or takes part in.
             eventService.getRange(
                 {
@@ -27,6 +28,8 @@ export const calendarPageService = {
                 typeof actor === "string" ? undefined : { accountId: actor.userId, companyId },
             ),
             employeeService.getAll(actor),
+            roomsService.getAll(companyId),
+            roomsService.getTagCatalog(companyId),
         ]);
         return {
             currentDate: today.toString(),
@@ -41,6 +44,13 @@ export const calendarPageService = {
                 imageId,
                 position,
             })),
+            rooms: rooms.map(({ id, name, capacity, tags }) => ({
+                id,
+                name,
+                capacity,
+                tags,
+            })),
+            roomTags,
         };
     },
 };

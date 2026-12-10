@@ -14,9 +14,13 @@ export type EventListInput = z.infer<typeof eventListSchema>;
 export type EventDeleteInput = z.infer<typeof eventDeleteSchema>;
 export type EventParticipantsInput = z.infer<typeof eventParticipantsSchema>;
 export type CalendarQuery = z.infer<typeof calendarQuerySchema>;
-export type EventWrite = Omit<EventCreateInput, "startsAt" | "endsAt" | "participantIds"> & {
+export type EventWrite = Omit<
+    EventCreateInput,
+    "startsAt" | "endsAt" | "participantIds" | "roomId"
+> & {
     startsAt: Date;
     endsAt: Date;
+    roomId: string | null;
 };
 export type EventRecordWrite = EventWrite & {
     googleEventId: string | null;

@@ -18,6 +18,7 @@ import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.serv
 import { payrollService } from "#modules/payrolls/payroll.service.js";
 import { projectTimeTypeService } from "#modules/project-time-types/project-time-type.service.js";
 import { projectsService } from "#modules/projects/projects.service.js";
+import { roomsService } from "#modules/rooms/rooms.service.js";
 import { salaryService } from "#modules/salaries/salary.service.js";
 import { teamsService } from "#modules/teams/teams.service.js";
 import { timeTypeService } from "#modules/time-types/time-type.service.js";
@@ -717,6 +718,17 @@ async function createOfficeData(
         count("teams");
     }
 
+    const rooms: Awaited<ReturnType<typeof roomsService.create>>[] = [];
+    for (const [index, name] of ["Blue room", "Green room", "Board room"].entries()) {
+        rooms.push(
+            await roomsService.create(
+                { name, description: "Demo room", capacity: 6 + index * 4, tags: [] },
+                companyId,
+            ),
+        );
+        count("rooms");
+    }
+
     const titles = ["Daily sync", "Sprint planning", "Design review", "1:1", "Demo day"];
     for (let index = 0; index < 40; index++) {
         let date = today.add({ days: 1 + (index % 28) });
@@ -736,6 +748,7 @@ async function createOfficeData(
             eventService.create(
                 {
                     type: index % 5 === 4 ? "ROOM_BOOKING" : "MEETING",
+                    roomId: index % 5 === 4 ? rooms[index % rooms.length].id : null,
                     title: `${titles[index % titles.length]} #${index + 1}`,
                     description: "Demo event",
                     startsAt: at(hour, "00"),
@@ -757,6 +770,8 @@ async function createOfficeData(
                 description: "Demo estimate of scope, time and cost.",
                 time: 8 * (index + 1),
                 payment: 400 * (index + 1),
+                currency: "USD",
+                isActive: true,
             },
             author,
             companyId,

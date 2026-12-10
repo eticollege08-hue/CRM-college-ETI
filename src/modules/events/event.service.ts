@@ -103,8 +103,13 @@ export class EventService {
         if (!account?.isActive || account.companyId !== actor.companyId)
             throw new ApiError(HttpStatus.UNAUTHORIZED, EVENT_MESSAGES.ACCOUNT_UNAVAILABLE);
 
-        const { participantIds, startsAt, endsAt, ...fields } = input;
-        const data = { ...fields, startsAt: new Date(startsAt), endsAt: new Date(endsAt) };
+        const { participantIds, startsAt, endsAt, roomId, ...fields } = input;
+        const data: EventWrite = {
+            ...fields,
+            startsAt: new Date(startsAt),
+            endsAt: new Date(endsAt),
+            roomId: roomId ?? null,
+        };
         this.assertNoDirectAbsence(data.type);
         this.assertNotBackdated(data);
 
@@ -205,7 +210,7 @@ export class EventService {
             id,
             ownerAccountId,
             companyId,
-            { ...data, googleEventId, leaveRequestId },
+            { ...data, roomId: null, googleEventId, leaveRequestId },
             [employeeId],
             tx,
         );
@@ -344,13 +349,21 @@ export class EventService {
     }
 
     private updatedFields(event: StoredEvent, input: EventUpdateInput): EventWrite {
+        const type = input.type ?? event.type;
+        const roomId =
+            input.roomId !== undefined
+                ? input.roomId
+                : type === "ROOM_BOOKING"
+                  ? event.roomId
+                  : null;
         return {
-            type: input.type ?? event.type,
+            type,
             title: input.title ?? event.title,
             description: input.description ?? event.description,
             timeZone: input.timeZone ?? event.timeZone,
             startsAt: input.startsAt === undefined ? event.startsAt : new Date(input.startsAt),
             endsAt: input.endsAt === undefined ? event.endsAt : new Date(input.endsAt),
+            roomId,
         };
     }
 
@@ -416,6 +429,48 @@ export class EventService {
             )
         ) {
             throw new ApiError(HttpStatus.CONFLICT, EVENT_MESSAGES.CONFLICT);
+        }
+        await this.checkRoomBooking(data, companyId, tx, excludeId);
+    }
+
+    private async checkRoomBooking(
+        data: EventWrite,
+        companyId: string,
+        tx: Prisma.TransactionClient,
+        excludeId?: string,
+    ) {
+        if (data.type !== "ROOM_BOOKING") {
+            if (data.roomId !== null) {
+                throw new ApiError(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    EVENT_MESSAGES.ROOM_ONLY_FOR_BOOKING,
+                    [{ field: "roomId", message: EVENT_MESSAGES.ROOM_ONLY_FOR_BOOKING }],
+                );
+            }
+            return;
+        }
+        if (!data.roomId) {
+            throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, EVENT_MESSAGES.ROOM_REQUIRED, [
+                { field: "roomId", message: EVENT_MESSAGES.ROOM_REQUIRED },
+            ]);
+        }
+        const room = await this.repository.getRoom(data.roomId, companyId, tx);
+        if (!room) {
+            throw new ApiError(HttpStatus.NOT_FOUND, EVENT_MESSAGES.ROOM_NOT_FOUND);
+        }
+        if (
+            await this.repository.hasRoomConflict(
+                data.roomId,
+                data.startsAt,
+                data.endsAt,
+                companyId,
+                tx,
+                excludeId,
+            )
+        ) {
+            throw new ApiError(HttpStatus.CONFLICT, EVENT_MESSAGES.ROOM_CONFLICT, [
+                { field: "roomId", message: EVENT_MESSAGES.ROOM_CONFLICT },
+            ]);
         }
     }
 }
