@@ -36,6 +36,12 @@ if (root) {
     const rooms = Array.isArray(roomsBootstrap.rooms) ? roomsBootstrap.rooms : [];
     const roomTags = Array.isArray(roomsBootstrap.roomTags?.all) ? roomsBootstrap.roomTags.all : [];
     const roomField = document.querySelector("#room-field");
+    const roomSummary = document.querySelector("#room-summary");
+    const roomsDialog = document.querySelector("#rooms-dialog");
+    const roomSearch = document.querySelector("#room-search");
+    const roomFilterReset = document.querySelector("#room-filter-reset");
+    const roomCount = document.querySelector("#room-count");
+    const applyRoomButton = document.querySelector("#apply-room");
     const roomFilterCapacity = document.querySelector("#room-filter-capacity");
     const roomFilterTags = document.querySelector("#room-filter-tags");
     const roomSelectorList = document.querySelector("#room-selector-list");
@@ -44,6 +50,8 @@ if (root) {
     const selectedMembers = new Map();
     const selectedRoomFilterTags = new Set();
     let selectedRoomId = null;
+    // The dialog edits a draft choice; the form keeps its room until "Select room" is pressed.
+    let pendingRoomId = null;
     let cursor = root.dataset.today?.startsWith(root.dataset.month)
         ? new Date(`${root.dataset.today}T12:00:00`)
         : new Date(`${root.dataset.month}-01T12:00:00`);
@@ -434,8 +442,7 @@ if (root) {
         if (roomField) {
             roomField.hidden = type !== "ROOM_BOOKING";
             if (type === "ROOM_BOOKING") {
-                renderRoomFilters();
-                renderRoomList();
+                renderRoomSummary();
                 syncRoomCapacityWarning();
             } else if (roomCapacityWarning) {
                 roomCapacityWarning.hidden = true;
@@ -458,10 +465,68 @@ if (root) {
         }
     }
 
+    const seatsLabel = (capacity) => `${capacity} ${capacity === 1 ? "seat" : "seats"}`;
+
+    function appendRoomTags(parent, room) {
+        if (!room.tags || room.tags.length === 0) return;
+        const tagsRow = add(parent, "div", "room-option-tags");
+        for (const tag of room.tags) add(tagsRow, "span", "room-option-tag", tag);
+    }
+
+    // The form shows only the chosen room (or a button to choose one); filtering lives in the dialog.
+    function renderRoomSummary() {
+        if (!roomSummary) return;
+        roomSummary.replaceChildren();
+        const room = rooms.find((item) => item.id === selectedRoomId);
+        if (!room) {
+            const choose = add(
+                roomSummary,
+                "button",
+                "member-chip member-chip-add",
+                "+ Choose room",
+            );
+            choose.type = "button";
+            choose.id = "open-rooms";
+            choose.addEventListener("click", openRooms);
+            return;
+        }
+        const card = add(roomSummary, "div", "room-summary-card");
+        const info = add(card, "div", "room-summary-info");
+        const top = add(info, "div", "room-option-top");
+        add(top, "strong", "", room.name);
+        add(top, "span", "room-option-cap", seatsLabel(room.capacity));
+        appendRoomTags(info, room);
+        const change = add(card, "button", "room-summary-change", "Change");
+        change.type = "button";
+        change.id = "open-rooms";
+        change.addEventListener("click", openRooms);
+    }
+
+    function openRooms() {
+        pendingRoomId = selectedRoomId;
+        if (roomSearch) roomSearch.value = "";
+        if (roomFilterCapacity) roomFilterCapacity.value = "";
+        selectedRoomFilterTags.clear();
+        renderRoomFilters();
+        renderRoomList();
+        roomsDialog.showModal();
+    }
+
+    function applyRoom() {
+        if (!pendingRoomId) return;
+        selectedRoomId = pendingRoomId;
+        setFieldError("room", "");
+        renderRoomSummary();
+        syncRoomCapacityWarning();
+        roomsDialog.close();
+        document.querySelector("#open-rooms")?.focus();
+    }
+
     function renderRoomFilters() {
         if (!roomFilterTags) return;
         roomFilterTags.replaceChildren();
         const allTags = [...new Set([...roomTags, ...rooms.flatMap((room) => room.tags || [])])];
+        roomFilterTags.closest(".room-filter-group").hidden = allTags.length === 0;
         for (const tag of allTags) {
             const btn = document.createElement("button");
             btn.type = "button";
@@ -483,9 +548,15 @@ if (root) {
         if (!roomSelectorList) return;
         roomSelectorList.replaceChildren();
         const minCap = Number(roomFilterCapacity?.value || 0);
+        const query = roomSearch?.value.trim().toLocaleLowerCase() || "";
         const requiredTags = [...selectedRoomFilterTags];
+        if (roomFilterReset) {
+            roomFilterReset.hidden = !query && minCap <= 0 && requiredTags.length === 0;
+        }
+        if (applyRoomButton) applyRoomButton.disabled = !pendingRoomId;
         const matching = rooms.filter((room) => {
             if (minCap > 0 && room.capacity < minCap) return false;
+            if (query && !room.name.toLocaleLowerCase().includes(query)) return false;
             if (requiredTags.length > 0) {
                 const roomTagSet = new Set((room.tags || []).map((t) => t.toLowerCase()));
                 for (const req of requiredTags) {
@@ -494,6 +565,10 @@ if (root) {
             }
             return true;
         });
+        if (roomCount) {
+            roomCount.textContent =
+                rooms.length === 0 ? "" : `${matching.length} of ${rooms.length} rooms`;
+        }
 
         if (matching.length === 0) {
             const empty = add(
@@ -511,36 +586,42 @@ if (root) {
         for (const room of matching) {
             const option = document.createElement("button");
             option.type = "button";
-            const isSelected = selectedRoomId === room.id;
+            const isSelected = pendingRoomId === room.id;
             option.className = `room-option-card${isSelected ? " is-selected" : ""}`;
             option.setAttribute("role", "radio");
             option.setAttribute("aria-checked", String(isSelected));
 
             const top = add(option, "div", "room-option-top");
             add(top, "strong", "", room.name);
-            add(
-                top,
-                "span",
-                "room-option-cap",
-                `${room.capacity} ${room.capacity === 1 ? "seat" : "seats"}`,
-            );
-
-            if (room.tags && room.tags.length > 0) {
-                const tagsRow = add(option, "div", "room-option-tags");
-                for (const tag of room.tags) add(tagsRow, "span", "room-option-tag", tag);
-            }
+            add(top, "span", "room-option-cap", seatsLabel(room.capacity));
+            appendRoomTags(option, room);
 
             option.addEventListener("click", () => {
-                selectedRoomId = room.id;
-                setFieldError("room", "");
+                pendingRoomId = room.id;
                 renderRoomList();
-                syncRoomCapacityWarning();
+                roomSelectorList.querySelector(".is-selected")?.focus();
+            });
+            option.addEventListener("dblclick", () => {
+                pendingRoomId = room.id;
+                applyRoom();
             });
             roomSelectorList.append(option);
         }
     }
 
     roomFilterCapacity?.addEventListener("input", renderRoomList);
+    roomSearch?.addEventListener("input", renderRoomList);
+    roomFilterReset?.addEventListener("click", () => {
+        if (roomSearch) roomSearch.value = "";
+        if (roomFilterCapacity) roomFilterCapacity.value = "";
+        selectedRoomFilterTags.clear();
+        renderRoomFilters();
+        renderRoomList();
+    });
+    applyRoomButton?.addEventListener("click", applyRoom);
+    document
+        .querySelectorAll("[data-close-rooms]")
+        .forEach((button) => button.addEventListener("click", () => roomsDialog.close()));
     let pendingDate = null;
     function openCreate(date = cursor) {
         // "Create event" while browsing a past month starts from today instead.
@@ -742,8 +823,6 @@ if (root) {
         formMessage.hidden = true;
         ["title", "time", "members", "room"].forEach((name) => setFieldError(name, ""));
         selectedRoomId = event?.roomId || event?.room?.id || null;
-        if (roomFilterCapacity) roomFilterCapacity.value = "";
-        selectedRoomFilterTags.clear();
         form.elements.title.value = event?.title || "";
         const eventType = event?.type || type;
         setType(eventType);

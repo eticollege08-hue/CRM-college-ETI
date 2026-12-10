@@ -121,14 +121,7 @@
 
     <div class="cal-field" data-field="room" id="room-field" hidden>
       <span class="cal-label">Room <em>*</em></span>
-      <div class="room-filter-bar">
-        <label class="room-filter-cap">
-          <span>Min capacity</span>
-          <input id="room-filter-capacity" type="number" class="cal-input" min="1" max="10000" placeholder="Any">
-        </label>
-        <div id="room-filter-tags" class="room-filter-tags" aria-label="Filter rooms by tag"></div>
-      </div>
-      <div id="room-selector-list" class="room-selector-list" role="radiogroup" aria-label="Available rooms"></div>
+      <div id="room-summary" class="room-summary"></div>
       <p id="room-capacity-warning" class="cal-warning" role="status" hidden></p>
       <small class="cal-error" data-error-for="room"></small>
     </div>
@@ -174,6 +167,33 @@
   <div class="cal-dialog-actions">
     <button class="cal-button cal-button-secondary" type="button" data-close-members>Close</button>
     <button class="cal-button cal-button-primary" type="button" id="apply-members">Add members</button>
+  </div>
+</dialog>
+
+<dialog id="rooms-dialog" class="cal-dialog rooms-dialog" aria-labelledby="rooms-title">
+  <div class="cal-dialog-head">
+    <div><h2 id="rooms-title">Choose room</h2><p>Filter by capacity and equipment.</p></div>
+    <button class="cal-close" type="button" data-close-rooms aria-label="Close"></button>
+  </div>
+  <div class="room-filter-bar">
+    <label class="cal-search"><span class="sr-only">Search rooms</span><input id="room-search" type="search" placeholder="Search by room name..." autocomplete="off"></label>
+    <label class="room-filter-cap">
+      <span>Min seats</span>
+      <input id="room-filter-capacity" type="number" class="cal-input" min="1" max="10000" placeholder="Any">
+    </label>
+  </div>
+  <div class="room-filter-group">
+    <div class="room-filter-group-head">
+      <span>Equipment</span>
+      <button class="room-filter-reset" type="button" id="room-filter-reset" hidden>Clear filters</button>
+    </div>
+    <div id="room-filter-tags" class="room-filter-tags" aria-label="Filter rooms by equipment"></div>
+  </div>
+  <div id="room-selector-list" class="room-selector-list" role="radiogroup" aria-label="Available rooms"></div>
+  <p class="room-count" id="room-count"></p>
+  <div class="cal-dialog-actions">
+    <button class="cal-button cal-button-secondary" type="button" data-close-rooms>Cancel</button>
+    <button class="cal-button cal-button-primary" type="button" id="apply-room" disabled>Select room</button>
   </div>
 </dialog>
 
