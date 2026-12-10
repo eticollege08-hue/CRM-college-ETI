@@ -72,10 +72,9 @@ function makeIcon(name) {
 
 function addInfoCard(parent, title, rows) {
     const card = document.createElement("article");
-    card.className = "detail-card card";
+    card.className = title === "Salary" ? "detail-card card" : "detail-card card info-card";
     const titleIcons = {
         "Personal information": "person",
-        "Contact information": "phone",
         Salary: "chart",
     };
     const heading = addTextElement(card, "h3", "", title);
@@ -94,8 +93,7 @@ function addInfoCard(parent, title, rows) {
     };
     for (const [label, value] of rows) {
         const term = addTextElement(list, "dt", "detail-term", label);
-        const rowIcon = rowIcons[label] || "person";
-        if (rowIcon !== "person") term.prepend(makeIcon(rowIcon));
+        if (rowIcons[label]) term.prepend(makeIcon(rowIcons[label]));
         addTextElement(list, "dd", "", value || "Not provided");
     }
     card.append(list);
@@ -404,7 +402,7 @@ function applyFilters() {
             if (childList) childList.hidden = false;
             if (toggle) {
                 toggle.setAttribute("aria-expanded", "true");
-                toggle.textContent = "⌄";
+                toggle.setAttribute("aria-label", "Collapse team");
             }
         }
         if (ownMatch) visibleCount += 1;
@@ -507,6 +505,113 @@ async function removeRelationship(relationshipId) {
     }
 }
 
+/*
+ * Styled dropdowns for the filters. The native select stays the source of truth (value and
+ * "change" events), the button and list only mirror it, so the filter logic is unchanged.
+ */
+const customSelects = [];
+let openCustomSelect = null;
+
+function closeCustomSelect({ focusTrigger = false } = {}) {
+    if (!openCustomSelect) return;
+    const { trigger, menu } = openCustomSelect;
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    if (focusTrigger) trigger.focus();
+    openCustomSelect = null;
+}
+
+function enhanceSelect(select) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "ui-select";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "ui-select-trigger";
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-label", select.getAttribute("aria-label") || "");
+    const label = document.createElement("span");
+    label.className = "ui-select-label";
+    trigger.append(label);
+    const menu = document.createElement("ul");
+    menu.className = "ui-select-menu";
+    menu.setAttribute("role", "listbox");
+    menu.hidden = true;
+    wrapper.append(trigger, menu);
+    select.hidden = true;
+    select.tabIndex = -1;
+    select.after(wrapper);
+
+    const sync = () => {
+        const selected = select.options[select.selectedIndex];
+        label.textContent = selected?.textContent || "";
+        trigger.classList.toggle("is-placeholder", !select.value);
+        menu.replaceChildren(
+            ...[...select.options].map((option) => {
+                const item = document.createElement("li");
+                item.setAttribute("role", "option");
+                item.tabIndex = -1;
+                item.dataset.value = option.value;
+                item.textContent = option.textContent;
+                item.setAttribute("aria-selected", String(option.value === select.value));
+                return item;
+            }),
+        );
+    };
+    const choose = (value) => {
+        closeCustomSelect({ focusTrigger: true });
+        if (select.value === value) return;
+        select.value = value;
+        sync();
+        select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    };
+    const open = () => {
+        closeCustomSelect();
+        sync();
+        menu.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+        openCustomSelect = { trigger, menu, wrapper };
+        (menu.querySelector("[aria-selected=true]") || menu.firstElementChild)?.focus();
+    };
+
+    trigger.addEventListener("click", () => (menu.hidden ? open() : closeCustomSelect()));
+    trigger.addEventListener("keydown", (event) => {
+        if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+            event.preventDefault();
+            open();
+        }
+    });
+    menu.addEventListener("click", (event) => {
+        const item = event.target instanceof Element ? event.target.closest("[role=option]") : null;
+        if (item instanceof HTMLElement) choose(item.dataset.value || "");
+    });
+    menu.addEventListener("keydown", (event) => {
+        const items = [...menu.querySelectorAll("[role=option]")];
+        const index = items.indexOf(document.activeElement);
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            items[(index + step + items.length) % items.length]?.focus();
+        } else if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            if (document.activeElement instanceof HTMLElement)
+                choose(document.activeElement.dataset.value || "");
+        } else if (event.key === "Escape" || event.key === "Tab") {
+            if (event.key === "Escape") event.preventDefault();
+            closeCustomSelect({ focusTrigger: event.key === "Escape" });
+        }
+    });
+    sync();
+    customSelects.push(sync);
+}
+
+document.addEventListener("click", (event) => {
+    if (openCustomSelect && !openCustomSelect.wrapper.contains(event.target)) closeCustomSelect();
+});
+
+for (const select of [teamFilter, positionFilter, projectFilter])
+    if (select?.tagName === "SELECT") enhanceSelect(select);
+
 searchInput?.addEventListener("input", applyFilters);
 teamFilter?.addEventListener("change", applyFilters);
 positionFilter?.addEventListener("change", applyFilters);
@@ -516,8 +621,39 @@ clearFiltersButton?.addEventListener("click", () => {
     if (teamFilter) teamFilter.value = "";
     if (positionFilter) positionFilter.value = "";
     if (projectFilter) projectFilter.value = "";
+    for (const sync of customSelects) sync();
     applyFilters();
 });
+
+// Opens or closes a branch with a short height-and-fade animation (skipped for reduced motion).
+const BRANCH_ANIMATION_MS = 220;
+function animateBranch(list, open) {
+    list.getAnimations().forEach((animation) => animation.cancel());
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion || typeof list.animate !== "function") {
+        list.hidden = !open;
+        return;
+    }
+    list.hidden = false;
+    const height = `${list.scrollHeight}px`;
+    list.style.overflow = "hidden";
+    const animation = list.animate(
+        open
+            ? [
+                  { height: "0px", opacity: 0, transform: "translateY(-4px)" },
+                  { height, opacity: 1, transform: "translateY(0)" },
+              ]
+            : [
+                  { height, opacity: 1, transform: "translateY(0)" },
+                  { height: "0px", opacity: 0, transform: "translateY(-4px)" },
+              ],
+        { duration: BRANCH_ANIMATION_MS, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+    );
+    animation.onfinish = () => {
+        list.style.overflow = "";
+        if (!open) list.hidden = true;
+    };
+}
 
 tree?.addEventListener("click", (event) => {
     const target = event.target;
@@ -529,8 +665,8 @@ tree?.addEventListener("click", (event) => {
         if (!children) return;
         const expanded = toggle.getAttribute("aria-expanded") === "true";
         toggle.setAttribute("aria-expanded", String(!expanded));
-        toggle.textContent = expanded ? "›" : "⌄";
-        children.hidden = expanded;
+        toggle.setAttribute("aria-label", expanded ? "Expand team" : "Collapse team");
+        animateBranch(children, !expanded);
         return;
     }
     const select = target.closest(".employee-select");

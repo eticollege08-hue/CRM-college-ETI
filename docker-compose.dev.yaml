@@ -15,7 +15,7 @@ services:
         depends_on:
             db:
                 condition: service_healthy
-        command: ["sh", "-c", "npx prisma generate && npm run start:dev"]
+        command: npm run start:dev
 
     db:
         image: postgres:17-alpine

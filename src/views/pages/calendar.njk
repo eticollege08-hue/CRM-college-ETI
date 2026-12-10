@@ -1,4 +1,10 @@
 {% extends "base/base.njk" %}
+{% set typeLabels = { MEETING: "Meeting", LEAVE: "Leave", SICK_LEAVE: "Sick Leave", VACATION: "Vacation", TIME_OFF: "Time Off", ROOM_BOOKING: "Room Booking" } %}
+{% set typeGroups = [
+  { title: "Events", hint: "Shared with the members you choose.", types: ["MEETING", "ROOM_BOOKING"] },
+  { title: "Absences", hint: "Added to your own calendar only.", types: ["LEAVE", "SICK_LEAVE", "VACATION", "TIME_OFF"] }
+] %}
+{% set legendOrder = ["LEAVE", "VACATION", "TIME_OFF", "MEETING", "SICK_LEAVE", "ROOM_BOOKING"] %}
 {% block title %}Calendar · CRM{% endblock %}
 {% block content %}
 {% include "partials/header.njk" %}
@@ -15,23 +21,165 @@
 
     <section class="calendar-board" aria-label="Calendar">
       <div class="calendar-toolbar">
-        <button class="secondary-button" type="button" id="today-button">Today</button><div class="calendar-navigation"><button class="icon-button" id="previous-period" type="button" aria-label="Previous period">‹</button><button class="icon-button" id="next-period" type="button" aria-label="Next period">›</button><h2 id="period-title"></h2></div>
-        <div class="view-switch" role="group" aria-label="Calendar view"><button type="button" data-view="month" aria-pressed="true">Month</button><button type="button" data-view="week" aria-pressed="false">Week</button><button type="button" data-view="day" aria-pressed="false">Day</button></div>
+        <button class="cal-pill" type="button" id="today-button">Today</button>
+        <div class="calendar-navigation">
+          <button class="cal-pill cal-pill-arrow" id="previous-period" type="button" aria-label="Previous period"><span class="cal-chevron cal-chevron-left" aria-hidden="true"></span></button>
+          <button class="cal-pill cal-pill-arrow" id="next-period" type="button" aria-label="Next period"><span class="cal-chevron cal-chevron-right" aria-hidden="true"></span></button>
+          <h2 id="period-title" class="calendar-period"></h2>
+        </div>
+        <div class="view-switch" role="group" aria-label="Calendar view">
+          <button class="cal-pill" type="button" aria-pressed="true">Month</button>
+          <button class="cal-pill" type="button" disabled title="Coming soon">Week</button>
+          <button class="cal-pill" type="button" disabled title="Coming soon">Day</button>
+        </div>
+        <button class="cal-create" type="button" id="create-event"><span class="cal-plus" aria-hidden="true"></span>Create event</button>
       </div>
-      <div class="calendar-tools"><label class="calendar-search">Search events<input id="event-search" type="search" placeholder="Title or description"></label><label>Event type<select id="event-type-filter"><option value="">All types</option>{% for type in eventTypes %}<option value="{{ type }}">{{ type | replace("_", " ") | title }}</option>{% endfor %}</select></label><p id="calendar-status" role="status" aria-live="polite"></p></div>
-      <div class="calendar-grid-wrap"><div id="calendar-grid" class="calendar-grid" aria-live="polite"></div><div id="calendar-state" class="calendar-state" hidden></div></div>
+
+      <div class="calendar-layout">
+        <div class="calendar-main">
+          <div class="calendar-grid-wrap">
+            <div id="calendar-grid" class="calendar-grid" aria-live="polite"></div>
+            <div id="calendar-state" class="calendar-state" hidden></div>
+          </div>
+          <ul class="calendar-legend" aria-label="Event types">
+            {% for type in legendOrder %}{% if type in eventTypes %}<li class="legend-{{ type | lower }}">{{ typeLabels[type] }}</li>{% endif %}{% endfor %}
+          </ul>
+        </div>
+
+        <aside class="calendar-aside">
+          <section class="mini-calendar" aria-label="Month picker">
+            <div class="mini-calendar-head">
+              <h3 id="mini-title"></h3>
+              <div class="mini-calendar-nav">
+                <button type="button" id="mini-previous" aria-label="Previous month"><img src="/icons/calendar/chevron-left.svg" width="13" height="13" alt=""></button>
+                <button type="button" id="mini-next" aria-label="Next month"><img src="/icons/calendar/chevron-right.svg" width="13" height="13" alt=""></button>
+              </div>
+            </div>
+            <div class="mini-calendar-weekdays" aria-hidden="true"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+            <div id="mini-dates" class="mini-calendar-dates"></div>
+          </section>
+        </aside>
+      </div>
     </section>
   </main>
 </div>
-<dialog id="event-dialog" class="event-dialog"><form id="event-form">
-  <div class="dialog-heading"><div><h2 id="event-dialog-title">Create event</h2><p>Times are entered in the selected time zone.</p></div><button class="icon-button" type="button" data-close-event aria-label="Close">×</button></div>
-  <div class="event-form-grid"><label>Type<select name="type" required>{% for type in eventTypes %}<option value="{{ type }}">{{ type | replace("_", " ") | title }}</option>{% endfor %}</select></label><label>Time zone<select name="timeZone" required><option value="{{ timeZone }}">{{ timeZone }}</option><option value="UTC">UTC</option><option value="America/New_York">America/New_York</option><option value="Europe/London">Europe/London</option></select></label></div>
-  <label>Title<input name="title" maxlength="200" placeholder="Project meeting" required></label>
-  <div class="event-dates"><label>Starts<input name="startsAt" type="datetime-local" required></label><label>Ends<input name="endsAt" type="datetime-local" required></label></div>
-  <label>Description<textarea name="description" maxlength="4000" rows="3" placeholder="Add event details…"></textarea><small class="description-count"><span id="description-count">0</span>/4000</small></label>
-  <section class="member-picker"><div class="member-picker-heading"><strong>Members *</strong><span id="member-count">0 selected</span></div><input id="member-search" type="search" placeholder="Search by name or position" autocomplete="off"><div id="member-options" class="member-options">{% for employee in employees %}<label class="member-option" data-member-name="{{ (employee.fullName or 'Unnamed employee') | lower }} {{ (employee.position or '') | lower }}"><input type="checkbox" value="{{ employee.id }}"><span><strong>{{ employee.fullName or "Unnamed employee" }}</strong><small>{{ employee.position or "Position not set" }}</small></span></label>{% endfor %}</div></section>
-  <p id="event-form-message" class="dialog-message" role="status" aria-live="polite"></p><div class="dialog-actions"><button class="secondary-button" type="button" data-close-event>Cancel</button><button class="primary-button" type="submit" id="save-event">Save event</button></div>
-</form></dialog>
-<dialog id="event-detail-dialog" class="event-dialog event-detail-dialog"><div id="event-detail-content"></div></dialog>
-<dialog id="delete-dialog" class="event-dialog delete-dialog"><form id="delete-form"><div class="dialog-heading"><div><h2>Delete event</h2><p>This action cannot be undone.</p></div><button class="icon-button" type="button" data-close-delete aria-label="Close">×</button></div><p>Enter the event name exactly to confirm deletion.</p><label>Event name<input id="delete-confirmation" autocomplete="off" required></label><p id="delete-message" class="dialog-message" role="status" aria-live="polite"></p><div class="dialog-actions"><button class="secondary-button" type="button" data-close-delete>Cancel</button><button class="danger-button" type="submit" id="confirm-delete">Delete event</button></div></form></dialog>
+
+<div id="calendar-toasts" class="cal-toasts" aria-live="polite"></div>
+
+<dialog id="type-dialog" class="cal-dialog type-dialog" aria-labelledby="type-dialog-title">
+  <div class="cal-dialog-head">
+    <div><h2 id="type-dialog-title">Create event</h2><p>What would you like to add?</p></div>
+    <button class="cal-close" type="button" data-close-type aria-label="Close"></button>
+  </div>
+  {% for group in typeGroups %}
+  <section class="type-group" aria-labelledby="type-group-{{ loop.index }}">
+    <h3 id="type-group-{{ loop.index }}">{{ group.title }}</h3>
+    <p>{{ group.hint }}</p>
+    <div class="type-options">
+      {% for type in group.types %}{% if type in eventTypes %}<button class="type-option" type="button" data-type="{{ type }}"><span class="type-dot type-{{ type | lower }}" aria-hidden="true"></span>{{ typeLabels[type] }}</button>{% endif %}{% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</dialog>
+
+<dialog id="event-dialog" class="cal-dialog event-dialog" aria-labelledby="event-dialog-title">
+  <form id="event-form" novalidate>
+    <input type="hidden" name="type" value="MEETING">
+    <div class="event-dialog-head">
+      <h2 id="event-dialog-title" class="cal-dialog-title">Create event</h2>
+      <span class="event-type-badge" id="event-type-badge"><span class="type-dot type-meeting" aria-hidden="true"></span><span id="event-type-label">Meeting</span></span>
+    </div>
+
+    <label class="cal-field" data-field="title">
+      <span class="cal-label">Title <em>*</em></span>
+      <input name="title" class="cal-input" maxlength="200" placeholder="Enter event title" autocomplete="off">
+      <small class="cal-error" data-error-for="title"></small>
+    </label>
+
+    <div class="cal-field" data-field="time">
+      <span class="cal-label">Date and time <em>*</em></span>
+      <div class="event-when">
+        <label class="cal-input cal-icon-input"><span class="cal-icon cal-icon-calendar" aria-hidden="true"></span><span class="sr-only">Date</span><input name="date" type="date" required></label>
+        <label class="cal-input cal-icon-input cal-time"><span class="cal-icon cal-icon-time" aria-hidden="true"></span><span class="sr-only">Start time</span><input name="startTime" type="time" required></label>
+        <img class="event-when-arrow" src="/icons/calendar/arrow-right.svg" alt="">
+        <label class="cal-input cal-icon-input" id="end-date-field" hidden><span class="cal-icon cal-icon-calendar" aria-hidden="true"></span><span class="sr-only">End date</span><input name="endDate" type="date"></label>
+        <label class="cal-input cal-icon-input cal-time"><span class="cal-icon cal-icon-time" aria-hidden="true"></span><span class="sr-only">End time</span><input name="endTime" type="time" required></label>
+        <label class="cal-check"><input type="checkbox" name="allDay"><span>All day</span></label>
+      </div>
+      <small class="cal-error" data-error-for="time"></small>
+    </div>
+
+    <label class="cal-field event-zone-field">
+      <span class="cal-label">Time zone <em>*</em></span>
+      <span class="cal-select-wrap"><select name="timeZone" class="cal-input cal-select" required><option value="{{ timeZone }}">{{ timeZone }}</option><option value="UTC">UTC</option><option value="Europe/London">Europe/London</option><option value="America/New_York">America/New_York</option></select></span>
+    </label>
+
+    <label class="cal-field">
+      <span class="cal-label">Description</span>
+      <span class="cal-textarea"><textarea name="description" maxlength="4000" rows="3" placeholder="Discuss project progress and next steps…"></textarea><small class="description-count"><span id="description-count">0</span>/4000</small></span>
+    </label>
+
+    <div class="cal-field" data-field="members" id="members-field">
+      <span class="cal-label">Members <em>*</em></span>
+      <div class="member-chips" id="member-chips"><button class="member-chip member-chip-add" type="button" id="open-members">+ Add members</button><button class="member-chip member-chip-add member-chip-self" type="button" id="add-yourself">Add yourself</button></div>
+      <small class="cal-error" data-error-for="members"></small>
+    </div>
+
+    <div id="event-form-message" class="cal-alert" role="alert" hidden></div>
+    <div class="cal-dialog-actions">
+      <button class="cal-button cal-button-secondary" type="button" data-close-event>Cancel</button>
+      <button class="cal-button cal-button-primary" type="submit" id="save-event">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="members-dialog" class="cal-dialog members-dialog" aria-labelledby="members-title">
+  <div class="cal-dialog-head">
+    <h2 id="members-title">Add members</h2>
+    <button class="cal-close" type="button" data-close-members aria-label="Close"></button>
+  </div>
+  <label class="cal-search"><span class="sr-only">Search members</span><input id="member-search" type="search" placeholder="Search by name or position..." autocomplete="off"></label>
+  <div class="member-group">
+    <div class="member-group-head">
+      <label class="cal-check"><input type="checkbox" id="member-group-toggle"><span>All employees ({{ employees | length }})</span></label>
+      <button class="member-group-collapse" type="button" id="member-group-collapse" aria-expanded="true" aria-controls="member-options" aria-label="Collapse list"></button>
+    </div>
+    <div id="member-options" class="member-options">
+      <label class="cal-check member-select-all"><input type="checkbox" id="member-select-all"><span>Select all</span></label>
+      {% for employee in employees %}
+      <label class="member-option" data-member-name="{{ (employee.fullName or 'Unnamed employee') | lower }} {{ (employee.position or '') | lower }}">
+        <input type="checkbox" value="{{ employee.id }}" data-name="{{ employee.fullName or 'Unnamed employee' }}">
+        <img class="member-avatar" src="{{ '/api/employees/' + employee.id + '/photo' if employee.imageId else '/icons/calendar/avatar.svg' }}" width="32" height="34" alt="">
+        <span><strong>{{ employee.fullName or "Unnamed employee" }}</strong><small>{{ employee.position or "Position not set" }}</small></span>
+      </label>
+      {% endfor %}
+      <p class="member-empty" id="member-empty" hidden>No employees match your search.</p>
+    </div>
+    <p class="member-count" id="member-count">0 selected</p>
+  </div>
+  <div class="cal-dialog-actions">
+    <button class="cal-button cal-button-secondary" type="button" data-close-members>Close</button>
+    <button class="cal-button cal-button-primary" type="button" id="apply-members">Add members</button>
+  </div>
+</dialog>
+
+<dialog id="event-detail-dialog" class="cal-dialog event-detail-dialog"><div id="event-detail-content"></div></dialog>
+
+<dialog id="delete-dialog" class="cal-dialog delete-dialog" aria-labelledby="delete-title">
+  <form id="delete-form" novalidate>
+    <span class="delete-icon" aria-hidden="true"><img src="/icons/calendar/trash.png" width="31" height="31" alt=""></span>
+    <h2 id="delete-title">Delete event</h2>
+    <p class="delete-copy">Are you sure you want to delete this event?<br>This action cannot be undone.</p>
+    <label class="cal-field" data-field="confirmation">
+      <span class="cal-label">Event name <em>*</em></span>
+      <input id="delete-confirmation" class="cal-input" autocomplete="off" required>
+      <small class="cal-error" id="delete-hint"></small>
+    </label>
+    <p id="delete-message" class="cal-error" role="alert"></p>
+    <div class="cal-dialog-actions">
+      <button class="cal-button cal-button-secondary" type="button" data-close-delete>Cancel</button>
+      <button class="cal-button cal-button-danger" type="submit" id="confirm-delete" disabled>Delete</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}
