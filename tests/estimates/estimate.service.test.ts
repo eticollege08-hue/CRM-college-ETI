@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EstimateService } from "../../src/modules/estimates/estimate.service.js";
+import { ApiError } from "../../src/utils/error.util.js";
 
 import type { EstimateRepository } from "../../src/modules/estimates/estimate.repository.js";
+import type { ProjectsService } from "../../src/modules/projects/projects.service.js";
 
 const companyId = "550e8400-e29b-41d4-a716-4466554400c1";
 const mockEstimate = {
@@ -44,6 +46,8 @@ describe("EstimateService", () => {
             const input = {
                 name: "New Estimate",
                 description: "Description",
+                currency: "USD" as const,
+                isActive: true,
                 time: 5,
                 payment: 500,
             };
@@ -150,5 +154,123 @@ describe("EstimateService", () => {
             });
             expect(repository.softDelete).not.toHaveBeenCalled();
         });
+    });
+});
+
+describe("EstimateService project scope", () => {
+    const projectId = "550e8400-e29b-41d4-a716-4466554400p1";
+    const createInput = {
+        name: "Login page",
+        description: "Auth form",
+        currency: "USD" as const,
+        isActive: true,
+        time: 5,
+        payment: 500,
+    };
+
+    function setup() {
+        const repository = {
+            getById: vi.fn(),
+            getProjectList: vi.fn(),
+            createForProject: vi.fn(),
+            setProjectStatus: vi.fn(),
+        };
+        const projects = { getById: vi.fn().mockResolvedValue({ id: projectId, companyId }) };
+        const service = new EstimateService(
+            repository as unknown as EstimateRepository,
+            projects as unknown as ProjectsService,
+        );
+        return { service, repository, projects };
+    }
+
+    it("marks estimates enabled only where this project has them switched on", async () => {
+        const { service, repository } = setup();
+        repository.getProjectList.mockResolvedValue([
+            { ...mockEstimate, id: "enabled", isActive: false, projects: [{ projectId }] },
+            { ...mockEstimate, id: "from-other-project", isActive: true, projects: [] },
+        ]);
+
+        const result = await service.getProjectList(projectId, companyId);
+
+        expect(repository.getProjectList).toHaveBeenCalledWith(projectId, companyId);
+        expect(result.map(({ id, isActive }) => ({ id, isActive }))).toEqual([
+            { id: "enabled", isActive: true },
+            { id: "from-other-project", isActive: false },
+        ]);
+        expect(result[0]).not.toHaveProperty("projects");
+    });
+
+    it("creates the estimate for the project with the actor and company", async () => {
+        const { service, repository } = setup();
+        repository.createForProject.mockResolvedValue({ ...mockEstimate, ...createInput });
+
+        const result = await service.createForProject(projectId, createInput, "user-1", companyId);
+
+        expect(repository.createForProject).toHaveBeenCalledWith(
+            { ...createInput, createdBy: "user-1", companyId },
+            projectId,
+        );
+        expect(result.isActive).toBe(true);
+    });
+
+    it("returns isActive=false when the estimate is created disabled in the project", async () => {
+        const { service, repository } = setup();
+        repository.createForProject.mockResolvedValue({ ...mockEstimate, isActive: true });
+
+        const result = await service.createForProject(
+            projectId,
+            { ...createInput, isActive: false },
+            "user-1",
+            companyId,
+        );
+
+        expect(result.isActive).toBe(false);
+    });
+
+    it.each([true, false])("sets the project status to %s", async (isActive) => {
+        const { service, repository } = setup();
+        repository.getById.mockResolvedValue(mockEstimate);
+
+        const result = await service.setProjectStatus(
+            projectId,
+            mockEstimate.id,
+            companyId,
+            isActive,
+        );
+
+        expect(repository.setProjectStatus).toHaveBeenCalledWith(
+            projectId,
+            mockEstimate.id,
+            companyId,
+            isActive,
+        );
+        expect(result.isActive).toBe(isActive);
+    });
+
+    it("throws 404 for a project of another company and writes nothing", async () => {
+        const { service, repository, projects } = setup();
+        projects.getById.mockRejectedValue(new ApiError(404, "Project not found"));
+
+        await expect(service.getProjectList(projectId, companyId)).rejects.toMatchObject({
+            status: 404,
+        });
+        await expect(
+            service.createForProject(projectId, createInput, "user-1", companyId),
+        ).rejects.toMatchObject({ status: 404 });
+        await expect(
+            service.setProjectStatus(projectId, mockEstimate.id, companyId, true),
+        ).rejects.toMatchObject({ status: 404 });
+        expect(repository.createForProject).not.toHaveBeenCalled();
+        expect(repository.setProjectStatus).not.toHaveBeenCalled();
+    });
+
+    it("throws 404 when the estimate is missing and leaves the project unchanged", async () => {
+        const { service, repository } = setup();
+        repository.getById.mockResolvedValue(null);
+
+        await expect(
+            service.setProjectStatus(projectId, "missing", companyId, true),
+        ).rejects.toMatchObject({ status: 404, message: "Estimate not found." });
+        expect(repository.setProjectStatus).not.toHaveBeenCalled();
     });
 });

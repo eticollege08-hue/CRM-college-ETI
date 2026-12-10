@@ -1,0 +1,44 @@
+{% extends "base/base.njk" %}
+{% block head %}<link rel="stylesheet" href="/css/estimate-forms.css"><link rel="stylesheet" href="/css/estimate-status.css"><style>.estimate-empty-state[hidden],.estimate-table-wrap[hidden]{display:none!important}</style>{% endblock %}
+{% block title %}Estimate · {{ project.title }} · Projects{% endblock %}
+{% block content %}
+{% include "partials/header.njk" %}
+<div class="app-shell estimate-shell">
+  {% include "partials/sidebar.njk" %}
+  <main class="workspace estimate-workspace" data-project-id="{{ project.id }}">
+    <a class="estimate-back" href="/projects/{{ project.id }}"><span aria-hidden="true">←</span> Back to {{ project.title }}</a>
+    <section class="estimate-card" aria-labelledby="estimate-title">
+      <header class="estimate-heading">
+        <div><h1 id="estimate-title">Estimate template</h1><p>Features for {{ project.title }}. Turning one on or off changes only this project.</p></div>
+        <div class="estimate-actions"><button type="button" class="estimate-ai-button" disabled title="AI generation is not connected yet">✦ AI Estimate Generator</button><button type="button" class="estimate-primary" data-add-feature>＋ Add feature</button></div>
+      </header>
+      <div class="estimate-empty-state" data-empty-state{% if estimates.length %} hidden{% endif %}><span class="estimate-empty-icon">＋</span><h2>No features yet</h2><p>Add features to create an estimate for your project.</p><button type="button" class="estimate-primary" data-add-feature>＋ Add feature</button></div><div class="estimate-table-wrap" data-table-wrap{% if not estimates.length %} hidden{% endif %}>
+        <table class="estimate-table">
+          <thead><tr><th>Feature</th><th>Time <span title="Estimated hours">ⓘ</span></th><th>Cost <span title="Estimated cost">ⓘ</span></th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody data-estimate-list>
+          {% for item in estimates %}
+            <tr data-estimate-row data-id="{{ item.id }}" data-active="{{ 'true' if item.isActive else 'false' }}" data-time-min="{{ item.timeMin if item.timeMin is not none else item.time or 0 }}" data-time-max="{{ item.timeMax if item.timeMax is not none else item.time or 0 }}" data-payment-min="{{ item.paymentMin if item.paymentMin is not none else item.payment or 0 }}" data-payment-max="{{ item.paymentMax if item.paymentMax is not none else item.payment or 0 }}" data-currency="{{ item.currency or 'USD' }}">
+              <td><strong>{{ item.name }}</strong><small>{{ item.description }}</small></td>
+              <td>{% if item.timeMin is not none %}{{ item.timeMin }}–{{ item.timeMax }}h{% elif item.time %}{{ item.time }}h{% else %}—{% endif %}</td>
+              <td>{% if item.paymentMin is not none %}{{ item.currency }} {{ item.paymentMin }}–{{ item.paymentMax }}{% elif item.payment %}{{ item.currency }} {{ item.payment }}{% else %}—{% endif %}</td>
+              <td><button type="button" class="estimate-status-toggle" data-status-toggle role="switch" aria-checked="{{ 'true' if item.isActive else 'false' }}" aria-label="Feature status: {{ 'active' if item.isActive else 'inactive' }}"></button></td>
+              <td class="estimate-row-actions"><button type="button" data-edit aria-label="Edit {{ item.name }}">✎</button><button type="button" data-delete aria-label="Delete {{ item.name }}">♧</button></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <footer class="estimate-summary"><span>◷ <small>Total hours:</small> <strong data-total-time>0–0h</strong></span><span>¤ <small>Total price:</small> <strong data-total-payment>USD 0</strong></span><button type="button" class="estimate-primary" data-save-estimate>Save estimate</button></footer>
+    </section>
+  </main>
+</div>
+<dialog class="estimate-dialog" data-dialog>
+  <form data-form novalidate>
+    <h2 data-dialog-title>Add feature</h2>
+    <label>Feature name <em>*</em><input name="name" maxlength="100" placeholder="Enter feature name..."><small class="field-error" data-error="name"></small></label>
+    <div class="estimate-dialog-grid"><label>Time (hours) <em>*</em><div class="range-input"><input name="timeMin" type="number" step="0.1" placeholder="e.g 20"><span>–</span><input name="timeMax" type="number" step="0.1" placeholder="40"></div><small class="field-error" data-error="time"></small></label><label>Cost <em>*</em><div class="range-input"><input name="paymentMin" type="number" step="0.01" placeholder="e.g 2000"><span>–</span><input name="paymentMax" type="number" step="0.01" placeholder="4000"><select name="currency" aria-label="Currency"><option>USD</option><option>EUR</option><option>GBP</option><option>UAH</option></select></div><small class="field-error" data-error="payment"></small></label></div>
+    <div class="estimate-dialog-actions"><button type="button" class="estimate-secondary" data-close>Cancel</button><button type="submit" class="estimate-primary" data-submit>Create feature</button></div>
+  </form>
+</dialog>
+<aside class="estimate-toasts" aria-label="Notifications" aria-live="polite" data-toasts><h2>Notification</h2></aside>
+{% endblock %}

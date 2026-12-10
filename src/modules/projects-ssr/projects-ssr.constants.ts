@@ -12,3 +12,8 @@ export const PROJECT_DETAILS_PAGE = {
     path: "pages/project-details",
     data: { css: "project-details", js: "project-details", activePage: "projects" },
 };
+
+export const ESTIMATE_PAGE = {
+    path: "pages/estimate",
+    data: { css: "estimate", js: "estimate", activePage: "projects" },
+};

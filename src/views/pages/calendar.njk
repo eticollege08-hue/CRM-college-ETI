@@ -119,6 +119,13 @@
       <span class="cal-textarea"><textarea name="description" maxlength="4000" rows="3" placeholder="Discuss project progress and next steps…"></textarea><small class="description-count"><span id="description-count">0</span>/4000</small></span>
     </label>
 
+    <div class="cal-field" data-field="room" id="room-field" hidden>
+      <span class="cal-label">Room <em>*</em></span>
+      <div id="room-summary" class="room-summary"></div>
+      <p id="room-capacity-warning" class="cal-warning" role="status" hidden></p>
+      <small class="cal-error" data-error-for="room"></small>
+    </div>
+
     <div class="cal-field" data-field="members" id="members-field">
       <span class="cal-label">Members <em>*</em></span>
       <div class="member-chips" id="member-chips"><button class="member-chip member-chip-add" type="button" id="open-members">+ Add members</button><button class="member-chip member-chip-add member-chip-self" type="button" id="add-yourself">Add yourself</button></div>
@@ -163,6 +170,33 @@
   </div>
 </dialog>
 
+<dialog id="rooms-dialog" class="cal-dialog rooms-dialog" aria-labelledby="rooms-title">
+  <div class="cal-dialog-head">
+    <div><h2 id="rooms-title">Choose room</h2><p>Filter by capacity and equipment.</p></div>
+    <button class="cal-close" type="button" data-close-rooms aria-label="Close"></button>
+  </div>
+  <div class="room-filter-bar">
+    <label class="cal-search"><span class="sr-only">Search rooms</span><input id="room-search" type="search" placeholder="Search by room name..." autocomplete="off"></label>
+    <label class="room-filter-cap">
+      <span>Min seats</span>
+      <input id="room-filter-capacity" type="number" class="cal-input" min="1" max="10000" placeholder="Any">
+    </label>
+  </div>
+  <div class="room-filter-group">
+    <div class="room-filter-group-head">
+      <span>Equipment</span>
+      <button class="room-filter-reset" type="button" id="room-filter-reset" hidden>Clear filters</button>
+    </div>
+    <div id="room-filter-tags" class="room-filter-tags" aria-label="Filter rooms by equipment"></div>
+  </div>
+  <div id="room-selector-list" class="room-selector-list" role="radiogroup" aria-label="Available rooms"></div>
+  <p class="room-count" id="room-count"></p>
+  <div class="cal-dialog-actions">
+    <button class="cal-button cal-button-secondary" type="button" data-close-rooms>Cancel</button>
+    <button class="cal-button cal-button-primary" type="button" id="apply-room" disabled>Select room</button>
+  </div>
+</dialog>
+
 <dialog id="event-detail-dialog" class="cal-dialog event-detail-dialog"><div id="event-detail-content"></div></dialog>
 
 <dialog id="delete-dialog" class="cal-dialog delete-dialog" aria-labelledby="delete-title">
@@ -182,4 +216,5 @@
     </div>
   </form>
 </dialog>
+<script id="calendar-rooms-bootstrap" type="application/json">{{ { rooms: rooms, roomTags: roomTags } | dump | safe }}</script>
 {% endblock %}

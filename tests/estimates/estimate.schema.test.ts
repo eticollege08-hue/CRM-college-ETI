@@ -50,18 +50,20 @@ describe("estimateCreateSchema", () => {
         }
     });
 
-    it("rejects missing name or description", () => {
+    it("requires a name and defaults a missing description", () => {
         expect(estimateCreateSchema.safeParse({ description: "Desc" }).success).toBe(false);
-        expect(estimateCreateSchema.safeParse({ name: "Name" }).success).toBe(false);
+        const result = estimateCreateSchema.safeParse({ name: "Name" });
+        expect(result.success).toBe(true);
+        if (result.success) expect(result.data.description).toBe("");
     });
 
-    it("rejects empty name or description", () => {
+    it("rejects an empty name and trims whitespace from descriptions", () => {
         expect(estimateCreateSchema.safeParse({ name: "   ", description: "Desc" }).success).toBe(
             false,
         );
-        expect(estimateCreateSchema.safeParse({ name: "Name", description: "   " }).success).toBe(
-            false,
-        );
+        const result = estimateCreateSchema.safeParse({ name: "Name", description: "   " });
+        expect(result.success).toBe(true);
+        if (result.success) expect(result.data.description).toBe("");
     });
 
     it("rejects name exceeding 100 characters", () => {
