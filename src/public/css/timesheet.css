@@ -1,0 +1,1229 @@
+/* Timesheet page — layout follows the "Timesheet" design and its Filters / Logged Hours / Log time dialogs. */
+.timesheet-workspace,
+.ts-dialog {
+    --ts-primary: #0a4275;
+    --ts-primary-hover: #073b6a;
+    --ts-border: #e2e8f0;
+    --ts-cell-border: #e5e7eb;
+    --ts-gray: #898989;
+    --ts-muted: #52627a;
+    --ts-info: #3b82f6;
+    --ts-error: #ef4444;
+    --ts-head-bg: #eaf2fb;
+    --ts-soft-bg: #f6f9fd;
+    --ts-weekend-bg: #eef3f9;
+    --ts-reported: #3b82f6;
+    --ts-approved: #10b981;
+    --ts-billed: #6b21a8;
+    --ts-rejected: #ef4444;
+}
+
+.timesheet-workspace {
+    min-height: calc(100vh - 44px);
+    padding: 14px 16px 24px;
+    color: #000;
+}
+
+/* Page head */
+.timesheet-workspace .ts-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 8px;
+}
+
+.timesheet-workspace .ts-head h1 {
+    margin: 0;
+    color: var(--ts-primary);
+    font-weight: 700;
+}
+
+.timesheet-workspace .ts-head p {
+    margin: 0;
+    color: var(--ts-muted);
+    font-weight: 500;
+}
+
+.timesheet-workspace .ts-head-link {
+    display: inline-grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 130px;
+    height: 45px;
+    border-radius: 100px;
+    background: var(--ts-primary);
+    filter: drop-shadow(0 2px 2px rgb(10 66 117 / 14%));
+    color: #fff;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.timesheet-workspace .ts-head-link:hover {
+    background: var(--ts-primary-hover);
+}
+
+/* Board */
+.timesheet-workspace .ts-board {
+    padding: 18px 35px 24px;
+    border: 1px solid var(--ts-border);
+    border-radius: 10px;
+    background: #fff;
+}
+
+.timesheet-workspace .ts-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--ts-border);
+    border-radius: 10px;
+}
+
+.timesheet-workspace .ts-control {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--ts-border);
+    border-radius: 8px;
+    background: #fff;
+    color: #000;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.timesheet-workspace .ts-control:hover {
+    background: var(--ts-soft-bg);
+}
+
+.timesheet-workspace .ts-period strong {
+    font-weight: 600;
+}
+
+.timesheet-workspace .ts-chevron {
+    margin-left: 4px;
+}
+
+/* The native month input only drives the picker; the label shows the formatted period. */
+.timesheet-workspace .ts-period-input {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.timesheet-workspace .ts-status-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.timesheet-workspace .ts-status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: 100px;
+    background: transparent;
+    color: var(--ts-primary);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.timesheet-workspace .ts-status-chip[aria-pressed="true"] {
+    background: #eef2f7;
+}
+
+.timesheet-workspace .ts-status-chip[aria-pressed="false"] {
+    border-color: var(--ts-border);
+    color: var(--ts-gray);
+}
+
+.ts-dot {
+    display: inline-block;
+    flex: 0 0 7px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+}
+
+.ts-dot-reported {
+    background: var(--ts-reported);
+}
+
+.ts-dot-approved {
+    background: var(--ts-approved);
+}
+
+.ts-dot-billed {
+    background: var(--ts-billed);
+}
+
+.ts-dot-rejected {
+    background: var(--ts-rejected);
+}
+
+.timesheet-workspace .ts-link-button {
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--ts-primary);
+    cursor: pointer;
+}
+
+.timesheet-workspace .ts-link-button:hover {
+    text-decoration: underline;
+}
+
+.timesheet-workspace .ts-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 24px 0 12px;
+}
+
+.timesheet-workspace .ts-summary p {
+    margin: 0;
+    color: var(--ts-muted);
+}
+
+.timesheet-workspace .ts-summary strong {
+    color: #000;
+    font-weight: 600;
+}
+
+.timesheet-workspace .ts-planned {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.timesheet-workspace .ts-edit-button {
+    width: 26px;
+    height: 26px;
+}
+
+.ts-icon-edit {
+    --icon: url("/icons/timesheet/edit.svg");
+}
+
+.ts-edit-button:hover .ts-icon-edit {
+    background: var(--ts-primary);
+}
+
+.timesheet-workspace .ts-button-small {
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 100px;
+    background: var(--ts-primary);
+    color: #fff;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.timesheet-workspace .ts-button-small:hover {
+    background: var(--ts-primary-hover);
+}
+
+/* Grid */
+.timesheet-workspace .ts-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--ts-border);
+    border-radius: 10px;
+}
+
+.ts-table {
+    width: 100%;
+    min-width: max-content;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+
+.ts-table .ts-col-name {
+    width: 176px;
+}
+
+.ts-table .ts-col-day {
+    width: 50px;
+}
+
+.ts-table .ts-col-total {
+    width: 75px;
+}
+
+.ts-table th,
+.ts-table td {
+    padding: 0 6px;
+    border-right: 1px solid var(--ts-cell-border);
+    border-bottom: 1px solid var(--ts-cell-border);
+    text-align: center;
+    vertical-align: middle;
+}
+
+.ts-table tr > :last-child {
+    border-right: 0;
+}
+
+.ts-table tfoot tr > * {
+    border-bottom: 0;
+}
+
+.ts-table thead th {
+    height: 60px;
+    background: var(--ts-head-bg);
+    font-weight: 600;
+}
+
+.ts-table .ts-name-cell {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    padding: 0 16px;
+    background: #fff;
+    font-weight: 600;
+    text-align: left;
+}
+
+.ts-table thead .ts-name-cell {
+    background: var(--ts-head-bg);
+}
+
+.ts-table .ts-day-head {
+    padding: 0;
+    color: #000;
+}
+
+.ts-table .ts-day-head span,
+.ts-table .ts-day-head small {
+    display: block;
+}
+
+.ts-table .ts-day-head small {
+    color: var(--ts-gray);
+    font-weight: 400;
+}
+
+.ts-table .is-weekend {
+    background: var(--ts-weekend-bg);
+}
+
+.ts-table thead .ts-day-head.is-weekend {
+    background: #e1ebf6;
+}
+
+.ts-table .ts-day-button {
+    display: block;
+    width: 100%;
+    height: 60px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.ts-table .ts-day-button:hover {
+    background: rgb(59 130 246 / 8%);
+}
+
+.ts-table .ts-day-button[aria-pressed="true"] {
+    outline: 1px solid var(--ts-info);
+    outline-offset: -1px;
+    color: var(--ts-primary);
+}
+
+.ts-table .ts-day-button[aria-pressed="true"] small {
+    color: var(--ts-primary);
+}
+
+/* Name and Total columns stay pinned while the days scroll horizontally. */
+.ts-table .ts-total-cell {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    border-left: 1px solid var(--ts-cell-border);
+    background: #fff;
+    font-weight: 700;
+}
+
+.ts-table thead .ts-total-cell {
+    background: var(--ts-head-bg);
+}
+
+.ts-table .ts-empty-cell {
+    height: 136px;
+    text-align: left;
+    color: var(--ts-gray);
+}
+
+.ts-table .ts-empty-copy {
+    position: sticky;
+    left: 0;
+    display: inline-block;
+    padding: 0 16px;
+    text-align: left;
+}
+
+.ts-table .ts-empty-cell strong,
+.ts-table .ts-empty-cell span {
+    display: block;
+}
+
+.ts-table .ts-empty-cell strong {
+    color: var(--ts-primary);
+    font-weight: 600;
+}
+
+.ts-table .ts-total-row > * {
+    height: 44px;
+}
+
+.ts-table .ts-weekly-row td {
+    background: var(--ts-soft-bg);
+    color: var(--ts-gray);
+}
+
+.ts-table .ts-weekly-row .ts-total-cell {
+    color: #000;
+}
+
+.ts-table .ts-weekly-row .ts-name-cell,
+.ts-table .ts-weekly-row .ts-total-cell {
+    background: var(--ts-soft-bg);
+}
+
+.ts-table .ts-monthly-row > * {
+    height: 48px;
+    border-right: 0;
+    background: var(--ts-head-bg);
+    color: var(--ts-primary);
+}
+
+.timesheet-workspace .ts-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    margin: 24px 0 0;
+    padding: 0;
+    color: var(--ts-muted);
+    list-style: none;
+}
+
+.timesheet-workspace .ts-legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.timesheet-workspace .ts-legend .ts-legend-title {
+    color: var(--ts-gray);
+    font-weight: 500;
+}
+
+/* Dialogs */
+.ts-dialog {
+    max-width: calc(100% - 28px);
+    max-height: calc(100vh - 28px);
+    padding: 24px;
+    border: 1px solid var(--ts-border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 10px 30px rgb(15 23 42 / 12%);
+    color: #000;
+    font-size: 14px;
+    line-height: 20px;
+}
+
+.ts-dialog::backdrop {
+    background: rgb(13 29 49 / 40%);
+}
+
+.ts-dialog h2 {
+    margin: 0;
+    color: var(--ts-primary);
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 28px;
+}
+
+.ts-dialog-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.ts-close,
+.ts-icon-button {
+    display: inline-grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.ts-close::before {
+    width: 16px;
+    height: 16px;
+    background: var(--ts-gray);
+    mask: url("/icons/timesheet/close.svg") no-repeat center / contain;
+    content: "";
+}
+
+.ts-close-dark::before {
+    background: var(--ts-primary);
+}
+
+.ts-close:hover,
+.ts-icon-button:hover {
+    background: #f1f5f9;
+}
+
+.ts-icon {
+    display: block;
+    width: 16px;
+    height: 16px;
+    background: var(--ts-gray);
+    mask: var(--icon) no-repeat center / contain;
+}
+
+.ts-icon-close {
+    --icon: url("/icons/timesheet/close.svg");
+}
+
+.ts-icon-plus {
+    --icon: url("/icons/timesheet/plus.svg");
+    background: var(--ts-info);
+}
+
+.ts-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+}
+
+.ts-dialog-footer {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--ts-border);
+}
+
+.ts-button {
+    min-width: 84px;
+    height: 40px;
+    padding: 0 18px;
+    border: 1px solid var(--ts-border);
+    border-radius: 100px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.ts-button-secondary {
+    background: #fff;
+    color: var(--ts-primary);
+}
+
+.ts-button-secondary:hover {
+    background: #f8fafc;
+}
+
+.ts-button-accent {
+    color: var(--ts-info);
+}
+
+.ts-button-primary {
+    border-color: var(--ts-primary);
+    background: var(--ts-primary);
+    color: #fff;
+}
+
+.ts-button-primary:hover {
+    background: var(--ts-primary-hover);
+}
+
+/* Filters dialog */
+.filters-dialog {
+    width: 680px;
+    padding: 0;
+}
+
+.filters-layout {
+    display: grid;
+    grid-template-columns: 245px minmax(0, 1fr);
+}
+
+.filters-side {
+    padding: 24px;
+    border-right: 1px solid var(--ts-border);
+}
+
+.filters-main {
+    padding: 24px;
+}
+
+.filters-dialog h2 {
+    font-size: 18px;
+    line-height: 24px;
+}
+
+.filters-list {
+    display: grid;
+    gap: 4px;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.filters-list li {
+    position: relative;
+}
+
+.filters-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+}
+
+.filters-item:hover {
+    background: var(--ts-soft-bg);
+}
+
+.filters-item[aria-pressed="true"] {
+    background: var(--ts-head-bg);
+    color: var(--ts-primary);
+    font-weight: 600;
+}
+
+.filters-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 100px;
+    background: var(--ts-info);
+    color: #fff;
+    font-size: 11px;
+    line-height: 1;
+}
+
+.filters-count[hidden],
+.filters-clear[hidden] {
+    display: none;
+}
+
+.filters-clear {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ts-info);
+    font-weight: 600;
+    transform: translateY(-50%);
+    cursor: pointer;
+}
+
+.filters-chain {
+    display: grid;
+    gap: 0;
+    margin: 0 0 24px;
+    padding: 8px 12px;
+    border: 1px solid #d7e5f2;
+    border-radius: 8px;
+    background: var(--ts-head-bg);
+    list-style: none;
+}
+
+.filters-chain[hidden] {
+    display: none;
+}
+
+.filters-chain-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding-left: calc(var(--depth, 0) * 20px);
+}
+
+.filters-chain-arrow {
+    color: var(--ts-gray);
+}
+
+.filters-chain-name {
+    flex: 1;
+    color: var(--ts-primary);
+    font-weight: 600;
+}
+
+.filters-options {
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.filters-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 40px;
+    border-bottom: 3px solid var(--ts-cell-border);
+}
+
+.filters-options-empty {
+    color: var(--ts-gray);
+}
+
+.ts-icon-button-add {
+    width: 26px;
+    height: 26px;
+    background: #e9f2ff;
+}
+
+.ts-icon-button-add:hover {
+    background: #d6e7ff;
+}
+
+.filters-main .ts-dialog-actions {
+    margin-top: 32px;
+    padding-top: 16px;
+    border-top: 1px solid var(--ts-border);
+}
+
+.filters-main .ts-button {
+    height: 40px;
+}
+
+/* Planned working hours dialog */
+.planned-dialog {
+    width: 360px;
+}
+
+.planned-dialog form {
+    display: grid;
+    gap: 14px;
+}
+
+.planned-dialog .ts-dialog-head {
+    margin-bottom: 0;
+}
+
+.ts-dialog-subtitle {
+    margin: 2px 0 0;
+    color: var(--ts-gray);
+    font-weight: 500;
+}
+
+.ts-hours-input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ts-gray);
+}
+
+.ts-hours-input input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #000;
+    font: inherit;
+}
+
+.planned-dialog .ts-dialog-footer {
+    margin-top: 6px;
+}
+
+.planned-dialog .ts-dialog-actions .ts-button {
+    flex: 1;
+    height: 41px;
+}
+
+/* Logged hours dialog */
+.hours-dialog {
+    width: 1200px;
+}
+
+.hours-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+.hours-total {
+    padding: 2px 10px;
+    border-radius: 100px;
+    background: #f1f5f9;
+    color: var(--ts-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+}
+
+.hours-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--ts-border);
+    border-radius: 8px;
+}
+
+.hours-table {
+    width: 100%;
+    min-width: 900px;
+    border-collapse: collapse;
+}
+
+.hours-table th {
+    height: 40px;
+    padding: 0 12px;
+    background: var(--ts-head-bg);
+    color: var(--ts-gray);
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+}
+
+.hours-table td {
+    height: 92px;
+    padding: 0 12px;
+    border-top: 1px solid var(--ts-border);
+}
+
+.hours-table .hours-actions-col {
+    text-align: center;
+}
+
+.hours-table .ts-empty-cell {
+    color: var(--ts-gray);
+    text-align: center;
+}
+
+/* Log time dialog */
+.log-dialog {
+    width: 408px;
+}
+
+.log-dialog h2 {
+    font-size: 22px;
+}
+
+.log-dialog form {
+    display: grid;
+    gap: 14px;
+}
+
+.log-dialog .ts-dialog-head {
+    margin-bottom: 0;
+}
+
+.ts-field {
+    display: grid;
+    gap: 6px;
+}
+
+.ts-label {
+    font-weight: 600;
+}
+
+.ts-label em {
+    color: var(--ts-error);
+    font-style: normal;
+}
+
+.ts-input,
+.ts-textarea {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid var(--ts-border);
+    outline: 0;
+    background: #fff;
+    color: #000;
+    font: inherit;
+}
+
+.ts-input {
+    height: 40px;
+    padding: 0 16px;
+    border-radius: 100px;
+}
+
+.ts-input:focus,
+.ts-input:focus-within,
+.ts-textarea:focus {
+    border-color: var(--ts-info);
+}
+
+.ts-select-wrap {
+    position: relative;
+    display: block;
+}
+
+.ts-select-wrap::after {
+    position: absolute;
+    top: 50%;
+    right: 16px;
+    width: 16px;
+    height: 16px;
+    margin-top: -8px;
+    background: url("/icons/timesheet/chevron-down.svg") no-repeat center / contain;
+    pointer-events: none;
+    content: "";
+}
+
+.ts-select {
+    padding-right: 40px;
+    appearance: none;
+    cursor: pointer;
+}
+
+.ts-select:has(option[value=""]:checked) {
+    color: var(--ts-gray);
+}
+
+.ts-select-avatar :is(.ts-select, .ts-combo-button) {
+    padding-left: 48px;
+}
+
+/* Searchable dropdown built over the native select. */
+.ts-combo-button {
+    display: flex;
+    align-items: center;
+    padding-right: 40px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.ts-combo-button.is-placeholder {
+    color: var(--ts-gray);
+}
+
+.ts-combo-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ts-select-wrap:has(.ts-combo-button[aria-expanded="true"])::after {
+    transform: rotate(180deg);
+}
+
+.ts-combo-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    left: 0;
+    z-index: 5;
+    padding: 8px;
+    border: 1px solid var(--ts-border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 10px 24px rgb(15 23 42 / 12%);
+}
+
+.ts-combo-panel[hidden] {
+    display: none;
+}
+
+.ts-combo-search {
+    width: 100%;
+    height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--ts-border);
+    border-radius: 100px;
+    outline: 0;
+    font: inherit;
+}
+
+.ts-combo-search:focus {
+    border-color: var(--ts-info);
+}
+
+.ts-combo-search::placeholder {
+    color: var(--ts-gray);
+}
+
+.ts-combo-list {
+    max-height: 220px;
+    margin: 6px 0 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.ts-combo-option {
+    display: grid;
+    padding: 7px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.ts-combo-option.is-active {
+    background: var(--ts-head-bg);
+}
+
+.ts-combo-option[aria-selected="true"] .ts-combo-label {
+    color: var(--ts-primary);
+    font-weight: 600;
+}
+
+.ts-combo-subtitle {
+    color: var(--ts-gray);
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.ts-combo-empty {
+    margin: 10px 12px 4px;
+    color: var(--ts-gray);
+}
+
+.ts-combo-empty[hidden] {
+    display: none;
+}
+
+.ts-avatar-icon {
+    position: absolute;
+    top: 50%;
+    left: 12px;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--ts-head-bg);
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.ts-date {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+}
+
+.ts-date-text.is-placeholder {
+    color: var(--ts-gray);
+}
+
+.ts-date input {
+    position: absolute;
+    bottom: 0;
+    left: 16px;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.ts-stepper {
+    display: flex;
+    align-items: stretch;
+    height: 40px;
+    overflow: hidden;
+    border: 1px solid var(--ts-border);
+    border-radius: 100px;
+}
+
+.ts-stepper-value {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    padding: 0 16px;
+}
+
+.ts-stepper button {
+    width: 41px;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--ts-border);
+    background: #fff;
+    color: var(--ts-primary);
+    font-size: 18px;
+    cursor: pointer;
+}
+
+.ts-stepper button:hover,
+.ts-quick:hover {
+    background: var(--ts-soft-bg);
+}
+
+.ts-quick-times {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.ts-quick {
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--ts-border);
+    border-radius: 100px;
+    background: #fff;
+    color: var(--ts-primary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.ts-textarea {
+    min-height: 70px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    resize: vertical;
+}
+
+.ts-textarea::placeholder {
+    color: var(--ts-gray);
+}
+
+.ts-field.is-invalid :is(.ts-input, .ts-stepper) {
+    border-color: var(--ts-error);
+}
+
+.ts-error {
+    color: var(--ts-error);
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.ts-error:empty {
+    display: none;
+}
+
+.ts-alert {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #e9f2ff;
+    color: var(--ts-primary);
+}
+
+.ts-alert[hidden] {
+    display: none;
+}
+
+.log-dialog .ts-dialog-footer {
+    margin-top: 6px;
+}
+
+.log-dialog .ts-dialog-actions .ts-button {
+    flex: 1;
+    height: 41px;
+}
+
+/* Typography: app-shell.css forces 14px on every workspace node, so page sizes need higher specificity. */
+.app-shell > .timesheet-workspace .ts-head h1 {
+    font-size: 24px !important;
+    line-height: 32px !important;
+}
+
+.app-shell > .timesheet-workspace .ts-head-link {
+    font-size: 16px !important;
+    line-height: 24px !important;
+}
+
+.app-shell
+    > .timesheet-workspace
+    :is(.ts-status-chip, .ts-day-head small, .ts-legend li, .ts-empty-cell span) {
+    font-size: 12px !important;
+    line-height: 16px !important;
+}
+
+.app-shell > .timesheet-workspace .ts-table .ts-total-cell {
+    font-size: 16px !important;
+}
+
+.app-shell > .timesheet-workspace .ts-monthly-row .ts-total-cell {
+    font-size: 20px !important;
+    line-height: 28px !important;
+}
+
+/* Responsive */
+@media (max-width: 900px) {
+    .timesheet-workspace .ts-board {
+        padding: 14px 12px 18px;
+    }
+
+    .filters-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .filters-side {
+        border-right: 0;
+        border-bottom: 1px solid var(--ts-border);
+    }
+
+    .filters-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .timesheet-workspace {
+        padding: 16px 12px;
+    }
+
+    .timesheet-workspace .ts-head-link {
+        width: auto;
+        height: 38px;
+        padding: 0 18px;
+    }
+
+    .timesheet-workspace .ts-period {
+        flex: 1 1 100%;
+    }
+
+    .ts-table .ts-col-name {
+        width: 132px;
+    }
+
+    .ts-dialog {
+        padding: 18px;
+    }
+
+    .filters-dialog {
+        padding: 0;
+    }
+
+    .filters-side,
+    .filters-main {
+        padding: 18px;
+    }
+}

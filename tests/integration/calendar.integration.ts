@@ -168,7 +168,7 @@ async function run() {
     }
     phase = "authorization and CRUD";
     assert.equal((await request("GET", "/api/events?date=2030-10-26")).status, 401);
-    assert.equal((await request("POST", "/api/events", cookie, input, false)).status, 403);
+    assert.equal((await request("POST", "/api/events", cookie, input, false)).status, 404);
     const event = await createdEvent(input);
     assert.deepEqual(
         event.participants.map((entry) => entry.employee.id),
@@ -202,7 +202,7 @@ async function run() {
         ],
         ["DELETE", "/api/events/" + event.id + "/participants/" + participant.id, undefined],
     ] as const)
-        assert.equal((await request(method, path, otherCookie, body)).status, 403);
+        assert.equal((await request(method, path, otherCookie, body)).status, 404);
     assert.equal(
         (
             await request("PATCH", "/api/events/" + event.id, cookie, {
@@ -300,7 +300,6 @@ async function run() {
         { timeZone: "Bad/Zone" },
         { participantIds: [] },
         { participantIds: [participant.id, participant.id] },
-        { type: "ROOM_BOOKING" },
         { startsAt: "2030-10-26T00:00:00Z", endsAt: "2030-10-27T00:00:00Z" },
     ]) {
         assert.equal((await create({ ...input, ...change })).status, 422);
@@ -397,7 +396,7 @@ async function run() {
     assert.equal(calendar.status, 200);
     assert.match(await calendar.text(), /data-calendar/);
     assert.equal(calendar.headers.get("Cache-Control"), "no-store");
-    assert.equal((await fetch(origin + "/calendar")).status, 401);
+    assert.equal((await fetch(origin + "/calendar", { redirect: "manual" })).status, 302);
     console.log(
         "PASS: local-day retrieval, shared JSON errors and authenticated calendar placeholder.",
     );

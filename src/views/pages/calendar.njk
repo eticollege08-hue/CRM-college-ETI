@@ -4,9 +4,16 @@
 {% include "partials/header.njk" %}
 <div class="app-shell">
   {% include "partials/sidebar.njk" %}
-  <main class="workspace calendar-workspace" data-calendar data-month="{{ month }}" data-today="{{ currentDate }}" data-time-zone="{{ timeZone }}" data-account-id="{{ profile.id }}">
-    <header class="page-heading"><div><h1><img class="heading-icon" src="/icons/calendar-icon.svg" alt="">Calendar</h1><p>View and manage team events and absences</p></div><button class="primary-button" type="button" id="create-event">＋ Create event</button></header>
-    <section class="calendar-card card">
+  <main class="workspace calendar-workspace" data-calendar data-month="{{ month }}" data-today="{{ currentDate }}" data-time-zone="{{ timeZone }}" data-account-id="{{ accountId }}" data-employee-id="{{ profile.employee.id if profile.employee else '' }}">
+    <header class="calendar-head">
+      <div>
+        <h1>Calendar</h1>
+        <p>View and manage team events and absences</p>
+      </div>
+      <a class="calendar-head-link" href="/timesheet">Timesheet</a>
+    </header>
+
+    <section class="calendar-board" aria-label="Calendar">
       <div class="calendar-toolbar">
         <button class="secondary-button" type="button" id="today-button">Today</button><div class="calendar-navigation"><button class="icon-button" id="previous-period" type="button" aria-label="Previous period">‹</button><button class="icon-button" id="next-period" type="button" aria-label="Next period">›</button><h2 id="period-title"></h2></div>
         <div class="view-switch" role="group" aria-label="Calendar view"><button type="button" data-view="month" aria-pressed="true">Month</button><button type="button" data-view="week" aria-pressed="false">Week</button><button type="button" data-view="day" aria-pressed="false">Day</button></div>
