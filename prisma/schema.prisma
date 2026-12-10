@@ -317,6 +317,7 @@ model EmployeeProject {
 model Project {
   memberships EmployeeProject[]
   links       ProjectLink[]
+  estimates   ProjectEstimate[]
   id          String            @id @default(dbgenerated("gen_random_uuid()"))
   title       String
   description String
@@ -370,10 +371,28 @@ model Estimate {
   createdBy String @map("created_by")
   companyId String @map("company_id")
 
-  company Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  creator UserAccount @relation(fields: [createdBy, companyId], references: [id, companyId], onDelete: Restrict)
+  company  Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  creator  UserAccount       @relation(fields: [createdBy, companyId], references: [id, companyId], onDelete: Restrict)
+  projects ProjectEstimate[]
 
+  @@unique([id, companyId])
   @@index([companyId, deletedAt])
   @@index([createdBy])
   @@map("estimates")
+}
+
+// An estimate is shared across the company's projects; a row here means it is enabled
+// in that project. Every other project shows it as disabled.
+model ProjectEstimate {
+  projectId  String   @map("project_id")
+  estimateId String   @map("estimate_id")
+  companyId  String   @map("company_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project  Project  @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Cascade)
+  estimate Estimate @relation(fields: [estimateId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@id([projectId, estimateId])
+  @@index([estimateId, companyId])
+  @@map("project_estimates")
 }

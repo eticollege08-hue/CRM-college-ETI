@@ -13,10 +13,29 @@
         !(form instanceof HTMLFormElement)
     )
         return;
+    const projectId = document.querySelector("[data-project-id]")?.getAttribute("data-project-id");
+    if (!projectId) return;
+    // Status and creation are per project; name, hours, cost and deletion are shared.
+    const projectEstimatesUrl = "/api/projects/" + encodeURIComponent(projectId) + "/estimates";
     let editingId = "";
     const field = (name) => form.elements.namedItem(name);
+    // Total time a toast stays on screen, including its exit animation.
+    const TOAST_LIFETIME_MS = 4850;
+    // Must match the exit animation duration in estimate-forms.css.
+    const TOAST_LEAVE_MS = 220;
+    const dismissToast = (item) => {
+        if (!(toasts instanceof HTMLElement) || item.classList.contains("is-leaving")) return;
+        const remaining = toasts.querySelectorAll(".estimate-toast:not(.is-leaving)").length;
+        item.classList.add("is-leaving");
+        if (remaining <= 1) toasts.classList.add("is-closing");
+        window.setTimeout(() => {
+            item.remove();
+            if (!toasts.querySelector(".estimate-toast")) toasts.classList.remove("is-closing");
+        }, TOAST_LEAVE_MS);
+    };
     const toast = (message, kind = "success") => {
         if (!(toasts instanceof HTMLElement)) return;
+        toasts.classList.remove("is-closing");
         const item = document.createElement("div");
         item.className = "estimate-toast";
         item.dataset.kind = kind;
@@ -26,10 +45,10 @@
         close.type = "button";
         close.setAttribute("aria-label", "Dismiss notification");
         close.textContent = "×";
-        close.onclick = () => item.remove();
+        close.onclick = () => dismissToast(item);
         item.append(label, close);
         toasts.append(item);
-        window.setTimeout(() => item.remove(), 5000);
+        window.setTimeout(() => dismissToast(item), TOAST_LIFETIME_MS - TOAST_LEAVE_MS);
     };
     const updateTotals = () => {
         const allRows = [...list.querySelectorAll("[data-estimate-row]")];
@@ -113,7 +132,7 @@
             const nextActive = row.dataset.active !== "true";
             button.disabled = true;
             try {
-                await callApi("/api/estimates/" + encodeURIComponent(row.dataset.id), {
+                await callApi(projectEstimatesUrl + "/" + encodeURIComponent(row.dataset.id), {
                     method: "PATCH",
                     body: JSON.stringify({ isActive: nextActive }),
                 });
@@ -149,7 +168,11 @@
             dialog.showModal();
             return;
         }
-        if (!button.hasAttribute("data-delete") || !window.confirm("Delete this feature?")) return;
+        if (
+            !button.hasAttribute("data-delete") ||
+            !window.confirm("Delete this feature? It will be removed from all projects.")
+        )
+            return;
         try {
             await callApi("/api/estimates/" + encodeURIComponent(row.dataset.id), {
                 method: "DELETE",
@@ -228,7 +251,10 @@
                       method: "PATCH",
                       body: JSON.stringify(data),
                   })
-                : await callApi("/api/estimates", { method: "POST", body: JSON.stringify(data) });
+                : await callApi(projectEstimatesUrl, {
+                      method: "POST",
+                      body: JSON.stringify(data),
+                  });
             const saved = result.estimate;
             let row = editingId
                 ? list.querySelector("[data-id=" + CSS.escape(editingId) + "]")
@@ -243,7 +269,17 @@
             if (emptyState instanceof HTMLElement) emptyState.hidden = true;
             if (tableWrap instanceof HTMLElement) tableWrap.hidden = false;
             row.dataset.id = saved.id;
-            row.dataset.active = String(saved.isActive !== false);
+            // An edit answers with the shared estimate, whose isActive is not this project's status.
+            if (!editingId) {
+                const active = String(saved.isActive !== false);
+                row.dataset.active = active;
+                const toggle = row.querySelector("[data-status-toggle]");
+                toggle?.setAttribute("aria-checked", active);
+                toggle?.setAttribute(
+                    "aria-label",
+                    "Feature status: " + (active === "true" ? "active" : "inactive"),
+                );
+            }
             row.dataset.timeMin = String(saved.timeMin ?? lowTime);
             row.dataset.timeMax = String(saved.timeMax ?? highTime);
             row.dataset.paymentMin = String(saved.paymentMin ?? lowCost);

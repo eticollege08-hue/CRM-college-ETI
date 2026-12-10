@@ -172,3 +172,12 @@ export const estimateListQuerySchema = z.strictObject({
     sortBy: z.enum(["name", "createdAt"]).optional().default("createdAt"),
     sortOrder: z.enum(["asc", "desc"]).optional().default("desc"),
 });
+
+export const projectEstimateParamsSchema = z.object({
+    id: z.uuid("Не вірний формат id"),
+    estimateId: z.uuid("Не вірний формат id"),
+});
+
+export const projectEstimateStatusSchema = z.strictObject({
+    isActive: z.boolean(),
+});

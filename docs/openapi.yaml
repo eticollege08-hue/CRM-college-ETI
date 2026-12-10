@@ -679,6 +679,173 @@ paths:
                                     type: string
                                     format: uuid
                             additionalProperties: false
+    /projects/{id}/estimates:
+        parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+        get:
+            operationId: listProjectEstimates
+            summary: List the company's estimates with their status in a project
+            tags:
+                - Estimates
+            description: >-
+                Estimates are shared across the company's projects. Returns every non-deleted
+                estimate of the company; isActive is the estimate's status in this project.
+                An estimate added in another project is disabled here until it is enabled.
+                OWNER, MANAGER, HR and WORKER have access.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Company estimates with their status in the project
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - estimates
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    estimates:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/Estimate"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        post:
+            operationId: createProjectEstimate
+            summary: Add an estimate to a project
+            tags:
+                - Estimates
+            description: >-
+                Creates a company estimate enabled in this project (disabled if isActive is
+                false). Every other project of the company gets it disabled. OWNER and MANAGER
+                only. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/EstimateCreateRequest"
+            responses:
+                "201":
+                    description: Estimate created; isActive is its status in this project
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - estimate
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                        example: Estimate created successfully.
+                                    estimate:
+                                        $ref: "#/components/schemas/Estimate"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /projects/{id}/estimates/{estimateId}:
+        patch:
+            operationId: setProjectEstimateStatus
+            summary: Enable or disable an estimate in a project
+            tags:
+                - Estimates
+            description: >-
+                Changes the estimate's status in this project only; other projects keep theirs.
+                OWNER and MANAGER only. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: estimateId
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - isActive
+                            properties:
+                                isActive:
+                                    type: boolean
+                            additionalProperties: false
+            responses:
+                "200":
+                    description: Status updated; isActive is the estimate's status in this project
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - estimate
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                        example: Estimate status in the project updated successfully.
+                                    estimate:
+                                        $ref: "#/components/schemas/Estimate"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
     /estimates:
         get:
             tags:
