@@ -166,7 +166,7 @@ body {
 }
 .profile-page-grid {
     display: grid;
-    grid-template-columns: minmax(340px, 0.9fr) minmax(400px, 1.1fr);
+    grid-template-columns: minmax(300px, 0.77fr) minmax(400px, 1.23fr);
     align-items: start;
     gap: 14px;
 }
@@ -528,4 +528,282 @@ body {
     .profile-card {
         padding: 16px;
     }
+}
+
+/* Profile information: larger fields and buttons as in the design. leave-bank.js sets its
+   min-height to the right column's height minus the leave bank tab; spare height is shared
+   between the space above the fields and the space above the buttons. */
+.profile-information-card {
+    display: flex;
+    flex-direction: column;
+    padding: 20px 28px 24px;
+}
+
+.profile-information-card .profile-avatar-wrap {
+    width: 104px;
+    margin: 8px auto 0;
+}
+
+.profile-information-card .profile-avatar {
+    width: 104px;
+    height: 104px;
+}
+
+.profile-information-card
+    .profile-avatar-wrap:has(.profile-avatar:not(.has-image))
+    .profile-avatar::before {
+    width: 45px;
+    height: 45px;
+    margin-top: -19px;
+}
+
+.profile-information-card
+    .profile-avatar-wrap:has(.profile-avatar:not(.has-image))
+    .profile-avatar::after {
+    width: 79px;
+    height: 41px;
+    margin-top: 58px;
+    border-radius: 47px 47px 0 0;
+}
+
+.profile-information-card .avatar-upload-button {
+    right: 0;
+    width: 32px;
+    height: 32px;
+    border-width: 3px;
+    transition: transform 200ms ease;
+}
+
+.profile-information-card .avatar-upload-button:hover {
+    transform: scale(1.08);
+}
+
+.profile-information-card .avatar-upload-button svg {
+    width: 17px;
+    height: 17px;
+}
+
+.profile-information-card .avatar-hint {
+    margin: 10px 0 auto;
+    padding-bottom: 12px;
+}
+
+.profile-information-card > .profile-input-label {
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.profile-information-card .profile-input-label input:not([type="file"]) {
+    min-height: 44px;
+    padding: 0 20px;
+    border-radius: 22px;
+    transition:
+        border-color 180ms ease,
+        box-shadow 180ms ease;
+}
+
+.profile-information-card .profile-input-label input:not([type="file"]):hover {
+    border-color: #cbd5e1;
+}
+
+.profile-information-card .profile-input-label input:focus {
+    border-color: #4184ff;
+    outline: 0;
+    box-shadow: 0 0 0 4px rgb(65 132 255 / 15%);
+}
+
+.profile-information-card .locked-field {
+    min-height: 44px;
+    padding: 0 18px 0 8px;
+    border-radius: 22px;
+}
+
+.profile-information-card .locked-field .detail-icon {
+    width: 18px;
+    height: 18px;
+    flex-basis: 18px;
+    color: #7089aa;
+}
+
+.profile-information-card .profile-form-actions {
+    gap: 24px;
+    margin-top: auto;
+    padding-top: 18px;
+}
+
+.profile-information-card .profile-form-actions button {
+    min-width: 140px;
+    min-height: 44px;
+    padding: 0 24px;
+    border-radius: 22px;
+    font-weight: 600;
+    transition:
+        background 200ms ease,
+        box-shadow 200ms ease,
+        transform 200ms ease;
+}
+
+.profile-information-card .profile-form-actions button:not(:disabled):hover {
+    box-shadow: 0 6px 16px rgb(10 66 117 / 18%);
+    transform: translateY(-1px);
+}
+
+/* app-shell.css forces small sizes on labels and inputs, so these need the same weight. */
+.app-shell
+    > .workspace
+    .profile-information-card
+    :is(
+        .profile-input-label,
+        .profile-input-label > span:first-child,
+        .required-field-title,
+        .required-field-title *
+    ) {
+    font-size: 15px !important;
+    line-height: 20px !important;
+    font-weight: 500;
+}
+
+.app-shell > .workspace .profile-information-card :is(input, .profile-form-actions button) {
+    font-size: 15px !important;
+    line-height: 20px !important;
+}
+
+.app-shell > .workspace .profile-information-card .avatar-hint {
+    font-size: 13px !important;
+    line-height: 18px !important;
+}
+
+@media (max-width: 800px) {
+    .profile-information-card {
+        padding: 20px;
+    }
+
+    .profile-information-card .profile-form-actions {
+        gap: 16px;
+    }
+
+    .profile-information-card .profile-form-actions button {
+        flex: 1;
+        min-width: 0;
+    }
+}
+
+/* Contact information: roomier fields with full-colour messenger icons, as in the design. */
+.contact-card .contact-input-grid {
+    gap: 10px 24px;
+    margin-top: 14px;
+}
+
+.contact-card .contact-input-grid .profile-input-label {
+    gap: 6px;
+}
+
+.contact-card .contact-input-grid .profile-input-label input {
+    min-height: 40px;
+    padding: 0 16px 0 48px;
+    border-radius: 22px;
+    transition:
+        border-color 180ms ease,
+        box-shadow 180ms ease;
+}
+
+.contact-card .contact-input-grid .profile-input-label input:hover {
+    border-color: #cbd5e1;
+}
+
+.contact-card .contact-input-grid .profile-input-label input:focus {
+    border-color: #4184ff;
+    outline: 0;
+    box-shadow: 0 0 0 4px rgb(65 132 255 / 15%);
+}
+
+.contact-card .contact-input-control > svg,
+.contact-card .contact-input-control > img {
+    left: 16px;
+    width: 19px;
+    height: 19px;
+}
+
+.detail-icon.brand-fill {
+    stroke: none;
+}
+
+.app-shell > .workspace .contact-card .contact-input-grid .profile-input-label,
+.app-shell > .workspace .contact-card .required-field-title,
+.app-shell > .workspace .contact-card .required-field-title * {
+    color: var(--color-primary-700);
+    font-size: 15px !important;
+    line-height: 20px !important;
+    font-weight: 500;
+}
+
+.app-shell > .workspace .contact-card .required-field-title .required-mark {
+    color: var(--color-danger);
+}
+
+.app-shell > .workspace .contact-card .contact-input-grid input {
+    font-size: 15px !important;
+    line-height: 20px !important;
+}
+
+/* Account information: an icon beside each label and value pair. */
+.account-card .account-details {
+    display: grid;
+    gap: 12px;
+    margin: 14px 0 0;
+}
+
+.account-card .account-item {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: center;
+}
+
+.account-card .account-icon {
+    grid-row: span 2;
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+}
+
+.account-card .account-item dt {
+    margin: 0;
+}
+
+.account-card .account-item dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    color: var(--color-primary-700);
+    font-weight: 500;
+}
+
+.account-card .account-item dd a {
+    color: var(--color-info);
+    text-decoration: none;
+}
+
+.account-card .account-item dd a:hover {
+    text-decoration: underline;
+}
+
+.app-shell > .workspace .account-card .account-item dt {
+    color: var(--color-muted);
+    font-size: 14px !important;
+    line-height: 18px !important;
+}
+
+.app-shell > .workspace .account-card .account-item :is(dd, dd a) {
+    font-size: 15px !important;
+    line-height: 20px !important;
+}
+
+.app-shell > .workspace .account-card .role-badge {
+    padding: 4px 14px;
+    border-radius: 999px;
+    font-size: 12px !important;
+    line-height: 16px !important;
+    font-weight: 500;
 }

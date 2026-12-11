@@ -4,29 +4,135 @@
     --leave-ease: cubic-bezier(0.22, 1, 0.36, 1);
     --leave-hover: 320ms var(--leave-ease);
 
-    margin-top: 14px;
+    /* leave-bank.js sets --tab-lift: how far the tab rises into free space under the
+       profile information card; the card body itself never moves above the form. */
+    --tab-radius: 18px;
+
+    margin-top: calc(14px - var(--tab-lift, 0px));
+    scroll-margin-top: 16px;
     animation: leave-rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
-.leave-bank-heading {
+/* The heading is a folder tab: rounded on top, joined to the card with a concave curve. */
+.leave-bank-tab {
+    position: relative;
+    z-index: 1;
+    width: fit-content;
+    max-width: min(var(--tab-max, 100%), calc(100% - var(--tab-radius)));
+    gap: 24px;
+    margin-bottom: -1px;
+    padding: 18px 22px 16px;
+    border: 1px solid var(--color-border);
+    border-bottom: 0;
+    border-radius: var(--tab-radius) var(--tab-radius) 0 0;
+    background: white;
+}
+
+/* Beside a two-column form the tab spans the whole left column of the grid. */
+.leave-bank.is-lifted .leave-bank-tab {
+    width: var(--tab-max);
+}
+
+.leave-bank-tab::after {
+    position: absolute;
+    bottom: 0;
+    left: calc(100% - 1px);
+    width: var(--tab-radius);
+    height: var(--tab-radius);
+    background: radial-gradient(
+        circle at 100% 0,
+        transparent calc(var(--tab-radius) - 1px),
+        var(--color-border) calc(var(--tab-radius) - 1px),
+        var(--color-border) var(--tab-radius),
+        white calc(var(--tab-radius) + 0.5px)
+    );
+    content: "";
+}
+
+.leave-bank-tab {
     flex-wrap: wrap;
 }
 
+/* The title keeps one line; in a narrow column the button moves under it. */
+.leave-bank-tab .leave-bank-title {
+    flex: 1 1 300px;
+    min-width: 0;
+}
+
+.leave-bank-title h2 {
+    white-space: nowrap;
+}
+
+.leave-bank-tab .leave-request-link {
+    flex: 0 0 auto;
+}
+
+.leave-bank-body {
+    border-top-left-radius: 0;
+}
+
+.leave-bank-body > :first-child {
+    margin-top: 0;
+}
+
+/* The title is a link to the section itself: it scrolls the page to the leave bank. */
 .leave-bank-title {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 16px;
+    border-radius: 14px;
+    color: inherit;
+    text-decoration: none;
+    outline-offset: 4px;
+}
+
+.leave-bank-heading-text {
+    display: grid;
+    min-width: 0;
+}
+
+.leave-bank-title h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: color var(--leave-hover);
+}
+
+.leave-anchor-icon {
+    width: 18px;
+    height: 18px;
+    opacity: 0;
+    transform: translateX(-4px);
+    transition:
+        opacity var(--leave-hover),
+        transform var(--leave-hover);
+}
+
+.leave-bank-title:hover h2,
+.leave-bank-title:focus-visible h2 {
+    color: var(--color-primary-500);
+}
+
+.leave-bank-title:hover .leave-anchor-icon,
+.leave-bank-title:focus-visible .leave-anchor-icon {
+    opacity: 1;
+    transform: none;
+}
+
+.leave-bank-title:hover .leave-bank-icon {
+    transform: translateY(-2px);
 }
 
 .leave-bank-icon {
     display: grid;
-    width: 40px;
-    height: 40px;
-    flex: 0 0 40px;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
     place-items: center;
-    border-radius: 12px;
+    border-radius: 16px;
     background: var(--color-primary-50);
     color: var(--color-primary-700);
+    transition: transform var(--leave-hover);
 }
 
 .leave-bank svg {
@@ -38,12 +144,14 @@
 }
 
 .leave-bank-icon svg {
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
 }
 
 .leave-request-link {
-    gap: 6px;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 22px;
     transition:
         background var(--leave-hover),
         transform var(--leave-hover),
@@ -51,8 +159,8 @@
 }
 
 .leave-request-link svg {
-    width: 14px;
-    height: 14px;
+    width: 18px;
+    height: 18px;
     stroke-width: 2.4;
 }
 
@@ -674,6 +782,22 @@
 }
 
 /* Typography: app-shell.css forces 14px on every workspace node, so sizes need higher specificity. */
+.app-shell > .workspace .leave-bank .leave-bank-title h2 {
+    font-size: 26px !important;
+    line-height: 32px !important;
+}
+
+.app-shell > .workspace .leave-bank .leave-bank-title p {
+    margin-top: 2px;
+    font-size: 14px !important;
+    line-height: 20px !important;
+}
+
+.app-shell > .workspace .leave-bank .leave-request-link {
+    font-size: 15px !important;
+    line-height: 20px !important;
+}
+
 .app-shell > .workspace .leave-bank :is(.leave-balance-top h3, .leave-accordion-item h3) {
     font-size: 14px !important;
     line-height: 20px !important;
@@ -755,6 +879,16 @@
 }
 
 @media (max-width: 800px) {
+    /* On a narrow screen the button moves under the title instead of squeezing it. */
+    .leave-bank-tab {
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    .leave-bank-tab .leave-bank-title {
+        flex-basis: 100%;
+    }
+
     /* One card and a peek of the next on narrow screens. */
     .leave-balance-card {
         flex-basis: 85%;

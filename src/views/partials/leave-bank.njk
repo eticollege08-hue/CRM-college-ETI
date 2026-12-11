@@ -1,12 +1,14 @@
 {# Leave bank of the signed-in employee: balances, own requests and the balance history. #}
-<section id="leave-bank" class="profile-card card leave-bank" aria-labelledby="leave-bank-title">
-  <header class="section-heading leave-bank-heading">
-    <div class="leave-bank-title">
+{# The heading is a tab on the card; leave-bank.js lifts it into free space beside the form. #}
+<section id="leave-bank" class="leave-bank" aria-labelledby="leave-bank-title">
+  <header class="section-heading leave-bank-tab">
+    <a class="leave-bank-title" href="#leave-bank" data-leave-anchor title="Scroll to the leave bank">
       <span class="leave-bank-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V10l8-6 8 6v10"/><path d="M9 20v-6h6v6"/><path d="M3 20h18"/></svg></span>
-      <div><h2 id="leave-bank-title">Leave bank</h2><p>Your time-off balances, requests and how they changed</p></div>
-    </div>
+      <span class="leave-bank-heading-text"><h2 id="leave-bank-title">Leave bank<svg class="leave-anchor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></h2><p>Balances, requests and their history</p></span>
+    </a>
     <a class="primary-button leave-request-link" href="/calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Request leave</a>
   </header>
+  <div class="profile-card leave-bank-body">
 
   {% set counted = leaveBank.limited.concat(leaveBank.unlimited) %}
   {% if leaveBank.banks.length or counted.length %}
@@ -125,6 +127,7 @@
         </div>
       </div>
     </section>
+  </div>
   </div>
 </section>
 <p id="leave-bank-toast" class="profile-toast" role="status" aria-live="polite" hidden></p>

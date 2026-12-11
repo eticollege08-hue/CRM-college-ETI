@@ -55,6 +55,48 @@
         window.requestAnimationFrame(step);
     };
 
+    // Beside a two-column form the tab spans the left column and sits in the space under the
+    // profile information card: the card grows only to the right column's height minus the
+    // tab, so the tab ends level with the right column and the cards start right below.
+    const tab = root.querySelector(".leave-bank-tab");
+    const formGrid = document.querySelector(".profile-page-grid");
+    const infoCard = document.querySelector(".profile-information-card");
+    const sideColumn = document.querySelector(".profile-side-column");
+    const placeTab = () => {
+        root.style.removeProperty("--tab-lift");
+        root.style.removeProperty("--tab-max");
+        root.classList.remove("is-lifted");
+        if (!tab || !formGrid || !infoCard || !sideColumn) return;
+        const grid = formGrid.getBoundingClientRect();
+        const card = infoCard.getBoundingClientRect();
+        // One column (narrow screens): nothing is free beside the card.
+        if (card.width > grid.width * 0.75) {
+            infoCard.style.removeProperty("min-height");
+            return;
+        }
+        root.style.setProperty("--tab-max", `${card.width}px`);
+        root.classList.add("is-lifted");
+        const tabHeight = tab.offsetHeight;
+        const target = Math.round(sideColumn.getBoundingClientRect().height - tabHeight);
+        if (infoCard.style.minHeight !== `${target}px`) infoCard.style.minHeight = `${target}px`;
+        const room =
+            formGrid.getBoundingClientRect().bottom - infoCard.getBoundingClientRect().bottom;
+        const lift = Math.min(tabHeight, Math.max(room, 0));
+        if (lift > 0) root.style.setProperty("--tab-lift", `${lift}px`);
+    };
+    placeTab();
+    // The tab's title scrolls the page to the leave bank and keeps the link shareable.
+    root.querySelector("[data-leave-anchor]")?.addEventListener("click", (event) => {
+        event.preventDefault();
+        root.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+        window.history.replaceState(null, "", "#leave-bank");
+    });
+    if (formGrid && sideColumn && "ResizeObserver" in window) {
+        const observer = new window.ResizeObserver(() => placeTab());
+        observer.observe(formGrid);
+        observer.observe(sideColumn);
+    }
+
     root.querySelectorAll("[data-count-to]").forEach((element) => {
         animateNumber(element, Number(element.dataset.countTo));
     });
