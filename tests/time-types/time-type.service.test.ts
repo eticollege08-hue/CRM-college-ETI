@@ -55,6 +55,7 @@ function leaveRow(isActive = true) {
             allowNegativeBalance: false,
             isPaid: true,
             payMultiplier: { toString: () => "1" },
+            yearlyLimit: null,
         },
     };
 }
@@ -249,6 +250,7 @@ describe("TimeTypeService", () => {
                 allowNegativeBalance: boolean;
                 isPaid: boolean;
                 payMultiplier: number;
+                yearlyLimit: number | null;
             }> = {},
         ) {
             const values = {
@@ -260,6 +262,7 @@ describe("TimeTypeService", () => {
                 allowNegativeBalance: false,
                 isPaid: true,
                 payMultiplier: 1,
+                yearlyLimit: null as number | null,
                 ...policy,
             };
 
@@ -270,6 +273,7 @@ describe("TimeTypeService", () => {
                     initialGrant: decimal(values.initialGrant),
                     accrualAmount: decimal(values.accrualAmount),
                     payMultiplier: decimal(values.payMultiplier),
+                    yearlyLimit: values.yearlyLimit === null ? null : decimal(values.yearlyLimit),
                     updatedAt,
                 },
             };
@@ -347,6 +351,7 @@ describe("TimeTypeService", () => {
                     allowNegativeBalance: false,
                     isPaid: true,
                     payMultiplier: 1,
+                    yearlyLimit: null,
                 },
                 { tx: true },
             );
@@ -415,7 +420,53 @@ describe("TimeTypeService", () => {
             expect(savedPolicy(repository)).toMatchObject({ isPaid: false, payMultiplier: 0 });
         });
 
+        // A type without a balance: no grant, accrual or overdraft, unpaid.
+        const unpaidRow = (yearlyLimit: number | null = null) =>
+            leaveRow({
+                hasBalance: false,
+                accrualAmount: 0,
+                accrualInterval: null,
+                accrualUnit: null,
+                isPaid: false,
+                payMultiplier: 0,
+                yearlyLimit,
+            });
+
+        it("sets a yearly limit on a type without a balance", async () => {
+            const { repository, service } = stubbed(unpaidRow());
+
+            await service.updateLeavePolicy(COMPANY_ID, TYPE_ID, { yearlyLimit: 15 });
+
+            expect(savedPolicy(repository)).toMatchObject({ hasBalance: false, yearlyLimit: 15 });
+        });
+
+        it("keeps the yearly limit when other fields change and removes it with null", async () => {
+            const kept = stubbed(unpaidRow(15));
+            await kept.service.updateLeavePolicy(COMPANY_ID, TYPE_ID, {
+                isPaid: true,
+                payMultiplier: 1,
+            });
+            expect(savedPolicy(kept.repository)).toMatchObject({ yearlyLimit: 15 });
+
+            const removed = stubbed(unpaidRow(15));
+            await removed.service.updateLeavePolicy(COMPANY_ID, TYPE_ID, { yearlyLimit: null });
+            expect(savedPolicy(removed.repository)).toMatchObject({ yearlyLimit: null });
+        });
+
+        it("switching a balance on drops the yearly limit", async () => {
+            const { repository, service } = stubbed(unpaidRow(15));
+
+            await service.updateLeavePolicy(COMPANY_ID, TYPE_ID, { hasBalance: true });
+
+            expect(savedPolicy(repository)).toMatchObject({ hasBalance: true, yearlyLimit: null });
+        });
+
         it.each([
+            [
+                "a yearly limit on a type with a balance",
+                { yearlyLimit: 10 },
+                TIME_TYPE_MESSAGES.YEARLY_LIMIT_WITH_BALANCE,
+            ],
             [
                 "a grant without a balance",
                 { hasBalance: false, initialGrant: 2 },

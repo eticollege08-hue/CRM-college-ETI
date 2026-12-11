@@ -2245,3 +2245,268 @@
     font-size: 13px;
     font-weight: 600;
 }
+
+/* Leave request form: what is free for the chosen type and what this request takes. */
+.leave-form-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: -6px;
+    padding: 10px;
+    border: 1px solid var(--cal-border);
+    border-radius: 10px;
+    background: #f8fafc;
+    animation: cal-toast-in 220ms ease;
+}
+
+.leave-form-summary[hidden] {
+    display: none;
+}
+
+.leave-form-stat {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.leave-form-stat span {
+    color: var(--cal-gray);
+    font-size: 11px;
+    line-height: 16px;
+}
+
+.leave-form-stat strong {
+    color: var(--cal-primary-dark);
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 600;
+    transition: color 200ms ease;
+}
+
+.leave-form-stat.is-request strong {
+    color: var(--cal-info);
+}
+
+.leave-form-note {
+    grid-column: 1 / -1;
+    margin: 2px 0 0;
+    color: var(--cal-gray);
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.leave-form-summary.is-warning {
+    border-color: #fcd34d;
+    background: #fffbeb;
+}
+
+.leave-form-summary.is-warning .leave-form-note,
+.leave-form-summary.is-warning .is-request strong {
+    color: #b45309;
+}
+
+/* Custom dropdowns in dialogs: the native select stays underneath for the form value. */
+.cal-select-native {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.cal-dropdown-button {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    height: 40px;
+    padding: 0 44px 0 20px;
+    border: 1px solid #e2e8f0;
+    border-radius: 100px;
+    outline: 0;
+    background: #fff;
+    color: #000;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+    text-align: left;
+    cursor: pointer;
+    transition:
+        border-color 180ms ease,
+        box-shadow 180ms ease;
+}
+
+.cal-dropdown-button:hover {
+    border-color: #cbd5e1;
+}
+
+.cal-dropdown-button:focus-visible,
+.cal-select-wrap.is-open .cal-dropdown-button {
+    border-color: var(--cal-info);
+    box-shadow: 0 0 0 3px rgb(59 130 246 / 14%);
+}
+
+.cal-dropdown-button:disabled {
+    background: #f8fafc;
+    color: var(--cal-gray);
+    cursor: default;
+}
+
+.cal-dropdown-value {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.cal-dropdown-value.is-placeholder {
+    color: var(--cal-gray);
+}
+
+.cal-dropdown-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cal-select-wrap.is-open::after {
+    transform: rotate(-90deg);
+}
+
+.cal-dropdown-list {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    left: 0;
+    z-index: 20;
+    display: grid;
+    gap: 2px;
+    max-height: 264px;
+    margin: 0;
+    padding: 6px;
+    overflow-y: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    outline: 0;
+    background: #fff;
+    box-shadow:
+        0 12px 32px rgb(15 23 42 / 12%),
+        0 2px 6px rgb(15 23 42 / 6%);
+    list-style: none;
+    transform-origin: top center;
+    animation: cal-dropdown-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cal-dropdown-list[hidden] {
+    display: none;
+}
+
+.cal-select-wrap.opens-up .cal-dropdown-list {
+    top: auto;
+    bottom: calc(100% + 6px);
+    transform-origin: bottom center;
+    animation-name: cal-dropdown-up;
+}
+
+.cal-dropdown-option {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, auto) auto 1fr;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 1px;
+    padding: 9px 36px 9px 12px;
+    border-radius: 10px;
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+    cursor: pointer;
+    transition:
+        background-color 140ms ease,
+        color 140ms ease;
+    animation: cal-dropdown-option-in 220ms ease backwards;
+    animation-delay: calc(var(--i, 0) * 25ms);
+}
+
+.cal-dropdown-option.is-active {
+    background: #eff6ff;
+}
+
+.cal-dropdown-option[aria-selected="true"] {
+    color: var(--cal-primary);
+    font-weight: 600;
+}
+
+.cal-dropdown-hint {
+    grid-column: 1 / -1;
+    color: var(--cal-gray);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
+}
+
+.cal-dropdown-badge {
+    justify-self: start;
+    padding: 1px 8px;
+    border-radius: 100px;
+    background: #f1f5f9;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
+}
+
+.cal-dropdown-badge.is-paid {
+    background: #ecfdf5;
+    color: #047857;
+}
+
+.cal-dropdown-check {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    width: 14px;
+    height: 8px;
+    margin-top: -6px;
+    border-bottom: 2px solid var(--cal-primary);
+    border-left: 2px solid var(--cal-primary);
+    opacity: 0;
+    transform: rotate(-45deg) scale(0.6);
+    transition:
+        opacity 160ms ease,
+        transform 160ms ease;
+}
+
+.cal-dropdown-option[aria-selected="true"] .cal-dropdown-check {
+    opacity: 1;
+    transform: rotate(-45deg) scale(1);
+}
+
+@keyframes cal-dropdown-in {
+    from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.98);
+    }
+}
+
+@keyframes cal-dropdown-up {
+    from {
+        opacity: 0;
+        transform: translateY(4px) scale(0.98);
+    }
+}
+
+@keyframes cal-dropdown-option-in {
+    from {
+        opacity: 0;
+        transform: translateY(-3px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cal-dropdown-list,
+    .cal-dropdown-option {
+        animation: none;
+    }
+}

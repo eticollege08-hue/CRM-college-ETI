@@ -71,6 +71,7 @@ function makeService() {
         }),
         getBalance: vi.fn().mockResolvedValue({ balance: { toString: () => "10" } }),
         getReservedDays: vi.fn().mockResolvedValue(0),
+        getRequestsInRange: vi.fn().mockResolvedValue([]),
         hasOverlap: vi.fn().mockResolvedValue(false),
         getWorkDates: vi.fn().mockResolvedValue([]),
         hasManager: vi.fn().mockResolvedValue(true),
@@ -412,6 +413,109 @@ describe("LeaveRequestService", () => {
                 message: LEAVE_REQUEST_MESSAGES.INSUFFICIENT_BALANCE,
             });
             expect(repository.transition).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("yearly limit", () => {
+        function withLimit(limit: number) {
+            const made = makeService();
+            made.repository.getLeaveType.mockResolvedValue({
+                name: "Unpaid Leave",
+                type: "LEAVE",
+                isActive: true,
+                leavePolicy: {
+                    hasBalance: false,
+                    allowNegativeBalance: false,
+                    isPaid: false,
+                    payMultiplier: new Prisma.Decimal(0),
+                    yearlyLimit: new Prisma.Decimal(limit),
+                },
+            });
+            return made;
+        }
+        const taken = (startDate: string, endDate: string) => ({
+            startDate: day(startDate),
+            endDate: day(endDate),
+        });
+
+        it("counts pending, approved and completed days of the year on create", async () => {
+            const { repository, service, tx } = withLimit(15);
+            // Ten weekdays already held, five requested: exactly the limit.
+            repository.getRequestsInRange.mockResolvedValue([taken("2026-11-02", "2026-11-13")]);
+
+            await expect(service.create(actor(), createInput)).resolves.toBeDefined();
+            expect(repository.getRequestsInRange).toHaveBeenCalledWith(
+                COMPANY_ID,
+                { employeeId: EMPLOYEE_ID, timeTypeId: TYPE_ID },
+                ["PENDING", "APPROVED", "COMPLETED"],
+                { from: day("2026-01-01"), to: day("2026-12-31") },
+                null,
+                tx,
+            );
+        });
+
+        it("refuses a request that goes past the limit and says how much is left", async () => {
+            const { repository, service } = withLimit(15);
+            repository.getRequestsInRange.mockResolvedValue([taken("2026-11-02", "2026-11-16")]);
+
+            await expect(service.create(actor(), createInput)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: LEAVE_REQUEST_MESSAGES.yearlyLimitExceeded(2026, 15, 4),
+            });
+            expect(repository.create).not.toHaveBeenCalled();
+        });
+
+        it("checks each year a request crossing New Year touches", async () => {
+            const { repository, service } = withLimit(12);
+            // 2027-01-11 – 2027-01-19 holds seven weekdays of 2027.
+            repository.getRequestsInRange.mockResolvedValue([taken("2027-01-11", "2027-01-19")]);
+
+            // Four weekdays fall in 2026 (fine) and six in 2027 (7 + 6 > 12).
+            await expect(
+                service.create(actor(), {
+                    timeTypeId: TYPE_ID,
+                    startDate: "2026-12-28",
+                    endDate: "2027-01-08",
+                }),
+            ).rejects.toMatchObject({
+                message: LEAVE_REQUEST_MESSAGES.yearlyLimitExceeded(2027, 12, 5),
+            });
+            expect(repository.getRequestsInRange).toHaveBeenCalledWith(
+                COMPANY_ID,
+                expect.anything(),
+                expect.anything(),
+                { from: day("2026-01-01"), to: day("2027-12-31") },
+                null,
+                expect.anything(),
+            );
+        });
+
+        it("rechecks on approval against approved and completed days only", async () => {
+            const { repository, service, tx } = withLimit(8);
+            repository.getActorEmployeeId.mockResolvedValue(MANAGER_ID);
+            repository.getRequestsInRange.mockResolvedValue([taken("2026-12-01", "2026-12-04")]);
+
+            await expect(service.approve(actor("MANAGER"), REQUEST_ID)).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: LEAVE_REQUEST_MESSAGES.yearlyLimitExceeded(2026, 8, 4),
+            });
+            expect(repository.getRequestsInRange).toHaveBeenCalledWith(
+                COMPANY_ID,
+                { employeeId: EMPLOYEE_ID, timeTypeId: TYPE_ID },
+                ["APPROVED", "COMPLETED"],
+                { from: day("2026-01-01"), to: day("2026-12-31") },
+                REQUEST_ID,
+                tx,
+            );
+            expect(repository.transition).not.toHaveBeenCalled();
+        });
+
+        it("does not look at other requests when the type has no limit", async () => {
+            const { repository, service } = makeService();
+
+            await service.create(actor(), createInput);
+
+            expect(repository.getRequestsInRange).not.toHaveBeenCalled();
         });
     });
 

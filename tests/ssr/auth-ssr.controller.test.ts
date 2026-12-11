@@ -6,7 +6,12 @@ import { authPageService } from "../../src/modules/auth-ssr/auth-ssr.service.js"
 import type { Request, Response } from "express";
 
 vi.mock("../../src/modules/auth-ssr/auth-ssr.service.js", () => ({
-    authPageService: { getHomePageData: vi.fn(), getLoginPageData: vi.fn() },
+    authPageService: {
+        getHomePageData: vi.fn(),
+        getLoginPageData: vi.fn(),
+        getProfilePageData: vi.fn(),
+        getLeaveBankData: vi.fn(),
+    },
 }));
 
 describe("authPageController home page", () => {
@@ -50,5 +55,27 @@ describe("authPageController login page", () => {
 
         expect(authPageService.getLoginPageData).toHaveBeenCalledWith(expected);
         expect(res.render).toHaveBeenCalledWith("pages/login", { css: "login" });
+    });
+});
+
+describe("authPageController profile page", () => {
+    it("renders the profile with the signed-in employee's leave bank", async () => {
+        const user = { userId: "account-id", role: "WORKER", companyId: "company-id" };
+        const pageData = { css: "profile", profile: { employee: { id: "employee-id" } } };
+        const leaveBank = { banks: [], requests: [] };
+        vi.mocked(authPageService.getProfilePageData).mockResolvedValue(pageData as never);
+        vi.mocked(authPageService.getLeaveBankData).mockResolvedValue(leaveBank as never);
+        const res = { render: vi.fn() } as unknown as Response;
+
+        await authPageController.profile({ user } as unknown as Request, res);
+
+        expect(authPageService.getLeaveBankData).toHaveBeenCalledExactlyOnceWith(
+            user,
+            "employee-id",
+        );
+        expect(res.render).toHaveBeenCalledExactlyOnceWith("pages/profile", {
+            ...pageData,
+            leaveBank,
+        });
     });
 });

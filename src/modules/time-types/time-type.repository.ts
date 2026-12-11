@@ -32,6 +32,7 @@ export const timeTypeSelect = {
             allowNegativeBalance: true,
             isPaid: true,
             payMultiplier: true,
+            yearlyLimit: true,
             updatedAt: true,
         },
     },

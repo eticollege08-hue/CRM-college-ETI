@@ -218,6 +218,9 @@ model LeavePolicy {
   isPaid               Boolean           @map("is_paid")
   // Paid leave counts 8 hours a day at the hourly rate times this multiplier.
   payMultiplier        Decimal           @default(0) @map("pay_multiplier") @db.Decimal(5, 2)
+  // Types without a balance only: days one employee may take per calendar year (approved,
+  // completed and pending requests count); null means no limit. CHECK in the migration.
+  yearlyLimit          Decimal?          @map("yearly_limit") @db.Decimal(6, 2)
   createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 

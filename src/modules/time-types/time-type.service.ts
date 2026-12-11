@@ -21,13 +21,19 @@ type LeavePolicyRow = {
     allowNegativeBalance: boolean;
     isPaid: boolean;
     payMultiplier: DecimalLike;
+    yearlyLimit: DecimalLike | null;
     updatedAt: Date;
 };
 
 type LeavePolicyValues = Omit<
     LeavePolicyRow,
-    "initialGrant" | "accrualAmount" | "payMultiplier" | "updatedAt"
-> & { initialGrant: number; accrualAmount: number; payMultiplier: number };
+    "initialGrant" | "accrualAmount" | "payMultiplier" | "yearlyLimit" | "updatedAt"
+> & {
+    initialGrant: number;
+    accrualAmount: number;
+    payMultiplier: number;
+    yearlyLimit: number | null;
+};
 
 const toNumber = (value: DecimalLike) => Number(value.toString());
 
@@ -41,6 +47,7 @@ function toLeavePolicyValues(row: LeavePolicyRow): LeavePolicyValues {
         allowNegativeBalance: row.allowNegativeBalance,
         isPaid: row.isPaid,
         payMultiplier: toNumber(row.payMultiplier),
+        yearlyLimit: row.yearlyLimit === null ? null : toNumber(row.yearlyLimit),
     };
 }
 
@@ -61,6 +68,8 @@ function mergeLeavePolicy(current: LeavePolicyValues, data: LeavePolicyUpdateInp
         merged.accrualAmount = data.accrualAmount ?? 0;
         merged.allowNegativeBalance = data.allowNegativeBalance ?? false;
     }
+    // A balance already limits the type, so switching one on drops the yearly limit.
+    if (data.hasBalance === true && data.yearlyLimit === undefined) merged.yearlyLimit = null;
     if (merged.accrualAmount === 0) {
         if (data.accrualInterval === undefined) merged.accrualInterval = null;
         if (data.accrualUnit === undefined) merged.accrualUnit = null;
@@ -80,6 +89,9 @@ function assertLeavePolicy(policy: LeavePolicyValues) {
         (policy.initialGrant > 0 || policy.accrualAmount > 0 || policy.allowNegativeBalance)
     ) {
         throw unprocessable(TIME_TYPE_MESSAGES.BALANCE_REQUIRED);
+    }
+    if (policy.hasBalance && policy.yearlyLimit !== null) {
+        throw unprocessable(TIME_TYPE_MESSAGES.YEARLY_LIMIT_WITH_BALANCE);
     }
     const accrues = policy.accrualAmount > 0;
     const hasSchedule = policy.accrualInterval !== null && policy.accrualUnit !== null;

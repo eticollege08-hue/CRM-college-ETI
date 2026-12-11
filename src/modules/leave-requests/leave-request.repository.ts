@@ -113,6 +113,7 @@ export class LeaveRequestRepository {
                         allowNegativeBalance: true,
                         isPaid: true,
                         payMultiplier: true,
+                        yearlyLimit: true,
                     },
                 },
             },
@@ -146,6 +147,28 @@ export class LeaveRequestRepository {
         });
 
         return approved.reduce((sum, request) => sum + request.days - request.usedDays, 0);
+    }
+
+    // Requests of one employee and type in the given statuses that share a day with [from, to].
+    async getRequestsInRange(
+        companyId: string,
+        filter: { employeeId: string; timeTypeId: string },
+        statuses: LeaveRequestStatus[],
+        range: { from: Date; to: Date },
+        exceptId: string | null,
+        tx: Tx,
+    ) {
+        return await tx.employeeLeaveRequest.findMany({
+            where: {
+                companyId,
+                ...filter,
+                status: { in: statuses },
+                startDate: { lte: range.to },
+                endDate: { gte: range.from },
+                ...(exceptId ? { id: { not: exceptId } } : {}),
+            },
+            select: { startDate: true, endDate: true },
+        });
     }
 
     async hasOverlap(

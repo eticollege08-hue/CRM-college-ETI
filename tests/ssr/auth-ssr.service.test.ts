@@ -2,10 +2,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { authPageService } from "../../src/modules/auth-ssr/auth-ssr.service.js";
 import { eventService } from "../../src/modules/events/event.service.js";
+import { leaveBalanceService } from "../../src/modules/leave-balances/leave-balance.service.js";
+import { leaveRequestService } from "../../src/modules/leave-requests/leave-request.service.js";
+import { timeTypeService } from "../../src/modules/time-types/time-type.service.js";
 import { userAccountService } from "../../src/modules/user-accounts/user-account.service.js";
 
 vi.mock("../../src/modules/events/event.service.js", () => ({
     eventService: { getParticipantEventsToday: vi.fn() },
+}));
+vi.mock("../../src/modules/leave-balances/leave-balance.service.js", () => ({
+    leaveBalanceService: { getBalances: vi.fn(), getTransactions: vi.fn() },
+}));
+vi.mock("../../src/modules/leave-requests/leave-request.service.js", () => ({
+    leaveRequestService: { list: vi.fn() },
+}));
+vi.mock("../../src/modules/time-types/time-type.service.js", () => ({
+    timeTypeService: { getAll: vi.fn() },
 }));
 vi.mock("../../src/modules/user-accounts/user-account.service.js", () => ({
     userAccountService: { getProfileById: vi.fn() },
@@ -97,5 +109,40 @@ describe("authPageService login page", () => {
             (await authPageService.getLoginPageData({ next: "/calendar", reason: "expired" }))
                 .notice,
         ).toBe("Your session has expired. Please sign in again.");
+    });
+});
+
+describe("authPageService leave bank", () => {
+    it("reads only the signed-in employee's balances, requests and first history page", async () => {
+        const actor = { userId: "account-id", role: "WORKER" as const, companyId: "company-id" };
+        vi.mocked(leaveBalanceService.getBalances).mockResolvedValue([]);
+        vi.mocked(leaveRequestService.list).mockResolvedValue({
+            leaveRequests: [],
+            hasNext: false,
+            page: 1,
+            limit: 100,
+        });
+        vi.mocked(leaveBalanceService.getTransactions).mockResolvedValue({
+            transactions: [],
+            hasNext: false,
+            page: 1,
+            limit: 10,
+        });
+        vi.mocked(timeTypeService.getAll).mockResolvedValue([]);
+
+        const leaveBank = await authPageService.getLeaveBankData(actor, "employee-id");
+
+        expect(leaveBalanceService.getBalances).toHaveBeenCalledExactlyOnceWith(actor);
+        expect(leaveRequestService.list).toHaveBeenCalledExactlyOnceWith(actor, {
+            employeeId: "employee-id",
+            page: 1,
+            limit: 100,
+        });
+        expect(leaveBalanceService.getTransactions).toHaveBeenCalledExactlyOnceWith(actor, {
+            page: 1,
+            limit: 10,
+        });
+        expect(timeTypeService.getAll).toHaveBeenCalledExactlyOnceWith("company-id");
+        expect(leaveBank).toMatchObject({ banks: [], requests: [], activeRequestCount: 0 });
     });
 });

@@ -226,6 +226,11 @@ async function configureLeavePolicies(companyId: string) {
             accrualUnit: "MONTH" as const,
             allowNegativeBalance: true,
         },
+        // The company's own yearly limits for types without a balance; CRM sets none itself.
+        paid_sick_leave: { yearlyLimit: 15 },
+        unpaid_sick_leave: { yearlyLimit: 10 },
+        unpaid_leave: { yearlyLimit: 10 },
+        unpaid_day_off: { yearlyLimit: 8 },
     };
     for (const [codeName, policy] of Object.entries(policies)) {
         const type = types.find((item) => item.codeName === codeName);

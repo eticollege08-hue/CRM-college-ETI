@@ -59,6 +59,11 @@ export const leavePolicyUpdateSchema = z
         allowNegativeBalance: z.boolean().optional(),
         isPaid: z.boolean().optional(),
         payMultiplier: timeTypeMultiplierSchema.optional(),
+        // Days per calendar year for a type without a balance; null removes the limit.
+        yearlyLimit: leaveDaysSchema
+            .refine((value) => value > 0, { message: "yearlyLimit must be above 0" })
+            .nullable()
+            .optional(),
     })
     .refine((value) => Object.values(value).some((field) => field !== undefined), {
         message: TIME_TYPE_MESSAGES.LEAVE_POLICY_NO_CHANGES,

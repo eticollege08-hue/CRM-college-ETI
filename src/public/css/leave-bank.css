@@ -1,0 +1,785 @@
+/* Leave bank on the profile page: balance cards, leave types without a balance and two
+   accordions (own requests, balance history). Motion is light and off for reduced motion. */
+.leave-bank {
+    --leave-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --leave-hover: 320ms var(--leave-ease);
+
+    margin-top: 14px;
+    animation: leave-rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.leave-bank-heading {
+    flex-wrap: wrap;
+}
+
+.leave-bank-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.leave-bank-icon {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+    place-items: center;
+    border-radius: 12px;
+    background: var(--color-primary-50);
+    color: var(--color-primary-700);
+}
+
+.leave-bank svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+}
+
+.leave-bank-icon svg {
+    width: 20px;
+    height: 20px;
+}
+
+.leave-request-link {
+    gap: 6px;
+    transition:
+        background var(--leave-hover),
+        transform var(--leave-hover),
+        box-shadow var(--leave-hover);
+}
+
+.leave-request-link svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2.4;
+}
+
+.leave-request-link:hover {
+    box-shadow: var(--shadow-button);
+    transform: translateY(-1px);
+}
+
+/* Balance cards: three fit the row; more scroll sideways with snapping and arrow buttons. */
+.leave-balance-carousel {
+    position: relative;
+    margin-top: 12px;
+}
+
+.leave-balance-grid {
+    --leave-gap: 12px;
+
+    display: flex;
+    gap: var(--leave-gap);
+    margin: 0;
+    /* Room for the hover lift and shadow, which the scroll box would otherwise clip. */
+    padding: 6px 2px 10px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-behavior: smooth;
+    scroll-padding-inline: 2px;
+    scroll-snap-type: x mandatory;
+    scrollbar-color: var(--color-border-strong) transparent;
+    scrollbar-width: thin;
+    list-style: none;
+}
+
+.leave-balance-grid::-webkit-scrollbar {
+    height: 6px;
+}
+
+.leave-balance-grid::-webkit-scrollbar-thumb {
+    border-radius: var(--radius-pill);
+    background: var(--color-border-strong);
+}
+
+/* Fading edges hint that more cards are hidden on that side. */
+.leave-balance-carousel[data-scroll-start="false"] .leave-balance-grid {
+    mask-image: linear-gradient(90deg, transparent, #000 24px);
+}
+
+.leave-balance-carousel[data-scroll-end="false"] .leave-balance-grid {
+    mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
+}
+
+.leave-balance-carousel[data-scroll-start="false"][data-scroll-end="false"] .leave-balance-grid {
+    mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+}
+
+.leave-carousel-button {
+    position: absolute;
+    top: 50%;
+    z-index: 1;
+    display: grid;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 4px 14px rgb(28 57 86 / 14%);
+    color: var(--color-primary-700);
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-50%) scale(0.85);
+    transition:
+        opacity var(--leave-hover),
+        transform var(--leave-hover),
+        background var(--leave-hover),
+        border-color var(--leave-hover);
+}
+
+.leave-carousel-button svg {
+    width: 16px;
+    height: 16px;
+    stroke-width: 2.4;
+}
+
+.leave-carousel-button.is-prev {
+    left: -16px;
+}
+
+.leave-carousel-button.is-next {
+    right: -16px;
+}
+
+.leave-balance-carousel[data-scroll-start="false"] .is-prev,
+.leave-balance-carousel[data-scroll-end="false"] .is-next {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(-50%) scale(1);
+}
+
+.leave-carousel-button:hover {
+    border-color: var(--color-border-strong);
+    background: var(--color-primary-50);
+    transform: translateY(-50%) scale(1.08);
+}
+
+.leave-balance-card {
+    display: grid;
+    /* Fewer than three cards share the row; beyond three each keeps a third and the row scrolls. */
+    flex: 1 0 calc((100% - 2 * var(--leave-gap)) / 3);
+    min-width: 230px;
+    scroll-snap-align: start;
+    align-content: start;
+    gap: 10px;
+    padding: 16px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: linear-gradient(160deg, var(--color-surface-soft), #fff 60%);
+    box-shadow: 0 0 0 rgb(28 57 86 / 0%);
+    /* "backwards" only: a finished entrance must not hold transform, or hover could not move it. */
+    animation: leave-rise 420ms var(--leave-ease) backwards;
+    animation-delay: calc(80ms + var(--i, 0) * 70ms);
+    transition:
+        transform var(--leave-hover),
+        box-shadow var(--leave-hover),
+        border-color var(--leave-hover);
+}
+
+.leave-balance-card:hover {
+    border-color: var(--color-border-strong);
+    box-shadow: 0 10px 24px rgb(28 57 86 / 10%);
+    transform: translateY(-3px);
+}
+
+.leave-balance-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.leave-bank .leave-balance-top h3 {
+    margin: 0;
+    color: var(--color-primary-700);
+    font-size: 13px;
+    font-weight: var(--font-weight-semibold);
+    line-height: 18px;
+}
+
+.leave-pay-badge {
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--color-success-soft);
+    color: #08734f;
+    font-size: 10px;
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+}
+
+.leave-pay-badge.is-unpaid {
+    background: #eef2f6;
+    color: var(--color-muted);
+}
+
+.leave-balance-value {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 0;
+}
+
+.leave-balance-value strong {
+    color: var(--color-ink);
+    font-size: 30px;
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--font-weight-bold);
+    line-height: 34px;
+}
+
+.leave-balance-value span {
+    color: var(--color-muted);
+    font-size: 11px;
+}
+
+.leave-balance-card.is-negative .leave-balance-value strong {
+    color: var(--color-danger);
+}
+
+.leave-meter {
+    height: 6px;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--color-primary-50);
+}
+
+.leave-meter span {
+    display: block;
+    width: var(--fill, 0%);
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--color-primary-500), var(--color-info));
+    transform-origin: left;
+    animation: leave-fill 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation-delay: calc(220ms + var(--i, 0) * 70ms);
+    transition: width 500ms ease;
+}
+
+.leave-balance-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0;
+}
+
+.leave-balance-stats div {
+    display: grid;
+    gap: 1px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    background: #f2f6fb;
+}
+
+.leave-balance-stats dt {
+    color: var(--color-muted);
+    font-size: 10px;
+    line-height: 14px;
+}
+
+.leave-balance-stats dd {
+    margin: 0;
+    color: var(--color-ink);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--font-weight-semibold);
+    line-height: 18px;
+    transition: color var(--transition-fast);
+}
+
+.leave-balance-stats dd.is-changed {
+    color: var(--color-info);
+}
+
+.leave-balance-accrual {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 10px;
+    margin: 0;
+    color: var(--color-muted);
+    font-size: 11px;
+    line-height: 16px;
+}
+
+.leave-accrual-rate {
+    color: var(--color-success);
+    font-weight: var(--font-weight-medium);
+}
+
+.leave-balance-note {
+    margin: -4px 0 0;
+    color: var(--color-warning);
+    font-size: 10px;
+}
+
+/* Types without a balance: the limit's free share in green, or an open (dashed) track. */
+.leave-balance-card.is-counted .leave-meter span {
+    background: linear-gradient(90deg, var(--color-success), #4fd1a5);
+}
+
+.leave-balance-card.is-exhausted .leave-balance-value strong {
+    color: var(--color-warning);
+}
+
+.leave-meter.is-open {
+    background: repeating-linear-gradient(
+        90deg,
+        var(--color-primary-50) 0 6px,
+        transparent 6px 10px
+    );
+}
+
+/* Accordions */
+.leave-accordion {
+    display: grid;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+.leave-accordion-item {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: #fff;
+    transition:
+        border-color var(--leave-hover),
+        box-shadow var(--leave-hover);
+}
+
+.leave-accordion-item:hover {
+    box-shadow: 0 4px 14px rgb(28 57 86 / 6%);
+}
+
+.leave-accordion-item[data-open="true"] {
+    border-color: var(--color-border-strong);
+}
+
+.leave-bank .leave-accordion-item h3 {
+    margin: 0;
+    font-size: inherit;
+    line-height: inherit;
+}
+
+.leave-accordion-trigger {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border: 0;
+    border-radius: var(--radius-card);
+    background: transparent;
+    color: var(--color-primary-700);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: var(--font-weight-semibold);
+    text-align: left;
+    transition:
+        background var(--leave-hover),
+        color var(--leave-hover);
+}
+
+.leave-accordion-trigger:hover {
+    background: var(--color-surface-soft);
+}
+
+.leave-count {
+    padding: 1px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--color-info-soft);
+    color: var(--color-primary-700);
+    font-size: 10px;
+    font-weight: var(--font-weight-medium);
+}
+
+.leave-chevron {
+    width: 16px;
+    height: 16px;
+    margin-left: auto;
+    transition: transform 360ms var(--leave-ease);
+}
+
+.leave-accordion-item[data-open="true"] .leave-chevron {
+    transform: rotate(180deg);
+}
+
+/* Height animates through the grid row; the inner block clips the content while it moves. */
+.leave-accordion-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 380ms var(--leave-ease);
+}
+
+.leave-accordion-item[data-open="true"] .leave-accordion-panel {
+    grid-template-rows: 1fr;
+}
+
+.leave-accordion-inner {
+    min-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 280ms ease;
+}
+
+.leave-accordion-item[data-open="true"] .leave-accordion-inner {
+    padding: 0 16px 14px;
+    opacity: 1;
+}
+
+/* Requests */
+.leave-request-list,
+.leave-history-list {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.leave-request,
+.leave-history-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 -8px;
+    padding: 10px 8px;
+    border-top: 1px solid #edf2f8;
+    border-radius: var(--radius-sm);
+    transition: background var(--leave-hover);
+}
+
+.leave-request:hover,
+.leave-history-row:hover {
+    background: var(--color-surface-soft);
+}
+
+.leave-request:first-child,
+.leave-history-row:first-child {
+    border-top: 0;
+}
+
+.leave-accordion-item[data-open="true"] :is(.leave-request, .leave-history-row) {
+    animation: leave-fade 300ms ease both;
+    animation-delay: calc(min(var(--row, 0), 10) * 30ms);
+}
+
+.leave-request-main {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 1px;
+}
+
+.leave-request-main strong,
+.leave-history-row strong {
+    color: var(--color-ink);
+    font-size: 12px;
+    font-weight: var(--font-weight-semibold);
+}
+
+.leave-request-main span,
+.leave-request-main small,
+.leave-history-row small,
+.leave-history-row time {
+    color: var(--color-muted);
+    font-size: 11px;
+}
+
+.leave-request-main small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.leave-request-main .leave-request-reason {
+    color: var(--color-danger);
+}
+
+.leave-status {
+    padding: 3px 10px;
+    border-radius: var(--radius-pill);
+    font-size: 10px;
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+    transition:
+        background 250ms ease,
+        color 250ms ease;
+}
+
+.leave-status-pending {
+    background: var(--color-warning-soft);
+    color: #9a6700;
+}
+
+.leave-status-approved {
+    background: var(--color-info-soft);
+    color: var(--color-primary-700);
+}
+
+.leave-status-completed {
+    background: var(--color-success-soft);
+    color: #08734f;
+}
+
+.leave-status-rejected {
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+}
+
+.leave-status-cancelled {
+    background: #eef2f6;
+    color: var(--color-muted);
+}
+
+.leave-cancel-button {
+    min-height: 28px;
+    padding: 4px 12px;
+    font-size: 11px;
+    transition:
+        opacity var(--leave-hover),
+        color var(--leave-hover),
+        background var(--leave-hover),
+        border-color var(--leave-hover);
+}
+
+.leave-cancel-button:hover {
+    background: var(--color-danger-soft);
+    border-color: var(--color-danger);
+    color: var(--color-danger);
+}
+
+.leave-cancel-button:disabled {
+    opacity: 0.5;
+    cursor: progress;
+}
+
+/* Balance history */
+.leave-history-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    color: var(--color-muted);
+    font-size: 11px;
+}
+
+.leave-history-filter select {
+    min-height: 30px;
+    padding: 0 28px 0 12px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background: #fff;
+    color: var(--color-ink);
+    font-size: 12px;
+}
+
+.leave-history-list[aria-busy="true"] {
+    opacity: 0.5;
+    transition: opacity 150ms ease;
+}
+
+.leave-history-amount {
+    min-width: 52px;
+    padding: 3px 0;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--font-weight-bold);
+    text-align: center;
+}
+
+.leave-history-row.is-accrual .leave-history-amount {
+    background: var(--color-success-soft);
+    color: #08734f;
+}
+
+.leave-history-row.is-usage .leave-history-amount {
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+}
+
+.leave-history-row > div {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+}
+
+.leave-history-row time {
+    white-space: nowrap;
+}
+
+.leave-history-more {
+    display: flex;
+    margin: 8px auto 0;
+}
+
+.leave-history-more[hidden] {
+    display: none;
+}
+
+.leave-empty {
+    margin: 12px 0 4px;
+    color: var(--color-muted);
+    font-size: 12px;
+}
+
+/* Cancel confirmation */
+.leave-dialog {
+    width: min(380px, calc(100vw - 32px));
+    padding: 22px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 16px 40px rgb(23 50 77 / 18%);
+    color: var(--color-ink);
+}
+
+.leave-dialog[open] {
+    animation: leave-pop 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.leave-dialog::backdrop {
+    background: rgb(23 35 52 / 35%);
+    animation: leave-fade 200ms ease both;
+}
+
+.leave-dialog h3 {
+    margin: 0;
+    color: var(--color-primary-700);
+    font-size: 16px;
+}
+
+.leave-dialog p {
+    margin: 6px 0 18px;
+    color: var(--color-muted);
+    font-size: 12px;
+}
+
+.leave-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.leave-danger-button,
+.leave-danger-button:hover {
+    border-color: var(--color-danger);
+    background: var(--color-danger);
+}
+
+#leave-bank-toast:not([hidden]) {
+    animation: leave-rise 260ms ease both;
+}
+
+/* Typography: app-shell.css forces 14px on every workspace node, so sizes need higher specificity. */
+.app-shell > .workspace .leave-bank :is(.leave-balance-top h3, .leave-accordion-item h3) {
+    font-size: 14px !important;
+    line-height: 20px !important;
+}
+
+.app-shell > .workspace .leave-bank .leave-balance-value strong {
+    font-size: 30px !important;
+    line-height: 36px !important;
+}
+
+.app-shell
+    > .workspace
+    .leave-bank
+    :is(
+        .leave-balance-value span,
+        .leave-balance-accrual,
+        .leave-balance-accrual span,
+        .leave-request-main span,
+        .leave-request-main small,
+        .leave-history-row small,
+        .leave-history-row time,
+        .leave-history-filter,
+        .leave-history-filter select,
+        .leave-empty,
+        .leave-cancel-button
+    ) {
+    font-size: 12px !important;
+    line-height: 16px !important;
+}
+
+.app-shell
+    > .workspace
+    .leave-bank
+    :is(
+        .leave-pay-badge,
+        .leave-count,
+        .leave-status,
+        .leave-balance-note,
+        .leave-balance-stats dt
+    ) {
+    font-size: 11px !important;
+    line-height: 16px !important;
+}
+
+.app-shell > .workspace .leave-dialog h3 {
+    font-size: 16px !important;
+    line-height: 24px !important;
+}
+
+.app-shell > .workspace .leave-dialog p {
+    font-size: 12px !important;
+    line-height: 18px !important;
+}
+
+@keyframes leave-rise {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+}
+
+@keyframes leave-fade {
+    from {
+        opacity: 0;
+    }
+}
+
+@keyframes leave-fill {
+    from {
+        transform: scaleX(0);
+    }
+}
+
+@keyframes leave-pop {
+    from {
+        opacity: 0;
+        transform: scale(0.96);
+    }
+}
+
+@media (max-width: 800px) {
+    /* One card and a peek of the next on narrow screens. */
+    .leave-balance-card {
+        flex-basis: 85%;
+        min-width: 0;
+    }
+
+    .leave-carousel-button {
+        display: none;
+    }
+
+    .leave-request {
+        flex-wrap: wrap;
+    }
+
+    .leave-request-main {
+        flex-basis: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .leave-bank *,
+    .leave-bank,
+    .leave-dialog,
+    .leave-dialog::backdrop,
+    #leave-bank-toast {
+        animation: none !important;
+    }
+}

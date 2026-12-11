@@ -2183,7 +2183,7 @@ paths:
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "409":
-                    description: The type is inactive, the period overlaps other leave or logged weekday work, the balance is not enough, a paid day falls into a CLOSED or PAID payroll, or a concurrent change conflicted.
+                    description: The type is inactive, the period overlaps other leave or logged weekday work, the balance is not enough, the yearly limit of the type would be exceeded in a year the period touches (pending, approved and completed requests count; the message names the year and the days left), a paid day falls into a CLOSED or PAID payroll, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -2275,7 +2275,7 @@ paths:
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "409":
-                    description: The request is not pending or is your own, the type is inactive, work is logged on a weekday of it, the balance is not enough, a paid day falls into a CLOSED or PAID payroll, or a concurrent change conflicted.
+                    description: The request is not pending or is your own, the type is inactive, work is logged on a weekday of it, the balance is not enough, the yearly limit would be exceeded by approved and completed requests (other pending ones do not block), a paid day falls into a CLOSED or PAID payroll, or a concurrent change conflicted.
                     content:
                         application/json:
                             schema:
@@ -2410,7 +2410,7 @@ paths:
             summary: Change the leave policy of a LEAVE type
             tags:
                 - Time Types
-            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Only LEAVE types have a policy (WORK responds 422). Fields that are sent are merged into the current policy and the result is checked as a whole (422 when inconsistent). Leaving fields out follows a switch-off, so hasBalance false also clears initialGrant, accrualAmount, the accrual schedule and allowNegativeBalance, accrualAmount 0 clears the schedule, and isPaid false sets payMultiplier to 0. The policy changes in place, and accruals already recorded are never rewritten. In the same transaction, balances of the type are first accrued under the old policy; a changed accrual schedule then counts from the last period the old schedule completed (or from today when the old policy did not accrue), and a new or increased initialGrant applies only to employees whose balance opens afterwards (new employees); current employees keep what they had. A CUSTOM interval in the UI is sent as accrualInterval days with accrualUnit DAY.
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required. Only LEAVE types have a policy (WORK responds 422). Fields that are sent are merged into the current policy and the result is checked as a whole (422 when inconsistent). Leaving fields out follows a switch-off, so hasBalance false also clears initialGrant, accrualAmount, the accrual schedule and allowNegativeBalance, accrualAmount 0 clears the schedule, and isPaid false sets payMultiplier to 0, while hasBalance true drops yearlyLimit. The policy changes in place, and accruals already recorded are never rewritten. In the same transaction, balances of the type are first accrued under the old policy; a changed accrual schedule then counts from the last period the old schedule completed (or from today when the old policy did not accrue), and a new or increased initialGrant applies only to employees whose balance opens afterwards (new employees); current employees keep what they had. A CUSTOM interval in the UI is sent as accrualInterval days with accrualUnit DAY.
             security:
                 - cookieAuth: []
             parameters:
@@ -2497,6 +2497,14 @@ paths:
                                     minimum: 0
                                     maximum: 999.99
                                     multipleOf: 0.01
+                                yearlyLimit:
+                                    type: number
+                                    nullable: true
+                                    minimum: 0
+                                    exclusiveMinimum: true
+                                    maximum: 9999.99
+                                    multipleOf: 0.01
+                                    description: Only for a type without a balance (422 otherwise); null removes the limit. Switching hasBalance on drops it. Requests already sent are not touched.
                             additionalProperties: false
     /projects/{projectId}/time-types:
         get:
@@ -6398,6 +6406,7 @@ components:
                 - allowNegativeBalance
                 - isPaid
                 - payMultiplier
+                - yearlyLimit
                 - updatedAt
             properties:
                 hasBalance:
@@ -6424,6 +6433,10 @@ components:
                 payMultiplier:
                     type: number
                     description: Paid leave counts 8 hours a day at the hourly rate times this; 0 when unpaid.
+                yearlyLimit:
+                    type: number
+                    nullable: true
+                    description: Types without a balance only. Mon–Fri days one employee may hold per calendar year in pending, approved and completed requests; a request crossing New Year counts in each year. null means no limit.
                 updatedAt:
                     type: string
                     format: date-time

@@ -19,13 +19,15 @@ import {
     startOfLocalDay,
     todayLocal,
     workingDays,
+    workingDaysInYear,
 } from "#utils/leave-accrual.util.js";
 import { payrollMonthOfDate } from "#utils/payroll-month.util.js";
 import { WORKING_TIME_ZONE } from "#utils/working-hours.util.js";
 
 import { LEAVE_REQUEST_MAX_SPAN_DAYS, LEAVE_REQUEST_MESSAGES } from "./leave-request.constants.js";
-import { leaveRequestRepository } from "./leave-request.repository.js";
+import { ACTIVE_LEAVE_STATUSES, leaveRequestRepository } from "./leave-request.repository.js";
 
+import type { LeaveRequestStatus } from "@prisma/client";
 import type { EmployeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
 import type { CalendarUndo, EventService } from "#modules/events/event.service.js";
 import type { HierarchyService } from "#modules/hierarchy/hierarchy.service.js";
@@ -44,6 +46,9 @@ type Actor = Pick<JWT, "userId" | "role" | "companyId">;
 type Tx = Prisma.TransactionClient;
 type Period = { startDate: Temporal.PlainDate; endDate: Temporal.PlainDate };
 type LeaveType = NonNullable<Awaited<ReturnType<LeaveRequestRepository["getLeaveType"]>>>;
+
+// On approval only requests that already hold their days count against the yearly limit.
+const YEARLY_LIMIT_APPROVED_STATUSES: LeaveRequestStatus[] = ["APPROVED", "COMPLETED"];
 
 // Paid leave days go into payroll; unpaid ones never touch it.
 function isPaid(type: LeaveType) {
@@ -113,6 +118,16 @@ export class LeaveRequestService {
             await this.assertBalance(
                 actor.companyId,
                 { employeeId, timeTypeId: data.timeTypeId, days },
+                null,
+                tx,
+            );
+            // Pending requests hold their days too, so several requests cannot add up past it.
+            await this.assertYearlyLimit(
+                actor.companyId,
+                type,
+                { employeeId, timeTypeId: data.timeTypeId },
+                period,
+                ACTIVE_LEAVE_STATUSES,
                 null,
                 tx,
             );
@@ -213,6 +228,17 @@ export class LeaveRequestService {
             );
             await this.assertNoWorkTime(actor.companyId, request.employeeId, period, tx);
             await this.assertBalance(actor.companyId, request, request.id, tx);
+            // The limit may have been lowered since the request was sent; other pending requests
+            // do not block this one, they are checked when they are approved themselves.
+            await this.assertYearlyLimit(
+                actor.companyId,
+                type,
+                request,
+                period,
+                YEARLY_LIMIT_APPROVED_STATUSES,
+                request.id,
+                tx,
+            );
 
             const changed = await this.repository.transition(
                 actor.companyId,
@@ -446,6 +472,55 @@ export class LeaveRequestService {
         );
         const available = Number(balance?.balance.toString() ?? 0) - reserved;
         if (available < request.days) conflict(LEAVE_REQUEST_MESSAGES.INSUFFICIENT_BALANCE);
+    }
+
+    // A type without a balance may cap the Mon–Fri days taken per calendar year; a request that
+    // crosses New Year is checked against each year it touches.
+    private async assertYearlyLimit(
+        companyId: string,
+        type: LeaveType,
+        request: { employeeId: string; timeTypeId: string },
+        period: Period,
+        statuses: LeaveRequestStatus[],
+        exceptId: string | null,
+        tx: Tx,
+    ) {
+        const limitValue = type.leavePolicy?.yearlyLimit;
+        if (limitValue === null || limitValue === undefined) return;
+        const limit = Number(limitValue.toString());
+
+        const firstYear = period.startDate.year;
+        const lastYear = period.endDate.year;
+        const others = await this.repository.getRequestsInRange(
+            companyId,
+            { employeeId: request.employeeId, timeTypeId: request.timeTypeId },
+            statuses,
+            {
+                from: dateToDb(Temporal.PlainDate.from({ year: firstYear, month: 1, day: 1 })),
+                to: dateToDb(Temporal.PlainDate.from({ year: lastYear, month: 12, day: 31 })),
+            },
+            exceptId,
+            tx,
+        );
+
+        for (let year = firstYear; year <= lastYear; year++) {
+            const taken = others.reduce(
+                (sum, other) =>
+                    sum +
+                    workingDaysInYear(dateFromDb(other.startDate), dateFromDb(other.endDate), year),
+                0,
+            );
+            const requested = workingDaysInYear(period.startDate, period.endDate, year);
+            if (taken + requested > limit) {
+                conflict(
+                    LEAVE_REQUEST_MESSAGES.yearlyLimitExceeded(
+                        year,
+                        limit,
+                        Math.max(limit - taken, 0),
+                    ),
+                );
+            }
+        }
     }
 
     // The direct manager reviews; an employee without one is reviewed by an OWNER. Nobody

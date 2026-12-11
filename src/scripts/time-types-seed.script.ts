@@ -17,8 +17,8 @@ type SystemTimeType =
     | { codeName: string; type: "WORK"; name: string; defaultMultiplier: number }
     | { codeName: string; type: "LEAVE"; name: string; leavePolicy: SystemLeavePolicy };
 
-// New companies start without grants or accrual; each company sets its own through the leave
-// policy API.
+// New companies start without grants, accrual or yearly limits; each company sets its own
+// through the leave policy API.
 const NO_ACCRUAL = {
     initialGrant: 0,
     accrualAmount: 0,
@@ -30,7 +30,7 @@ const NO_BALANCE = { hasBalance: false, ...NO_ACCRUAL } as const;
 
 // System types every company gets. codeName is the stable identity: names may be edited later,
 // so the seed never matches by name and never changes an existing type or policy. The leave
-// policies are product defaults, not legal requirements.
+// policies are neutral starting points; each company configures its own.
 export const SYSTEM_TIME_TYPES: readonly SystemTimeType[] = [
     { codeName: "work", type: "WORK", name: "Work", defaultMultiplier: 1.0 },
     { codeName: "overtime_work", type: "WORK", name: "Overtime Work", defaultMultiplier: 2.0 },

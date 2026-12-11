@@ -817,11 +817,311 @@ if (root) {
             form.elements.endTime.value = ALL_DAY_END;
         }
     }
+    /* Custom dropdowns for the dialog selects. The native <select> stays hidden as the form's
+       value and the source of "change"; the button and listbox mirror it, so code that sets
+       .value or resets the form calls sync(). Options may carry data-badge and data-hint. */
+    const dropdowns = [];
+    function customSelect(select) {
+        const wrap = select.closest(".cal-select-wrap");
+        const listId = `${select.name}-listbox`;
+        select.classList.add("cal-select-native");
+        select.tabIndex = -1;
+        select.setAttribute("aria-hidden", "true");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cal-input cal-dropdown-button";
+        button.setAttribute("aria-haspopup", "listbox");
+        button.setAttribute("aria-expanded", "false");
+        button.setAttribute("aria-controls", listId);
+        const labelId = select.closest(".cal-field")?.querySelector(".cal-label")?.id;
+        if (labelId) button.setAttribute("aria-labelledby", `${labelId} ${listId}-value`);
+        const value = document.createElement("span");
+        value.className = "cal-dropdown-value";
+        value.id = `${listId}-value`;
+        button.append(value);
+        const list = document.createElement("ul");
+        list.className = "cal-dropdown-list";
+        list.id = listId;
+        list.tabIndex = -1;
+        list.hidden = true;
+        list.setAttribute("role", "listbox");
+        if (labelId) list.setAttribute("aria-labelledby", labelId);
+        wrap.classList.add("is-custom");
+        wrap.append(button, list);
+        let active = -1;
+
+        const content = (option, withHint) => {
+            const parts = [];
+            const name = document.createElement("span");
+            name.className = "cal-dropdown-name";
+            name.textContent = option.textContent;
+            parts.push(name);
+            if (option.dataset.badge) {
+                const badge = document.createElement("span");
+                badge.className = `cal-dropdown-badge${option.dataset.badgeTone ? ` is-${option.dataset.badgeTone}` : ""}`;
+                badge.textContent = option.dataset.badge;
+                parts.push(badge);
+            }
+            if (withHint && option.dataset.hint) {
+                const hint = document.createElement("small");
+                hint.className = "cal-dropdown-hint";
+                hint.textContent = option.dataset.hint;
+                parts.push(hint);
+            }
+            return parts;
+        };
+        function sync() {
+            const options = [...select.options];
+            list.replaceChildren(
+                ...options.map((option, index) => {
+                    const item = document.createElement("li");
+                    item.id = `${listId}-${index}`;
+                    item.className = "cal-dropdown-option";
+                    item.dataset.index = String(index);
+                    item.setAttribute("role", "option");
+                    item.setAttribute("aria-selected", String(option.selected));
+                    item.style.setProperty("--i", String(index));
+                    const check = document.createElement("span");
+                    check.className = "cal-dropdown-check";
+                    check.setAttribute("aria-hidden", "true");
+                    item.append(...content(option, true), check);
+                    return item;
+                }),
+            );
+            const current = select.selectedOptions[0];
+            if (current) value.replaceChildren(...content(current, false));
+            else value.textContent = "Choose…";
+            value.classList.toggle("is-placeholder", !current);
+            button.disabled = options.length === 0;
+            if (!list.hidden) setActive(Math.max(select.selectedIndex, 0));
+        }
+        function setActive(index) {
+            active = index;
+            list.querySelectorAll(".cal-dropdown-option").forEach((item, itemIndex) =>
+                item.classList.toggle("is-active", itemIndex === index),
+            );
+            const item = list.children[index];
+            if (item) {
+                list.setAttribute("aria-activedescendant", item.id);
+                item.scrollIntoView({ block: "nearest" });
+            }
+        }
+        function open() {
+            if (button.disabled || !list.hidden) return;
+            dropdowns.forEach((dropdown) => dropdown.close(false));
+            list.hidden = false;
+            button.setAttribute("aria-expanded", "true");
+            wrap.classList.add("is-open");
+            // Open upwards when the dialog has no room below the button.
+            const box = select.closest("dialog")?.getBoundingClientRect();
+            const rect = button.getBoundingClientRect();
+            const height = list.offsetHeight + 8;
+            const bottom = box ? box.bottom : window.innerHeight;
+            const top = box ? box.top : 0;
+            wrap.classList.toggle(
+                "opens-up",
+                rect.bottom + height > bottom && rect.top - height > top,
+            );
+            setActive(Math.max(select.selectedIndex, 0));
+            list.focus();
+        }
+        function close(focusButton = true) {
+            if (list.hidden) return;
+            list.hidden = true;
+            list.removeAttribute("aria-activedescendant");
+            button.setAttribute("aria-expanded", "false");
+            wrap.classList.remove("is-open");
+            if (focusButton) button.focus();
+        }
+        function choose(index) {
+            if (index < 0 || index >= select.options.length) return;
+            const changed = select.selectedIndex !== index;
+            select.selectedIndex = index;
+            sync();
+            close();
+            if (changed) select.dispatchEvent(new window.Event("change", { bubbles: true }));
+        }
+
+        button.addEventListener("click", () => (list.hidden ? open() : close()));
+        button.addEventListener("keydown", (event) => {
+            if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) {
+                event.preventDefault();
+                open();
+            }
+        });
+        list.addEventListener("keydown", (event) => {
+            const last = select.options.length - 1;
+            const moves = {
+                ArrowDown: Math.min(active + 1, last),
+                ArrowUp: Math.max(active - 1, 0),
+                Home: 0,
+                End: last,
+            };
+            if (event.key in moves) {
+                event.preventDefault();
+                setActive(moves[event.key]);
+            } else if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                choose(active);
+            } else if (event.key === "Escape") {
+                // Only the list closes; the dialog stays open.
+                event.preventDefault();
+                event.stopPropagation();
+                close();
+            } else if (event.key === "Tab") close(false);
+        });
+        list.addEventListener("pointermove", (event) => {
+            const item = event.target.closest(".cal-dropdown-option");
+            if (item && Number(item.dataset.index) !== active)
+                setActive(Number(item.dataset.index));
+        });
+        list.addEventListener("click", (event) => {
+            const item = event.target.closest(".cal-dropdown-option");
+            if (item) choose(Number(item.dataset.index));
+        });
+        document.addEventListener("pointerdown", (event) => {
+            if (!wrap.contains(event.target)) close(false);
+        });
+        select.addEventListener("change", sync);
+        new window.MutationObserver(sync).observe(select, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+        });
+        sync();
+        const dropdown = { sync, close, button };
+        dropdowns.push(dropdown);
+        return dropdown;
+    }
+    const leaveTypeDropdown = customSelect(form.elements.timeTypeId);
+    const zoneDropdown = customSelect(form.elements.timeZone);
+
     /* Absences are leave requests: the form sends one for approval instead of creating an
        event, and the absence appears in the calendar once the request is approved. */
     let leaveMode = false;
     let leaveTypes = null;
     const leaveTypeField = document.querySelector("#leave-type-field");
+    const leaveSummaryEl = document.querySelector("#leave-summary");
+    // Per type: a balance (available days), a yearly limit (days left) or only days used.
+    const leaveSummary = (() => {
+        try {
+            return JSON.parse(
+                document.querySelector("#calendar-leave-bootstrap")?.textContent || "null",
+            );
+        } catch {
+            return null;
+        }
+    })();
+    const formatDays = (value) => String(Number(Number(value).toFixed(2)));
+    const daysLabel = (value) => `${formatDays(value)} ${Number(value) === 1 ? "day" : "days"}`;
+    // Mon–Fri days of [from, to], optionally only those of one year: the unit leave counts in.
+    function leaveWeekdays(from, to, year) {
+        let count = 0;
+        const day = new Date(`${from}T00:00:00Z`);
+        const end = new Date(`${to}T00:00:00Z`);
+        while (day <= end) {
+            const weekday = day.getUTCDay();
+            if (weekday !== 0 && weekday !== 6 && (!year || day.getUTCFullYear() === year))
+                count += 1;
+            day.setUTCDate(day.getUTCDate() + 1);
+        }
+        return count;
+    }
+    function requestedLeave() {
+        const from = form.elements.date.value;
+        const to = form.elements.endDate.value || from;
+        const year = leaveSummary?.year;
+        if (!from || to < from) return { days: 0, inYear: 0 };
+        return { days: leaveWeekdays(from, to), inYear: leaveWeekdays(from, to, year) };
+    }
+    // Why the request may not be sent: more than the balance of a type that may not go
+    // negative, or past a yearly limit. The server refuses it too (409); this saves the trip.
+    let leaveBlock = "";
+    function blockLeave(message) {
+        leaveBlock = message;
+        document.querySelector("#save-event").disabled = Boolean(message);
+        if (!message && form.querySelector('[data-field="time"].is-invalid'))
+            setFieldError("time", "");
+    }
+    function renderLeaveSummary() {
+        if (!leaveSummaryEl) return;
+        const info = leaveSummary?.types?.[form.elements.timeTypeId.value];
+        leaveSummaryEl.hidden = !leaveMode || !info;
+        if (leaveSummaryEl.hidden) {
+            blockLeave("");
+            return;
+        }
+        const year = leaveSummary.year;
+        const requested = requestedLeave();
+        const stats = [];
+        let note = "";
+        let warning = false;
+        if (info.kind === "balance") {
+            stats.push(
+                ["Available", daysLabel(info.available)],
+                ["Pending", daysLabel(info.pending)],
+            );
+            warning = !info.allowNegative && requested.days > info.available;
+            note = warning
+                ? `You can't request more than your available ${daysLabel(info.available)}.`
+                : info.allowNegative
+                  ? "This leave can be taken in advance."
+                  : "";
+        } else if (info.kind === "limit") {
+            stats.push(
+                [`Left in ${year}`, `${formatDays(info.left)} of ${formatDays(info.limit)}`],
+                ["Pending", daysLabel(info.pending)],
+            );
+            warning = requested.inYear > info.left;
+            note = warning
+                ? `You can't go over the ${year} limit: only ${daysLabel(info.left)} left.`
+                : `Yearly limit of ${daysLabel(info.limit)}, pending requests included.`;
+        } else {
+            stats.push([`Used in ${year}`, daysLabel(info.taken)], ["Limit", "None"]);
+        }
+        stats.push(["This request", daysLabel(requested.days)]);
+        const nodes = stats.map(([label, value], index) => {
+            const item = document.createElement("div");
+            item.className = `leave-form-stat${index === stats.length - 1 ? " is-request" : ""}`;
+            const caption = document.createElement("span");
+            caption.textContent = label;
+            const strong = document.createElement("strong");
+            strong.textContent = value;
+            item.append(caption, strong);
+            return item;
+        });
+        if (note) {
+            const text = document.createElement("p");
+            text.className = "leave-form-note";
+            text.textContent = `${note} Weekdays only.`;
+            nodes.push(text);
+        }
+        leaveSummaryEl.replaceChildren(...nodes);
+        leaveSummaryEl.classList.toggle("is-warning", warning);
+        blockLeave(warning ? note : "");
+    }
+    // One line per type in the dropdown: what is free before choosing it.
+    function leaveHint(timeTypeId) {
+        const info = leaveSummary?.types?.[timeTypeId];
+        if (!info) return "";
+        if (info.kind === "balance") return `${daysLabel(info.available)} available`;
+        if (info.kind === "limit")
+            return `${formatDays(info.left)} of ${daysLabel(info.limit)} left in ${leaveSummary.year}`;
+        return `No limit · ${daysLabel(info.taken)} used in ${leaveSummary.year}`;
+    }
+    // A sent request holds its days as pending until it is reviewed.
+    function holdLeave(timeTypeId, requested) {
+        const info = leaveSummary?.types?.[timeTypeId];
+        if (!info) return;
+        if (info.kind === "balance") info.pending += requested.days;
+        else info.pending += requested.inYear;
+        if (info.kind === "limit") info.left = Math.max(info.left - requested.inYear, 0);
+    }
+    form.elements.timeTypeId.addEventListener("change", renderLeaveSummary);
+    ["date", "endDate"].forEach((name) => {
+        form.elements[name].addEventListener("change", renderLeaveSummary);
+        form.elements[name].addEventListener("input", renderLeaveSummary);
+    });
     async function loadLeaveTypes() {
         if (!leaveTypes) {
             const result = await request("/api/time-types");
@@ -840,10 +1140,16 @@ if (root) {
                 const option = document.createElement("option");
                 option.value = type.id;
                 option.textContent = type.name;
+                const isPaid = Boolean(type.leavePolicy?.isPaid);
+                option.dataset.badge = isPaid ? "Paid" : "Unpaid";
+                option.dataset.badgeTone = isPaid ? "paid" : "unpaid";
+                const hint = leaveHint(type.id);
+                if (hint) option.dataset.hint = hint;
                 select.append(option);
             }
             if (types.length === 0)
                 showFormAlert("No leave types", "This kind of absence is not available.");
+            renderLeaveSummary();
         } catch {
             showFormAlert("Failed to load leave types", "Something went wrong. Please try again.");
         }
@@ -857,7 +1163,11 @@ if (root) {
         form.elements.allDay.closest(".cal-check").hidden = enabled;
         if (enabled) {
             form.elements.timeZone.value = timeZone;
+            zoneDropdown.sync();
             fillLeaveTypes(eventType);
+        } else {
+            if (leaveSummaryEl) leaveSummaryEl.hidden = true;
+            blockLeave("");
         }
     }
 
@@ -881,6 +1191,8 @@ if (root) {
             labelZones();
         }
         form.elements.timeZone.value = eventZone;
+        zoneDropdown.sync();
+        leaveTypeDropdown.sync();
         const allDay = event ? isAllDay(event) : isAbsence(eventType);
         if (event) {
             const [startDate, startTime] = localInput(event.startsAt, eventZone).split("T");
@@ -935,12 +1247,15 @@ if (root) {
         } else if (values.endDate < values.date) {
             setFieldError("time", "End date must be on or after the start date");
             valid = false;
+        } else if (leaveBlock) {
+            setFieldError("time", leaveBlock);
+            valid = false;
         } else setFieldError("time", "");
         return valid;
     }
     async function submitLeave(values) {
         if (!validateLeave(values)) {
-            form.querySelector(".is-invalid select, .is-invalid input")?.focus();
+            form.querySelector(".is-invalid .cal-dropdown-button, .is-invalid input")?.focus();
             return;
         }
         const button = document.querySelector("#save-event");
@@ -948,6 +1263,7 @@ if (root) {
         button.setAttribute("aria-busy", "true");
         try {
             const comment = values.description.trim();
+            const requested = requestedLeave();
             await request("/api/leave-requests", {
                 method: "POST",
                 body: JSON.stringify({
@@ -957,6 +1273,7 @@ if (root) {
                     ...(comment ? { comment } : {}),
                 }),
             });
+            holdLeave(values.timeTypeId, requested);
             dialog.close();
             showToast(
                 "success",
@@ -969,7 +1286,7 @@ if (root) {
                 error.message || "Something went wrong. Please try again.",
             );
         } finally {
-            button.disabled = false;
+            button.disabled = Boolean(leaveBlock);
             button.removeAttribute("aria-busy");
         }
     }
@@ -1121,6 +1438,7 @@ if (root) {
         if (event.target === dialog) dialog.close();
     });
     dialog.addEventListener("close", () => {
+        dropdowns.forEach((dropdown) => dropdown.close(false));
         editing = null;
     });
     document

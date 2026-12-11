@@ -1,0 +1,137 @@
+{# Leave bank of the signed-in employee: balances, own requests and the balance history. #}
+<section id="leave-bank" class="profile-card card leave-bank" aria-labelledby="leave-bank-title">
+  <header class="section-heading leave-bank-heading">
+    <div class="leave-bank-title">
+      <span class="leave-bank-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V10l8-6 8 6v10"/><path d="M9 20v-6h6v6"/><path d="M3 20h18"/></svg></span>
+      <div><h2 id="leave-bank-title">Leave bank</h2><p>Your time-off balances, requests and how they changed</p></div>
+    </div>
+    <a class="primary-button leave-request-link" href="/calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Request leave</a>
+  </header>
+
+  {% set counted = leaveBank.limited.concat(leaveBank.unlimited) %}
+  {% if leaveBank.banks.length or counted.length %}
+  <div class="leave-balance-carousel" data-scroll-start="true" data-scroll-end="true">
+  <button type="button" class="leave-carousel-button is-prev" aria-label="Previous balances" aria-controls="leave-balance-grid" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+  <ul class="leave-balance-grid" id="leave-balance-grid" aria-label="Leave balances" tabindex="0">
+    {% for bank in leaveBank.banks %}
+    <li class="leave-balance-card{% if bank.isNegative %} is-negative{% endif %}" style="--i: {{ loop.index0 }}" data-time-type-id="{{ bank.timeTypeId }}" data-balance="{{ bank.balance }}" data-reserved="{{ bank.reserved }}" data-pending="{{ bank.pending }}">
+      <div class="leave-balance-top">
+        <h3>{{ bank.name }}</h3>
+        <span class="leave-pay-badge{% if not bank.isPaid %} is-unpaid{% endif %}">{{ "Paid" if bank.isPaid else "Unpaid" }}</span>
+      </div>
+      <p class="leave-balance-value"><strong data-count-to="{{ bank.availableValue }}">{{ bank.available }}</strong><span>days available</span></p>
+      <div class="leave-meter" role="progressbar" aria-label="{{ bank.name }}: share of the balance still free" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ bank.percent }}"><span style="--fill: {{ bank.percent }}%"></span></div>
+      <dl class="leave-balance-stats">
+        <div><dt>Balance</dt><dd data-stat="balance">{{ bank.balance }}</dd></div>
+        <div><dt>Booked</dt><dd data-stat="reserved">{{ bank.reserved }}</dd></div>
+        <div><dt>Pending</dt><dd data-stat="pending">{{ bank.pending }}</dd></div>
+      </dl>
+      <p class="leave-balance-accrual">
+        {% if bank.accrual %}<span class="leave-accrual-rate">{{ bank.accrual }}</span>{% else %}<span>No regular accrual</span>{% endif %}
+        {% if bank.nextAccrual %}<span>Next: {{ bank.nextAccrual }}</span>{% endif %}
+      </p>
+      {% if bank.allowNegative %}<p class="leave-balance-note">Can be used in advance</p>{% endif %}
+    </li>
+    {% endfor %}
+    {# Types without a balance count this year's days: against a limit when the company set one. #}
+    {% for type in counted %}
+    {% set hasLimit = type.limit !== null %}
+    <li class="leave-balance-card is-counted{% if type.isExhausted %} is-exhausted{% endif %}" style="--i: {{ leaveBank.banks.length + loop.index0 }}" data-time-type-id="{{ type.timeTypeId }}" data-taken="{{ type.taken }}" data-pending="{{ type.pending }}"{% if hasLimit %} data-limit="{{ type.limit }}"{% endif %}>
+      <div class="leave-balance-top">
+        <h3>{{ type.name }}</h3>
+        <span class="leave-pay-badge{% if not type.isPaid %} is-unpaid{% endif %}">{{ "Paid" if type.isPaid else "Unpaid" }}</span>
+      </div>
+      {% if hasLimit %}
+      <p class="leave-balance-value"><strong data-count-to="{{ type.leftValue }}">{{ type.left }}</strong><span>days left in {{ leaveBank.year }}</span></p>
+      <div class="leave-meter" role="progressbar" aria-label="{{ type.name }}: share of the {{ leaveBank.year }} limit still free" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ type.percent }}"><span style="--fill: {{ type.percent }}%"></span></div>
+      {% else %}
+      <p class="leave-balance-value"><strong data-count-to="{{ type.taken }}">{{ type.taken }}</strong><span>days used in {{ leaveBank.year }}</span></p>
+      <div class="leave-meter is-open" aria-hidden="true"><span style="--fill: 0%"></span></div>
+      {% endif %}
+      <dl class="leave-balance-stats">
+        <div><dt>Limit</dt><dd>{{ type.limitLabel if hasLimit else "None" }}</dd></div>
+        <div><dt>Used</dt><dd data-stat="taken">{{ type.taken }}</dd></div>
+        <div><dt>Pending</dt><dd data-stat="pending">{{ type.pending }}</dd></div>
+      </dl>
+      <p class="leave-balance-accrual">
+        {% if hasLimit %}<span>Yearly limit</span><span>Resets: {{ leaveBank.resetsOn }}</span>{% else %}<span>No yearly limit</span>{% endif %}
+      </p>
+    </li>
+    {% endfor %}
+  </ul>
+  <button type="button" class="leave-carousel-button is-next" aria-label="Next balances" aria-controls="leave-balance-grid" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+  </div>
+  {% else %}
+  <p class="leave-empty">No leave types yet. They appear once your company sets up leave.</p>
+  {% endif %}
+
+  <div class="leave-accordion">
+    <section class="leave-accordion-item" data-open="{{ 'true' if leaveBank.activeRequestCount else 'false' }}">
+      <h3><button type="button" class="leave-accordion-trigger" aria-expanded="{{ 'true' if leaveBank.activeRequestCount else 'false' }}" aria-controls="leave-requests-panel" id="leave-requests-trigger">
+        <span>My requests</span>
+        <span class="leave-count" data-active-count>{{ leaveBank.activeRequestCount }} active</span>
+        <svg class="leave-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+      </button></h3>
+      <div class="leave-accordion-panel" id="leave-requests-panel" role="region" aria-labelledby="leave-requests-trigger"{% if not leaveBank.activeRequestCount %} inert{% endif %}>
+        <div class="leave-accordion-inner">
+          {% if leaveBank.requests.length %}
+          <ul class="leave-request-list">
+            {% for request in leaveBank.requests %}
+            <li class="leave-request" data-id="{{ request.id }}" data-time-type-id="{{ request.timeTypeId }}" data-status="{{ request.status }}" data-days="{{ request.days }}" data-used-days="{{ request.usedDays }}" data-days-this-year="{{ request.daysThisYear }}">
+              <div class="leave-request-main">
+                <strong>{{ request.name }}</strong>
+                <span>{{ request.period }} · {{ request.daysLabel }}</span>
+                {% if request.rejectionReason %}<small class="leave-request-reason">Rejected: {{ request.rejectionReason }}</small>{% elif request.comment %}<small>{{ request.comment }}</small>{% endif %}
+              </div>
+              <span class="leave-status leave-status-{{ request.status | lower }}">{{ request.statusLabel }}</span>
+              {% if request.cancellable %}<button type="button" class="secondary-button leave-cancel-button" data-cancel>Cancel</button>{% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="leave-empty">You have not requested leave yet.</p>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <section class="leave-accordion-item" data-open="false">
+      <h3><button type="button" class="leave-accordion-trigger" aria-expanded="false" aria-controls="leave-history-panel" id="leave-history-trigger">
+        <span>Balance history</span>
+        <svg class="leave-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+      </button></h3>
+      <div class="leave-accordion-panel" id="leave-history-panel" role="region" aria-labelledby="leave-history-trigger" inert>
+        <div class="leave-accordion-inner">
+          {% if leaveBank.banks.length > 1 %}
+          <label class="leave-history-filter">Type
+            <select id="leave-history-type">
+              <option value="">All types</option>
+              {% for bank in leaveBank.banks %}<option value="{{ bank.timeTypeId }}">{{ bank.name }}</option>{% endfor %}
+            </select>
+          </label>
+          {% endif %}
+          <ul class="leave-history-list" id="leave-history-list" data-limit="{{ leaveBank.transactionsLimit }}" aria-live="polite">
+            {% for item in leaveBank.transactions %}
+            <li class="leave-history-row is-{{ item.kind }}">
+              <span class="leave-history-amount">{{ item.amount }}</span>
+              <div><strong>{{ item.description }}</strong><small>{{ item.name }}</small></div>
+              <time>{{ item.date }}</time>
+            </li>
+            {% else %}
+            <li class="leave-empty">No balance changes yet.</li>
+            {% endfor %}
+          </ul>
+          <button type="button" class="secondary-button leave-history-more" id="leave-history-more"{% if not leaveBank.transactionsHasNext %} hidden{% endif %}>Show more</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>
+<p id="leave-bank-toast" class="profile-toast" role="status" aria-live="polite" hidden></p>
+<dialog id="leave-cancel-dialog" class="leave-dialog" aria-labelledby="leave-cancel-title">
+  <form method="dialog">
+    <h3 id="leave-cancel-title">Cancel this leave request?</h3>
+    <p id="leave-cancel-text">Days already taken are not returned.</p>
+    <div class="leave-dialog-actions"><button class="secondary-button" value="keep">Keep request</button><button class="primary-button leave-danger-button" value="confirm">Cancel request</button></div>
+  </form>
+</dialog>

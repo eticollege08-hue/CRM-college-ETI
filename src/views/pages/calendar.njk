@@ -96,11 +96,12 @@
       <small class="cal-error" data-error-for="title"></small>
     </label>
 
-    <label class="cal-field" data-field="leaveType" id="leave-type-field" hidden>
-      <span class="cal-label">Leave type <em>*</em></span>
+    <div class="cal-field" data-field="leaveType" id="leave-type-field" hidden>
+      <span class="cal-label" id="leave-type-label">Leave type <em>*</em></span>
       <span class="cal-select-wrap"><select name="timeTypeId" class="cal-input cal-select"></select></span>
       <small class="cal-error" data-error-for="leaveType"></small>
-    </label>
+    </div>
+    <div class="leave-form-summary" id="leave-summary" aria-live="polite" hidden></div>
 
     <div class="cal-field" data-field="time">
       <span class="cal-label">Date and time <em>*</em></span>
@@ -115,10 +116,10 @@
       <small class="cal-error" data-error-for="time"></small>
     </div>
 
-    <label class="cal-field event-zone-field">
-      <span class="cal-label">Time zone <em>*</em></span>
+    <div class="cal-field event-zone-field">
+      <span class="cal-label" id="time-zone-label">Time zone <em>*</em></span>
       <span class="cal-select-wrap"><select name="timeZone" class="cal-input cal-select" required><option value="{{ timeZone }}">{{ timeZone }}</option><option value="UTC">UTC</option><option value="Europe/London">Europe/London</option><option value="America/New_York">America/New_York</option></select></span>
-    </label>
+    </div>
 
     <label class="cal-field">
       <span class="cal-label">Description</span>
@@ -222,5 +223,6 @@
     </div>
   </form>
 </dialog>
+<script id="calendar-leave-bootstrap" type="application/json">{{ leaveBootstrap | safe }}</script>
 <script id="calendar-rooms-bootstrap" type="application/json">{{ { rooms: rooms, roomTags: roomTags } | dump | safe }}</script>
 {% endblock %}

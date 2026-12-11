@@ -1,13 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { calendarPageController } from "../../src/modules/calendar-ssr/calendar-ssr.controller.js";
+import { leaveFormSummary } from "../../src/modules/auth-ssr/auth-ssr.leave-bank.js";
 import { authPageService } from "../../src/modules/auth-ssr/auth-ssr.service.js";
 import { calendarPageService } from "../../src/modules/calendar-ssr/calendar-ssr.service.js";
 
 import type { Request, Response } from "express";
 
 vi.mock("../../src/modules/auth-ssr/auth-ssr.service.js", () => ({
-    authPageService: { getProfilePageData: vi.fn() },
+    authPageService: { getProfilePageData: vi.fn(), getLeaveBankData: vi.fn() },
+}));
+vi.mock("../../src/modules/auth-ssr/auth-ssr.leave-bank.js", () => ({
+    leaveFormSummary: vi.fn(),
 }));
 vi.mock("../../src/modules/calendar-ssr/calendar-ssr.service.js", () => ({
     calendarPageService: { getPageData: vi.fn() },
@@ -51,9 +55,18 @@ describe("calendarPageController", () => {
         };
         vi.mocked(authPageService.getProfilePageData).mockResolvedValue(payload);
         vi.mocked(calendarPageService.getPageData).mockResolvedValue(calendarData);
+        const bank = { year: 2026 } as Awaited<ReturnType<typeof authPageService.getLeaveBankData>>;
+        vi.mocked(authPageService.getLeaveBankData).mockResolvedValue(bank);
+        // A type name may hold markup: the bootstrap must not close its <script>.
+        vi.mocked(leaveFormSummary).mockReturnValue({
+            year: 2026,
+            types: { type: { kind: "none", name: "</script>" } },
+        });
         const expectedPayload = {
             ...payload,
             ...calendarData,
+            leaveBootstrap:
+                '{"year":2026,"types":{"type":{"kind":"none","name":"\\u003c/script>"}}}',
             accountId: "account",
             css: "calendar",
             js: "calendar",
@@ -70,6 +83,11 @@ describe("calendarPageController", () => {
             },
             { userId: "account" },
         );
+        expect(authPageService.getLeaveBankData).toHaveBeenCalledWith(
+            { userId: "account" },
+            "employee",
+        );
+        expect(leaveFormSummary).toHaveBeenCalledWith(bank);
         expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
         expect(res.render).toHaveBeenCalledWith("pages/calendar", expectedPayload);
     });

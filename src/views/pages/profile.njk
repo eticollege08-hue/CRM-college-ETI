@@ -1,5 +1,6 @@
 {% extends "base/base.njk" %}
 {% block title %}Profile · CRM{% endblock %}
+{% block head %}<link rel="stylesheet" href="/css/leave-bank.css"><script src="/js/leave-bank.js" defer></script>{% endblock %}
 {% block content %}
 {% include "partials/header.njk" %}
 <div class="app-shell profile-shell">
@@ -52,6 +53,7 @@
       </div>
       <p id="profile-save-message" class="profile-toast" role="status" aria-live="polite" hidden></p>
     </form>
+    {% if leaveBank %}{% include "partials/leave-bank.njk" %}{% endif %}
   </main>
 </div>
 {% endblock %}

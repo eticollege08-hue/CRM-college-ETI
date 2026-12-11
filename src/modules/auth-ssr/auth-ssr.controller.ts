@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { getAuthUser } from "#utils/auth-user.util.js";
+
 import { PAGE_PATH } from "./auth-ssr.constants.js";
 import { authPageService } from "./auth-ssr.service.js";
 
@@ -37,7 +39,11 @@ export const authPageController = {
         const accountId = req.user?.userId;
         if (!accountId) return res.redirect("/login");
         const data = await authPageService.getProfilePageData(accountId);
-        res.render(PAGE_PATH.PROFILE, data);
+        const leaveBank = await authPageService.getLeaveBankData(
+            getAuthUser(req),
+            data.profile.employee.id,
+        );
+        res.render(PAGE_PATH.PROFILE, { ...data, leaveBank });
     },
     async comingSoon(req: Request, res: Response, pageTitle: string, activePage: string) {
         const accountId = req.user?.userId;

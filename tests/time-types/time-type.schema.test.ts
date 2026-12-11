@@ -70,6 +70,10 @@ describe("time type schemas", () => {
             expect(leavePolicyUpdateSchema.safeParse({ accrualInterval: 0 }).success).toBe(false);
             expect(leavePolicyUpdateSchema.safeParse({ accrualInterval: 1.5 }).success).toBe(false);
             expect(leavePolicyUpdateSchema.safeParse({ payMultiplier: -0.5 }).success).toBe(false);
+            expect(leavePolicyUpdateSchema.safeParse({ yearlyLimit: 15 }).success).toBe(true);
+            expect(leavePolicyUpdateSchema.safeParse({ yearlyLimit: null }).success).toBe(true);
+            expect(leavePolicyUpdateSchema.safeParse({ yearlyLimit: 0 }).success).toBe(false);
+            expect(leavePolicyUpdateSchema.safeParse({ yearlyLimit: 1.005 }).success).toBe(false);
         });
     });
 });
