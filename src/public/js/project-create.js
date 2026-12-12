@@ -169,6 +169,41 @@
         if (teamDialog instanceof HTMLDialogElement) teamDialog.close();
     });
 
+    const settingValue = (name) => {
+        const input = form.elements.namedItem(name);
+        return input instanceof HTMLInputElement || input instanceof HTMLSelectElement
+            ? input.value.trim()
+            : "";
+    };
+    const readSettings = () => {
+        const isPrivate = form.elements.namedItem("isPrivate");
+        return {
+            billingType: settingValue("billingType") || undefined,
+            currency: settingValue("currency") || undefined,
+            status: settingValue("status") || undefined,
+            clientName: settingValue("clientName") || undefined,
+            clientContact: settingValue("clientContact") || undefined,
+            isPrivate: isPrivate instanceof HTMLInputElement && isPrivate.checked,
+        };
+    };
+
+    // The budget means something different for each billing type, and shows its currency.
+    const billingType = form.querySelector("[data-billing-type]");
+    const budgetTitle = form.querySelector("[data-budget-title]");
+    const currency = form.querySelector("[data-currency]");
+    const currencySymbol = form.querySelector("[data-currency-symbol]");
+    const syncBudgetLabels = () => {
+        if (billingType instanceof HTMLSelectElement && budgetTitle instanceof HTMLElement) {
+            budgetTitle.textContent = billingType.selectedOptions[0]?.dataset.budgetLabel || "";
+        }
+        if (currency instanceof HTMLSelectElement && currencySymbol instanceof HTMLElement) {
+            currencySymbol.textContent = currency.selectedOptions[0]?.dataset.symbol || "";
+        }
+    };
+    billingType?.addEventListener("change", syncBudgetLabels);
+    currency?.addEventListener("change", syncBudgetLabels);
+    syncBudgetLabels();
+
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
         if (
@@ -205,6 +240,7 @@
                 deadline: deadline.value || undefined,
                 links,
                 teamIds: [...selectedTeamIds],
+                ...readSettings(),
             };
             const response = await fetch("/api/projects", {
                 method: "POST",

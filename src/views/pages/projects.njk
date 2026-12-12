@@ -12,7 +12,7 @@
     <nav class="projects-tabs" aria-label="Project filters">
       <button type="button" class="is-active" aria-current="page" data-project-filter="all">All projects <span>({{ projectCounts.all }})</span></button>
       <button type="button" data-project-filter="active">Active <span>({{ projectCounts.active }})</span></button>
-      <button type="button" data-project-filter="disabled">Disabled <span>({{ projectCounts.disabled }})</span></button>
+      <button type="button" data-project-filter="disabled">Not active <span>({{ projectCounts.disabled }})</span></button>
       <span class="projects-tabs-indicator" aria-hidden="true"></span>
     </nav>
     <section class="projects-list" aria-label="Projects">
@@ -25,8 +25,8 @@
             {% elif loop.index0 % 5 == 3 %}<svg viewBox="0 0 24 24"><path d="M6 11h4l2-5 3 12 2-7h3M4 4h16v16H4z"/></svg>
             {% else %}<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>{% endif %}
           </span>
-          <div class="project-copy"><h2><a href="/projects/{{ project.id }}">{{ project.title }}</a></h2><p>{{ project.description }}</p></div>
-          <span class="project-status{% if not project.isActive %} is-inactive{% endif %}" aria-label="{{ 'Active' if project.isActive else 'Disabled' }}">{{ "Active" if project.isActive else "Disabled" }}</span>
+          <div class="project-copy"><h2><a href="/projects/{{ project.id }}">{{ project.title }}</a>{% if project.isPrivate %}<span class="project-private" title="Private project" aria-label="Private project"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>{% endif %}</h2><p>{% if project.clientName %}<span class="project-client">{{ project.clientName }}</span> · {% endif %}{{ project.description }}</p></div>
+          <span class="project-status project-status-{{ project.status | lower }}{% if not project.isActive %} is-inactive{% endif %}">{{ project.statusLabel }}</span>
           <span class="project-team" aria-label="{{ project.memberships.length }} team members">
             {% for assignment in project.memberships %}<i title="{{ assignment.employee.fullName or 'Employee' }}" aria-hidden="true">{{ assignment.employee.fullName | first | upper if assignment.employee.fullName else '?' }}</i>{% endfor %}
             {% if project.memberships.length > 3 %}<small aria-label="{{ project.memberships.length - 3 }} more team members">+{{ project.memberships.length - 3 }}</small>{% endif %}

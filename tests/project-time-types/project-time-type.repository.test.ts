@@ -18,10 +18,11 @@ function makeRepository() {
         findMany: vi.fn(),
         findFirst: vi.fn(),
         create: vi.fn(),
+        createMany: vi.fn(),
         update: vi.fn(),
     };
     const project = { findFirst: vi.fn() };
-    const timeType = { findFirst: vi.fn() };
+    const timeType = { findFirst: vi.fn(), findMany: vi.fn() };
     const raw = { projectTimeType, project, timeType };
     const db = { ...raw, $transaction: vi.fn() };
     const repository = new ProjectTimeTypeRepository(db as unknown as PrismaClient);
@@ -55,6 +56,51 @@ describe("ProjectTimeTypeRepository", () => {
             projectId: PROJECT_ID,
             activeTimeTypeId: "company-type",
         });
+    });
+
+    it("copies active company WORK types the project lacks with their default multiplier", async () => {
+        const { raw, repository, tx } = makeRepository();
+        raw.timeType.findMany.mockResolvedValue([
+            { id: "work", workPolicy: { defaultMultiplier: 1 } },
+            { id: "overtime", workPolicy: { defaultMultiplier: 2 } },
+        ]);
+
+        const copied = await repository.copyCompanyDefaults(COMPANY_ID, PROJECT_ID, tx);
+
+        expect(copied).toBe(2);
+        expect(raw.timeType.findMany.mock.calls[0]?.[0].where).toEqual({
+            companyId: COMPANY_ID,
+            type: "WORK",
+            isActive: true,
+            workPolicy: { isNot: null },
+            projectTimeTypes: { none: { projectId: PROJECT_ID, isActive: true } },
+        });
+        expect(raw.projectTimeType.createMany).toHaveBeenCalledExactlyOnceWith({
+            data: [
+                {
+                    companyId: COMPANY_ID,
+                    projectId: PROJECT_ID,
+                    timeTypeId: "work",
+                    activeTimeTypeId: "work",
+                    multiplier: 1,
+                },
+                {
+                    companyId: COMPANY_ID,
+                    projectId: PROJECT_ID,
+                    timeTypeId: "overtime",
+                    activeTimeTypeId: "overtime",
+                    multiplier: 2,
+                },
+            ],
+        });
+    });
+
+    it("writes nothing when the project already has every company type", async () => {
+        const { raw, repository, tx } = makeRepository();
+        raw.timeType.findMany.mockResolvedValue([]);
+
+        expect(await repository.copyCompanyDefaults(COMPANY_ID, PROJECT_ID, tx)).toBe(0);
+        expect(raw.projectTimeType.createMany).not.toHaveBeenCalled();
     });
 
     it("releases the active slot on deactivate so old versions stay as history", async () => {

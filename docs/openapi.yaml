@@ -7064,7 +7064,23 @@ components:
                 clients cannot send it, and records of other companies respond as not found.
         Project:
             type: object
-            required: [id, title, description, companyId, ownerId, budget, deadline, isActive]
+            required:
+                [
+                    id,
+                    title,
+                    description,
+                    companyId,
+                    ownerId,
+                    budget,
+                    currency,
+                    billingType,
+                    deadline,
+                    isActive,
+                    status,
+                    isPrivate,
+                    clientName,
+                    clientContact,
+                ]
             properties:
                 id:
                     type: string
@@ -7095,7 +7111,38 @@ components:
                     format: date-time
                 isActive:
                     type: boolean
-                    description: Whether the project is enabled.
+                    description: True only while status is ACTIVE; time can be logged only then.
+                currency:
+                    $ref: "#/components/schemas/ProjectCurrency"
+                billingType:
+                    $ref: "#/components/schemas/ProjectBillingType"
+                status:
+                    $ref: "#/components/schemas/ProjectStatus"
+                isPrivate:
+                    type: boolean
+                    description: Private projects are visible only to OWNER, HR, the project owner and its team; others get 404.
+                clientName:
+                    type: string
+                    nullable: true
+                    maxLength: 120
+                    description: An empty string is stored as null.
+                clientContact:
+                    type: string
+                    nullable: true
+                    maxLength: 200
+                    description: An empty string is stored as null.
+        ProjectStatus:
+            type: string
+            enum: [PLANNED, ACTIVE, ON_HOLD, COMPLETED, ARCHIVED]
+            description: Lifecycle status. Changing it notifies the owner and the team.
+        ProjectBillingType:
+            type: string
+            enum: [HOURLY, MONTHLY, FIXED, NON_BILLABLE]
+            description: How the client pays; budget is then an hourly budget, a monthly fee, a fixed price or an internal budget.
+        ProjectCurrency:
+            type: string
+            enum: [USD, EUR, UAH]
+            description: Currency of the budget.
         ProjectInput:
             type: object
             additionalProperties: false
@@ -7132,6 +7179,32 @@ components:
                     items:
                         type: string
                         format: uuid
+                currency:
+                    allOf:
+                        - $ref: "#/components/schemas/ProjectCurrency"
+                    default: USD
+                billingType:
+                    allOf:
+                        - $ref: "#/components/schemas/ProjectBillingType"
+                    default: HOURLY
+                status:
+                    allOf:
+                        - $ref: "#/components/schemas/ProjectStatus"
+                    default: ACTIVE
+                isPrivate:
+                    type: boolean
+                    default: false
+                    description: Private projects are visible only to OWNER, HR, the project owner and its team; others get 404.
+                clientName:
+                    type: string
+                    nullable: true
+                    maxLength: 120
+                    description: An empty string is stored as null.
+                clientContact:
+                    type: string
+                    nullable: true
+                    maxLength: 200
+                    description: An empty string is stored as null.
         ProjectUpdateInput:
             type: object
             additionalProperties: false
@@ -7173,6 +7246,26 @@ components:
                         format: uuid
                 isActive:
                     type: boolean
+                    description: Legacy switch kept for the Enable/Disable button; true sets status ACTIVE, false ON_HOLD. Not together with status (422).
+                currency:
+                    $ref: "#/components/schemas/ProjectCurrency"
+                billingType:
+                    $ref: "#/components/schemas/ProjectBillingType"
+                status:
+                    $ref: "#/components/schemas/ProjectStatus"
+                isPrivate:
+                    type: boolean
+                    description: Private projects are visible only to OWNER, HR, the project owner and its team; others get 404.
+                clientName:
+                    type: string
+                    nullable: true
+                    maxLength: 120
+                    description: An empty string is stored as null.
+                clientContact:
+                    type: string
+                    nullable: true
+                    maxLength: 200
+                    description: An empty string is stored as null.
         ProjectDeleteInput:
             type: object
             additionalProperties: false

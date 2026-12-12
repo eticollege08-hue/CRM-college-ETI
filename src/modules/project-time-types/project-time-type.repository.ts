@@ -108,6 +108,38 @@ export class ProjectTimeTypeRepository {
         });
     }
 
+    // Copies every active company WORK type the project does not have yet, with the company's
+    // default multiplier. The rows are the project's own from then on: later changes to the
+    // company default never reach them.
+    async copyCompanyDefaults(companyId: string, projectId: string, tx: Prisma.TransactionClient) {
+        const types = await tx.timeType.findMany({
+            where: {
+                companyId,
+                type: "WORK",
+                isActive: true,
+                workPolicy: { isNot: null },
+                projectTimeTypes: { none: { projectId, isActive: true } },
+            },
+            select: { id: true, workPolicy: { select: { defaultMultiplier: true } } },
+        });
+        const rows = types.flatMap(({ id, workPolicy }) =>
+            workPolicy
+                ? [
+                      {
+                          companyId,
+                          projectId,
+                          timeTypeId: id,
+                          activeTimeTypeId: id,
+                          multiplier: workPolicy.defaultMultiplier,
+                      },
+                  ]
+                : [],
+        );
+        if (rows.length) await tx.projectTimeType.createMany({ data: rows });
+
+        return rows.length;
+    }
+
     async deactivate(
         companyId: string,
         projectId: string,

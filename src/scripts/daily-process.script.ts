@@ -3,14 +3,17 @@ import "dotenv/config";
 import prisma from "#config/prisma.config.js";
 import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import { payrollService } from "#modules/payrolls/payroll.service.js";
+import { projectNotifications } from "#modules/projects/projects.notifications.js";
 
 // Daily run (e.g. cron). Both jobs are also done lazily on first need; this keeps them current
 // when nobody touches a company:
 // - opens the current payroll month of every company, pulling in its approved days, approved
 //   paid leave days and adjustments effective in it (never a future month);
 // - settles leave balances: missing balances, pending initial grants and every accrual period
-//   that has ended, plus the days of approved leave that have come.
-// A failing job does not stop the other one; the exit code reports it.
+//   that has ended, plus the days of approved leave that have come;
+// - reminds project owners and teams of deadlines a week ahead, the day before and on the day
+//   (deduplicated, so a second run on the same day sends nothing).
+// A failing job does not stop the others; the exit code reports it.
 async function run() {
     try {
         const companies = await payrollService.openCurrentMonths();
@@ -25,6 +28,14 @@ async function run() {
         console.log(`Leave balances processed for ${companies} companies.`);
     } catch {
         console.error("Leave processing failed. Check database availability.");
+        process.exitCode = 1;
+    }
+
+    try {
+        const sent = await projectNotifications.remindDeadlines();
+        console.log(`Project deadline reminders sent: ${sent}.`);
+    } catch {
+        console.error("Project deadline reminders failed. Check database availability.");
         process.exitCode = 1;
     }
 }

@@ -116,7 +116,7 @@ describe("time types seed", () => {
         expect(new Set(codes).size).toBe(codes.length);
         expect(codes.every((code) => /^[a-z0-9_]+$/.test(code))).toBe(true);
         // Holiday Work is gone: holiday hours are not a separate type.
-        expect(SYSTEM_TIME_TYPES.filter((type) => type.type === "WORK")).toHaveLength(3);
+        expect(SYSTEM_TIME_TYPES.filter((type) => type.type === "WORK")).toHaveLength(2);
         expect(codes).not.toContain("holiday_work");
 
         const leave = SYSTEM_TIME_TYPES.flatMap((type) =>

@@ -1,0 +1,151 @@
+/* Custom dropdown built by custom-select.js over a native select. Pages size it through the
+   --custom-select-* variables so it matches their own inputs. */
+.custom-select {
+    min-width: 0;
+}
+
+.custom-select-trigger {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    height: var(--custom-select-height, 42px);
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 var(--custom-select-padding, 12px);
+    border: 1px solid var(--custom-select-border, var(--color-border-strong));
+    border-radius: var(--custom-select-radius, 8px);
+    background: #fff;
+    color: var(--color-ink);
+    font: inherit;
+    font-size: var(--custom-select-font-size, inherit);
+    text-align: left;
+    cursor: pointer;
+    transition:
+        border-color 150ms ease,
+        box-shadow 150ms ease;
+}
+
+.custom-select-trigger:hover {
+    border-color: #b9cadb;
+}
+
+.custom-select-trigger:focus-visible,
+.custom-select-trigger[aria-expanded="true"] {
+    border-color: #4785f6;
+    outline: none;
+    box-shadow: 0 0 0 3px rgb(71 133 246 / 14%);
+}
+
+.custom-select-trigger:disabled {
+    background: var(--color-surface-soft);
+    cursor: not-allowed;
+}
+
+.custom-select-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.custom-select-chevron {
+    flex-shrink: 0;
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: var(--color-primary-700);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2.2;
+    transition: transform 200ms ease;
+}
+
+.custom-select-trigger[aria-expanded="true"] .custom-select-chevron {
+    transform: rotate(180deg);
+}
+
+.custom-select-menu {
+    position: fixed;
+    z-index: 80;
+    display: grid;
+    gap: 2px;
+    max-height: 260px;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 5px;
+    overflow-y: auto;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 12px 28px rgb(15 23 42 / 14%);
+    list-style: none;
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+    transform-origin: top center;
+    transition:
+        opacity 150ms ease,
+        transform 180ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.custom-select-menu.is-above {
+    transform: translateY(4px) scale(0.98);
+    transform-origin: bottom center;
+}
+
+.custom-select-menu.is-open {
+    opacity: 1;
+    transform: none;
+}
+
+.custom-select-menu[hidden] {
+    display: none;
+}
+
+.custom-select-menu li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    color: var(--color-ink);
+    font-size: var(--custom-select-font-size, 0.85rem);
+    font-weight: 500;
+    cursor: pointer;
+    outline: 0;
+    transition:
+        background-color 120ms ease,
+        color 120ms ease;
+}
+
+.custom-select-menu li:hover,
+.custom-select-menu li:focus {
+    background: var(--color-surface-soft);
+    color: var(--color-primary-700);
+}
+
+.custom-select-menu li[aria-selected="true"] {
+    background: var(--color-primary-50);
+    color: var(--color-primary-700);
+    font-weight: 600;
+}
+
+/* Check mark on the chosen option. */
+.custom-select-menu li[aria-selected="true"]::after {
+    flex-shrink: 0;
+    width: 5px;
+    height: 9px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg) translateY(-1px);
+    content: "";
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .custom-select-menu,
+    .custom-select-chevron {
+        transition: none;
+    }
+}

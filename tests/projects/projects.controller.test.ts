@@ -10,6 +10,7 @@ const id = "550e8400-e29b-41d4-a716-446655440000";
 const userId = "550e8400-e29b-41d4-a716-446655440001";
 const companyId = "550e8400-e29b-41d4-a716-4466554400c1";
 const user = { userId, role: "OWNER", companyId, exp: 2000000000 };
+const viewer = { accountId: userId, role: "OWNER" };
 
 const mockProject = {
     id,
@@ -31,7 +32,7 @@ describe("ProjectsController", () => {
 
         await controller.create(req, res as unknown as Response);
 
-        expect(create).toHaveBeenCalledWith(req.body, companyId);
+        expect(create).toHaveBeenCalledWith(req.body, companyId, viewer);
         expect(res.status).toHaveBeenCalledWith(201);
         expect(res.json).toHaveBeenCalledWith({
             success: true,
@@ -49,7 +50,7 @@ describe("ProjectsController", () => {
 
         await controller.getAll(req, res as unknown as Response);
 
-        expect(getAll).toHaveBeenCalledWith(companyId);
+        expect(getAll).toHaveBeenCalledWith(companyId, viewer);
         expect(res.status).toHaveBeenCalledWith(200);
         expect(res.json).toHaveBeenCalledWith({ success: true, projects: [mockProject] });
     });
@@ -63,7 +64,7 @@ describe("ProjectsController", () => {
 
         await controller.getById(req, res as unknown as Response);
 
-        expect(getById).toHaveBeenCalledWith(id, companyId);
+        expect(getById).toHaveBeenCalledWith(id, companyId, viewer);
         expect(res.status).toHaveBeenCalledWith(200);
         expect(res.json).toHaveBeenCalledWith({ success: true, project: mockProject });
     });
@@ -81,7 +82,7 @@ describe("ProjectsController", () => {
 
         await controller.update(req, res as unknown as Response);
 
-        expect(update).toHaveBeenCalledWith(id, companyId, req.body);
+        expect(update).toHaveBeenCalledWith(id, companyId, req.body, viewer);
         expect(res.status).toHaveBeenCalledWith(200);
         expect(res.json).toHaveBeenCalledWith({
             success: true,
@@ -103,7 +104,7 @@ describe("ProjectsController", () => {
 
         await controller.delete(req, res as unknown as Response);
 
-        expect(remove).toHaveBeenCalledWith(id, companyId, "CRM");
+        expect(remove).toHaveBeenCalledWith(id, companyId, "CRM", viewer);
         expect(res.status).toHaveBeenCalledWith(200);
         expect(res.json).toHaveBeenCalledWith({
             success: true,

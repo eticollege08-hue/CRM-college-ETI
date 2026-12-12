@@ -888,15 +888,40 @@ model EmployeeProject {
   @@map("employee_projects")
 }
 
+enum ProjectStatus {
+  PLANNED
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+// How the client pays: the budget means an hourly budget, a monthly fee or a fixed price.
+enum ProjectBillingType {
+  HOURLY
+  MONTHLY
+  FIXED
+  NON_BILLABLE
+}
+
 model Project {
-  id          String    @id @default(dbgenerated("gen_random_uuid()"))
-  title       String
-  description String
-  ownerId     String?   @map("owner_id")
-  budget      Decimal?  @db.Decimal(12, 2)
-  deadline    DateTime? @db.Date
-  isActive    Boolean   @default(true) @map("is_active")
-  companyId   String    @map("company_id")
+  id            String             @id @default(dbgenerated("gen_random_uuid()"))
+  title         String
+  description   String
+  ownerId       String?            @map("owner_id")
+  budget        Decimal?           @db.Decimal(12, 2)
+  currency      Currency           @default(USD)
+  billingType   ProjectBillingType @default(HOURLY) @map("billing_type")
+  deadline      DateTime?          @db.Date
+  // Kept in step with status (true only for ACTIVE, CHECK in the migration): time logging and
+  // other readers keep using it.
+  isActive      Boolean            @default(true) @map("is_active")
+  status        ProjectStatus      @default(ACTIVE)
+  // Private projects are visible only to OWNER, HR, the project owner and its team.
+  isPrivate     Boolean            @default(false) @map("is_private")
+  clientName    String?            @map("client_name") @db.VarChar(120)
+  clientContact String?            @map("client_contact") @db.VarChar(200)
+  companyId     String             @map("company_id")
 
   memberships EmployeeProject[]
   links       ProjectLink[]

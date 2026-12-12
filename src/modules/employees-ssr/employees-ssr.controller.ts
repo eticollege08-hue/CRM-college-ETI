@@ -31,7 +31,10 @@ export const employeesPageController = {
             ...list,
             query,
             teams: await teamsService.list(actor.companyId),
-            projects: await projectsService.getAll(actor.companyId),
+            projects: await projectsService.getAll(actor.companyId, {
+                accountId: actor.userId,
+                role: actor.role,
+            }),
             profile: (await authPageService.getProfilePageData(actor.userId)).profile,
             previous: query.page > 1 ? link(query.page - 1) : null,
             next: list.hasNext ? link(query.page + 1) : null,

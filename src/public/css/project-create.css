@@ -721,3 +721,69 @@
         margin: 1px 0 0;
     }
 }
+
+/* Private project switch in the create form */
+.project-create-check {
+    display: flex;
+    align-items: flex-start;
+    align-self: end;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    cursor: pointer;
+}
+
+.app-shell > .project-create-workspace .project-create-check input {
+    width: auto;
+    height: auto;
+    margin-top: 3px;
+    padding: 0;
+}
+
+.project-create-check > span {
+    display: grid;
+    font-size: 0.85rem;
+}
+
+.app-shell > .project-create-workspace .project-create-check small {
+    display: block;
+    color: #8292a2;
+    font-size: 0.75rem;
+}
+
+/* Wider form: more settings fields fit without a long narrow column. */
+.project-create-card {
+    width: min(100%, 960px);
+    gap: 14px;
+    padding: 18px 24px 22px;
+    border-radius: 14px;
+}
+
+.project-create-fields {
+    column-gap: 20px;
+    row-gap: 12px;
+}
+
+@media (max-width: 640px) {
+    .project-create-card {
+        padding: 12px 14px 16px;
+    }
+
+    .project-create-fields {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Custom dropdowns (custom-select.css) sized like the other fields of this form. */
+.project-create-field .custom-select {
+    --custom-select-height: 35px;
+    --custom-select-padding: 13px;
+    --custom-select-radius: 18px;
+    --custom-select-border: var(--color-border);
+    --custom-select-font-size: 0.8rem;
+}
+
+.project-create-field.is-invalid .custom-select-trigger {
+    border-color: #ef3f49;
+}
