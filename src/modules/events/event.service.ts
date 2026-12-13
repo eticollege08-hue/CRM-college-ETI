@@ -68,13 +68,10 @@ export class EventService {
         );
     }
 
-    async getParticipantEventsToday(employeeId: string, now = new Date()) {
-        const from = new Date(now);
-        from.setHours(0, 0, 0, 0);
-        const to = new Date(from);
-        to.setDate(to.getDate() + 1);
-
-        return await this.repository.getParticipantRange(employeeId, from, to);
+    async getParticipantEventsToday(employeeId: string, companyId: string, now = new Date()) {
+        const zone = "Europe/Kyiv";
+        const { from, to } = dayBounds(localDate(now, zone), zone);
+        return this.repository.getParticipantRange(employeeId, companyId, from, to);
     }
 
     async getById(id: string, companyId: string, tx?: Prisma.TransactionClient) {

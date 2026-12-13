@@ -1,9 +1,311 @@
 {% extends "base/base.njk" %}
 {% block title %}Home · CRM{% endblock %}
+{% block head %}
+    <link rel="stylesheet" href="/css/dashboard.css">
+    <script>
+        document.documentElement.classList.add("home-loading");
+        if (new URLSearchParams(location.search).get("loading") !== "1") {
+            const revealHome = () => document.documentElement.classList.remove("home-loading");
+            window.addEventListener("load", revealHome, { once: true });
+            window.setTimeout(revealHome, 4000);
+        }
+    </script>
+    <script defer src="/js/home.js"></script>
+{% endblock %}
+{% macro icon(name) %}
+    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#home-{{ name }}"/></svg>
+{% endmacro %}
+{% macro metric(label, value, unit, hint, symbol, href, indicator, tone) %}
+    {% if href %}<a class="panel metric" href="{{ href }}">{% else %}<div class="panel metric">{% endif %}
+        <div class="between">{{ label }} {{ icon(symbol) }}</div>
+        <div><b>{{ value }}</b> {{ unit }}</div>
+        <small class="{{ tone }}">{% if indicator %}{{ icon(indicator) }}{% endif %}{{ hint }}</small>
+    {% if href %}</a>{% else %}</div>{% endif %}
+{% endmacro %}
+{% macro action(label, symbol, path) %}
+    <a href="{{ path }}">{{ icon(symbol) }} {{ label }}<span>→</span></a>
+{% endmacro %}
+{% macro widgetError(url, name, title, message) %}
+    <div class="widget-error">
+        <span class="empty-icon">{{ icon("warning") }}</span>
+        <div><strong>{{ title }}</strong><small>{{ message }}</small></div>
+        <a href="{{ url }}">{{ icon("retry") }} Retry {{ name }}</a>
+    </div>
+{% endmacro %}
+{% macro shortcuts(isManager, isHr, isRecruiter, isEmployee) %}
+<section class="panel shortcuts">
+    <div><h2>Quick actions</h2>{{ "Start something new" if isManager or isRecruiter or isEmployee else "Your everyday shortcuts" }}</div>
+    <div class="placeholder">
+        <div class="loading-actions" aria-hidden="true">
+            {% for width in [72,61,68,66] %}
+                <div><i style="width:{{ width }}px"></i></div>
+            {% endfor %}
+        </div>
+        <small>Loading available actions...</small>
+    </div>
+    {% if retry.actions %}
+    {{ widgetError(retry.actions, "actions", "Actions are unavailable", "We couldn't load your permitted actions.") }}
+    {% elif emptyOverview %}
+    <div class="empty-message">
+        <span class="empty-icon">{{ icon("grid") }}</span>
+        <strong>No actions available</strong>
+        Your role currently has no enabled quick actions.
+        <span>Contact your administrator if access is needed.</span>
+    </div>
+    {% else %}
+    <nav aria-label="Quick actions">
+        {% if isEmployee %}
+        <a class="vacation-request" href="/calendar#request-vacation">{{ icon("date") }} Request vacation</a>
+        <button data-log-hours>{{ icon("clock") }} Log hours</button>
+        <button data-document>{{ icon("document") }} Add document</button>
+        <a href="/calendar#create-event">{{ icon("date") }} Create event</a>
+        {% elif isRecruiter %}
+        <button data-candidate>{{ icon("add") }} Add candidate</button>
+        <a href="/calendar#create-event">{{ icon("date") }} Schedule interview</a>
+        <button data-opening>{{ icon("case") }} Create job opening</button>
+        <button data-document>{{ icon("document") }} Add document</button>
+        {% elif isManager %}
+        <button data-create-task>{{ icon("plus") }} Create task</button>
+        <a href="/calendar#create-event">{{ icon("date") }} Create event</a>
+        <button data-document>{{ icon("document") }} Add document</button>
+        <button data-print>{{ icon("chart") }} Generate report</button>
+        {% elif isHr %}
+        <button data-hr-add>{{ icon("add") }} Add employee <span>→</span></button>
+        {{ action("Create event", "date", "/calendar#create-event") }}
+        <button data-document>{{ icon("document") }} Add document <span>→</span></button>
+        <button data-print>{{ icon("chart") }} Generate report <span>→</span></button>
+        {% else %}
+        <button data-print>{{ icon("chart") }} Generate report <span>→</span></button>
+        {% if profile.roleKey == "OWNER" %}
+            <button disabled title="Invoicing is not available yet">{{ icon("wallet") }} Create invoice <span>→</span></button>
+        {% else %}
+            {{ action("Create project", "case", "/projects/create") }}
+        {% endif %}
+        {% if profile.roleKey in ["OWNER", "RECRUITER"] %}
+            {{ action("Add employee", "add", "/employees/create") }}
+        {% else %}
+            {{ action("View employees", "people", "/employees") }}
+        {% endif %}
+        {{ action("Create event", "date", "/calendar#create-event") }}
+        {% endif %}
+    </nav>
+    {% if not isManager and not isRecruiter and not isEmployee %}<small>{{ icon("shield") }} {% if isHr %}HR shortcuts{% else %}Available for your {{ profile.roleKey | lower }} role{% endif %}</small>{% endif %}
+    {% endif %}
+</section>
+{% endmacro %}
 {% block content %}
+{% set isEmployee = employeePreview or profile.roleKey == "WORKER" %}
+{% set isRecruiter = recruiterPreview or profile.roleKey == "RECRUITER" %}
+{% set isManager = managerPreview or profile.roleKey == "MANAGER" %}
+{% set isHr = hrPreview or profile.roleKey == "HR" %}
+{% set roleLabel = profile.roleKey %}
+{% if isEmployee %}{% set roleLabel = "EMPLOYEE" %}
+{% elif isRecruiter %}{% set roleLabel = "RECRUITER" %}
+{% elif isManager %}{% set roleLabel = "MANAGER" %}
+{% elif isHr %}{% set roleLabel = "HR" %}{% endif %}
 {% include "partials/header.njk" %}
-<div class="app-shell">
-  {% include "partials/sidebar.njk" %}
-  <main class="workspace"></main>
+<div class="app-shell home-shell">
+    {% include "partials/sidebar.njk" %}
+    <main class="dashboard{% if isEmployee %} employee-dashboard split-dashboard{% elif isRecruiter %} recruiter-dashboard split-dashboard{% elif isManager %} manager-dashboard split-dashboard{% elif isHr %} hr-dashboard{% endif %}">
+        <svg class="symbols" aria-hidden="true">
+            <defs>
+                <path id="home-plus" d="M5 12h14M12 5v14"/>
+                <path id="home-alert" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 7v6m0 3v.2"/>
+                <path id="home-document" d="M5 2h9l5 5v15H5zM14 2v6h5m-10 7h6m-3-3v6"/>
+                <path id="home-retry" d="M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6M21 13a9 9 0 0 1-16 5l-2-3m0 6v-6h6"/>
+                <path id="home-grid" d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>
+                <path id="home-tray" d="M2 18l2-12h16l2 12zM3 15h5l1 3h6l1-3h5"/>
+                <path id="home-check" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M8 12l3 3 5-6"/>
+                <path id="home-clock" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2"/>
+                <path id="home-flag" d="M5 22V3c5-4 9 5 15 1v10c-6 4-10-5-15-1"/>
+                <path id="home-wallet" d="M21 8H5a3 3 0 0 1 0-6h13v6M2 5v13a3 3 0 0 0 3 3h16V8m0 4h-6v5h6m-3-2.5h.1"/>
+                <path id="home-trend" d="M2 18l7-7 4 4 9-10m-7 0h7v7"/>
+                <path id="home-warning" d="M12 2L2 21h20zM12 9v5m0 3v.1"/>
+                <path id="home-people" d="M2 20v-2a6 6 0 0 1 12 0v2M8 4a4 4 0 1 0 .01 0M16 5q6 3 0 6m1 3q5 1 5 6"/>
+                <path id="home-case" d="M3 7h18v13H3zM8 7V4h8v3M3 12h18m-10 0v2h2v-2"/>
+                <path id="home-date" d="M3 5h18v16H3zM3 10h18M8 3v4m8-4v4m-4 6v5m-2.5-2.5h5"/>
+                <path id="home-mail" d="M2 5h20v14H2zM2 6l10 7 10-7"/>
+                <path id="home-chart" d="M2 21h20M5 18V9m7 9V3m7 15V7"/>
+                <path id="home-add" d="M2 21a7 7 0 0 1 14 0zM9 3a4 4 0 1 0 .01 0M19 7v6m-3-3h6"/>
+                <path id="home-shield" d="M12 2l9 4q0 12-9 16Q3 18 3 6zM8 12l3 3 5-6"/>
+            </defs>
+        </svg>
+        <div class="between intro">
+            <div>
+                <small>COMPANY OVERVIEW
+                    {% if canPreview and not emptyOverview and not hasErrors %}
+                        <a class="view-switch" href="/home?view={{ 'live' if preview else 'preview' }}">{{ 'Demo data · Show live CRM' if preview else 'Show design preview' }}</a>
+                    {% endif %}
+                </small>
+                {% if retry.profile %}
+                <h1>Welcome back <span>{{ roleLabel }}</span></h1>
+                We couldn't load your profile. <a class="profile-retry" href="{{ retry.profile }}">Retry</a>
+                {% else %}
+                <h1>Good {{ greeting }}, {{ firstName }} <span>{{ roleLabel }}</span></h1>
+                {% if isEmployee %}Your workday, in one place. Let’s make room for what matters.{% elif isRecruiter %}Move your candidates forward and keep every conversation on track.{% elif isManager %}A clear view of your team’s priorities, progress and capacity.{% elif isHr %}Keep your people supported and your daily operations moving.{% else %}Your company at a glance. Here’s what needs your attention.{% endif %}
+                {% endif %}
+            </div>
+            <div class="date"><strong>{{ icon("date") }} {{ date }}</strong>
+                <small>{% if isEmployee or isRecruiter or isManager or isHr or profile.roleKey == "OWNER" %}Company-wide access{% else %}{{ profile.roleKey | title }} access{% endif %}</small>
+            </div>
+        </div>
+        {% if isEmployee or isRecruiter %}{{ shortcuts(isManager, isHr, isRecruiter, isEmployee) }}{% endif %}
+        {% if retry.metrics %}
+        <section class="panel metric-error">
+            {{ widgetError(retry.metrics, "metrics", "Metrics are temporarily unavailable", "We couldn't refresh your numbers. Please try again.") }}
+        </section>
+        {% elif emptyOverview %}
+        <section class="panel empty-overview">
+            <span class="empty-icon">{{ icon("chart") }}</span>
+            <div>
+                <h2>Your overview starts here</h2>
+                Metrics will appear when relevant records are available.
+            </div>
+        </section>
+        {% else %}
+        <div class="metrics">
+            {% if isEmployee %}
+                {{ metric("Vacation balance", "14" if preview else "—", "days left", "6 days used this year" if preview else "Open calendar", "date", "/calendar", "clock") }}
+                {{ metric("Hours this week", "32/40" if preview else "—", "hours", "8 hours left to log" if preview else "No timesheet data", "clock", "", "clock") }}
+                {{ metric("My open tasks", counts.All if preview else "—", "tasks", "1 overdue" if preview else "No personal task data", "check", "#attention", "warning" if preview else "", "negative" if preview else "") }}
+                {{ metric("Next payday", "25 Dec" if preview else "—", "", "15 days from today" if preview else "No payroll date available", "wallet", "", "clock") }}
+            {% elif isRecruiter %}
+                {{ metric("Open roles", "12" if preview else "—", "positions", "3 high priority" if preview else "No vacancy data", "case", "", "alert" if preview else "", "caution" if preview else "") }}
+                {{ metric("Active candidates", "86" if preview else "—", "candidates", "+14 this week" if preview else "No candidate data", "people", "", "trend" if preview else "", "positive" if preview else "") }}
+                {{ metric("Interviews today", "5" if preview else "—", "interviews", "Next interview at 11:00" if preview else "Open calendar", "date", "/calendar", "clock") }}
+                {{ metric("Offers awaiting reply", "3" if preview else "—", "offers", "1 reply due today" if preview else "No offer data", "document", "", "alert" if preview else "", "caution" if preview else "") }}
+            {% elif isManager %}
+                {{ metric("Active projects", projects, "projects", "2 due this week" if preview else (dueThisMonth + " due this month"), "case", "/projects", "clock") }}
+                {{ metric("Team workload", "84%" if preview else "—", "allocated", "3 people above capacity" if preview else "No capacity data", "people", "", "alert" if preview else "", "caution" if preview else "") }}
+                {{ metric("Tasks completed", "42/56" if preview else "—", "", "75% of this sprint" if preview else "No sprint data", "check", "", "trend" if preview else "", "positive" if preview else "") }}
+                {{ metric("Pending approvals", "6" if preview else "—", "requests", "2 due today" if preview else "No approval data", "document", "", "alert" if preview else "", "caution" if preview else "") }}
+            {% else %}
+            {{ metric("Total employees", employees, "people", employeeTrend or "Employee directory", "people", "/employees", "trend", "positive") }}
+            {% if isHr %}
+                {{ metric("Open approvals", approvals or "—", "requests", approvalHint or "No approval data", "check", "", "warning" if approvalHint else "", "negative" if approvalHint else "") }}
+                {{ metric("Active projects", projects, "people" if preview else "projects", "119 employees at work" if preview else (dueThisMonth + " due this month"), "date", "/projects", "clock") }}
+                {{ metric("New starters", starters or "—", "this month", "3 start this week" if preview else "No start dates available", "add", "", "trend" if preview else "", "positive" if preview else "") }}
+            {% else %}
+            {{ metric("Active projects", projects, "projects", dueThisMonth + " due this month", "case", "/projects", "clock") }}
+            {% if profile.roleKey == "OWNER" %}
+                {{ metric("Revenue · " + month, revenue or "—", "", revenueTrend or "No revenue data", "chart", "", "trend", "positive" if revenue else "") }}
+                {{ metric("Open approvals", approvals or "—", "requests", approvalHint or "No approval data", "check", "", "warning" if approvalHint else "", "negative" if approvalHint else "") }}
+            {% else %}
+                {{ metric("Today’s events", todayEvents | length, "events", "Open calendar", "date", "/calendar") }}
+                <button class="panel metric" data-inbox>
+                    <span class="between">Unread notifications {{ icon("mail") }}</span>
+                    <span><b>{{ unread }}</b> messages</span>
+                    <small>Open inbox →</small>
+                </button>
+            {% endif %}
+            {% endif %}
+            {% endif %}
+        </div>
+        {% endif %}
+        <div class="columns">
+            <section class="panel attention" id="attention">
+                <h2>Needs your attention <span>{{ 0 if retry.tasks else counts.All }}</span></h2>
+                <div class="task-caption">{{ "Tasks and approvals" if retry.tasks else (taskCaption or "Active project deadlines, ordered by priority") }}</div>
+                <div class="placeholder">
+                    Tasks and approvals
+                    <div class="loading-tabs" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                    {% for width, detail in [[238,179],[209,148],[213,144],[196,105]] %}
+                        <div class="loading-task" aria-hidden="true">
+                            <div style="--title:{{ width }}px; --detail:{{ detail }}px"><i></i><i></i></div>
+                            <div><i></i><i></i></div>
+                            <i></i>
+                        </div>
+                    {% endfor %}
+                    <small>Loading your tasks...</small>
+                </div>
+                {% if retry.tasks %}
+                {{ widgetError(retry.tasks, "tasks", "Your tasks couldn't be loaded", "Your work is safe. Try loading this widget again.") }}
+                <small>Other widgets are still available</small>
+                {% elif not tasks.length %}
+                <div class="empty-message">
+                    <span class="empty-icon">{{ icon("check") }}</span>
+                    <strong>You’re all caught up</strong>
+                    No tasks or approval requests need your attention.
+                </div>
+                <div class="between summary">
+                    <small>0 items need attention</small>
+                    <a href="/projects">View all tasks →</a>
+                </div>
+                {% else %}
+                <div class="filters">
+                    {% for priority, count in counts %}
+                        <button data-filter="{{ priority }}" aria-pressed="{{ 'true' if priority == 'All' else 'false' }}">{{ priority }} {{ count }}</button>
+                    {% endfor %}
+                </div>
+                {% for task in tasks %}
+                    <div class="deadline" data-priority="{{ task.priority }}">
+                        <div><strong>{{ task.title }}</strong><small>{{ task.description or "Project deadline" }}</small></div>
+                        <div><span>{{ icon("clock" if task.priority == "Overdue" else ("flag" if task.priority == "Urgent" else "check")) }} {{ task.priority }}</span><small>{{ task.date }}</small></div>
+                        {% if preview %}
+                            <button data-review>{{ task.label or "Open" }}</button>
+                        {% else %}
+                            <a href="/projects/{{ task.id }}">Open</a>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+                <p data-empty hidden>No deadlines in this category.</p>
+                <div class="between summary">
+                    <small aria-live="polite" data-total></small>
+                    <button data-expand hidden>View all tasks →</button>
+                </div>
+                {% endif %}
+            </section>
+            {% if not isManager and not isRecruiter and not isEmployee %}
+                {{ shortcuts(isManager, isHr, isRecruiter, isEmployee) }}
+        </div>
+            {% endif %}
+        <section class="panel activity">
+            <h2>Recent activity</h2>
+            {{ activityCaption or "Your latest notifications" }}
+            <div class="placeholder">
+                {% for width, detail in [[206,138],[234,165],[192,131]] %}
+                    <div class="loading-update" aria-hidden="true">
+                        <i></i>
+                        <div style="--title:{{ width }}px; --detail:{{ detail }}px"><i></i><i></i></div>
+                        <div><i></i><i></i></div>
+                    </div>
+                {% endfor %}
+                <small>Loading recent activity...</small>
+            </div>
+            {% if retry.activity %}
+            {{ widgetError(retry.activity, "activity", "Activity couldn't be loaded", "Try again to see the latest updates.") }}
+            <small>Other widgets are still available</small>
+            {% else %}
+            {% for item in activity %}
+                <div class="update">
+                    <span>{% if item.initials %}{{ item.initials }}{% else %}{{ icon("mail") }}{% endif %}</span>
+                    <div><strong>{{ item.title }}</strong> {{ item.action }}<small>{{ item.body }}</small></div>
+                    <small>{{ item.time }}{% if item.ago %}<br>{{ item.ago }}{% endif %}</small>
+                </div>
+            {% else %}
+                <div class="empty-message">
+                    <span class="empty-icon">{{ icon("tray") }}</span>
+                    <strong>No activity yet</strong>
+                    New operations and changes will appear here as they happen.
+                </div>
+            {% endfor %}
+            <div class="between">{% if activity.length %}<small>Showing {{ activity | length }}{% if activityTotal %} of {{ activityTotal }}{% endif %} updates</small>{% endif %}<button data-inbox>View all activity →</button></div>
+            {% endif %}
+        </section>
+        {% if isEmployee or isRecruiter or isManager %}</div>{% endif %}
+        {% if isManager %}
+        {{ shortcuts(isManager, isHr, isRecruiter, isEmployee) }}
+        {% endif %}
+        <dialog class="home-dialog" aria-labelledby="dialog-title">
+            <form method="dialog"><button aria-label="Close">×</button></form>
+            <h2 id="dialog-title"></h2>
+            <div data-details></div>
+        </dialog>
+        <footer class="between">
+            <small>{{ icon("shield") }} Only information available to your role is shown</small>
+            <small class="placeholder" role="status">Refreshing your workspace...</small>
+            <small>{% if hasErrors %}Some widgets are temporarily unavailable{% elif emptyOverview %}Your workspace is ready{% else %}Updated today at {{ updated }} · Europe/Kyiv{% endif %}</small>
+        </footer>
+    </main>
 </div>
 {% endblock %}

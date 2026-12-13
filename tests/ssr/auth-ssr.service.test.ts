@@ -11,6 +11,18 @@ vi.mock("../../src/modules/user-accounts/user-account.service.js", () => ({
     userAccountService: { getProfileById: vi.fn() },
 }));
 
+vi.mock("../../src/modules/auth-ssr/home.repository.js", () => ({
+    homeRepository: {
+        overview: vi.fn().mockResolvedValue({
+            employees: 2,
+            projects: 1,
+            unread: 0,
+            activity: [],
+            deadlines: [{ id: "p", title: "Test", deadline: new Date("2000-01-01") }],
+        }),
+    },
+}));
+
 const profile = {
     email: "employee@example.com",
     roleKey: "WORKER" as const,
@@ -41,16 +53,22 @@ describe("authPageService home page data", () => {
             { title: "Daily meeting", startsAt, endsAt },
         ]);
 
-        const pageData = await authPageService.getHomePageData("account-id");
+        const pageData = await authPageService.getHomePageData({
+            userId: "account-id",
+            companyId: "company-id",
+        });
 
         expect(eventService.getParticipantEventsToday).toHaveBeenCalledExactlyOnceWith(
             "employee-id",
+            "company-id",
+            expect.any(Date),
         );
         expect(pageData).toMatchObject({
             css: "home",
             js: "",
             activePage: "home",
             hideBrand: true,
+            counts: { All: 1, Overdue: 1, Current: 0, Urgent: 0 },
             profile: { employee: { id: "employee-id" } },
             todayEvents: [
                 {
@@ -71,7 +89,10 @@ describe("authPageService home page data", () => {
     it("renders an empty events list when the employee has no events today", async () => {
         vi.mocked(eventService.getParticipantEventsToday).mockResolvedValue([]);
 
-        const pageData = await authPageService.getHomePageData("account-id");
+        const pageData = await authPageService.getHomePageData({
+            userId: "account-id",
+            companyId: "company-id",
+        });
 
         expect(pageData.todayEvents).toEqual([]);
     });

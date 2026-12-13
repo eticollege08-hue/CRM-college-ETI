@@ -96,39 +96,18 @@ describe("EventService", () => {
         });
     });
 
-    it("loads a participant's events for the server's current day", async () => {
-        const now = new Date(2026, 10, 10, 14, 30);
-        const from = new Date(now);
-        from.setHours(0, 0, 0, 0);
-        const to = new Date(from);
-        to.setDate(to.getDate() + 1);
+    it.each([
+        ["2026-11-09T23:30Z", "2026-11-09T22:00Z", "2026-11-10T22:00Z"],
+        ["2026-03-29T12:00Z", "2026-03-28T22:00Z", "2026-03-29T21:00Z"],
+    ])("loads tenant participant events for the Kyiv day at %s", async (now, from, to) => {
         repository.getParticipantRange.mockResolvedValue([]);
-
-        const events = await service.getParticipantEventsToday(employeeId, now);
-
+        const events = await service.getParticipantEventsToday(employeeId, companyId, new Date(now));
         expect(events).toEqual([]);
         expect(repository.getParticipantRange).toHaveBeenCalledExactlyOnceWith(
             employeeId,
-            from,
-            to,
-        );
-    });
-
-    it("loads a participant's events for the server's current day", async () => {
-        const now = new Date(2026, 10, 10, 14, 30);
-        const from = new Date(now);
-        from.setHours(0, 0, 0, 0);
-        const to = new Date(from);
-        to.setDate(to.getDate() + 1);
-        repository.getParticipantRange.mockResolvedValue([]);
-
-        const events = await service.getParticipantEventsToday(employeeId, now);
-
-        expect(events).toEqual([]);
-        expect(repository.getParticipantRange).toHaveBeenCalledExactlyOnceWith(
-            employeeId,
-            from,
-            to,
+            companyId,
+            new Date(from),
+            new Date(to),
         );
     });
 

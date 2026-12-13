@@ -1,0 +1,956 @@
+.dashboard {
+    --blue: #094477;
+    --line: #dce7f4;
+    display: grid;
+    align-content: start;
+    gap: 15px;
+    min-width: 0;
+    padding: 18px 29px 9px;
+    color: #818181;
+    background: white;
+    font:
+        14px/1.45 Inter,
+        sans-serif;
+    overflow-wrap: anywhere;
+}
+.dashboard [hidden] {
+    display: none;
+}
+.dashboard :is(h1, h2, b, a, button) {
+    margin: 0;
+    color: var(--blue);
+}
+.dashboard a {
+    text-decoration: none;
+}
+.dashboard button {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+}
+.dashboard :is(a, button):hover {
+    background: #eef6ff;
+}
+.dashboard svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vertical-align: middle;
+}
+.dashboard small {
+    display: block;
+    font-size: 12px;
+}
+.dashboard small svg {
+    width: 13px;
+    margin-right: 4px;
+}
+.dashboard strong {
+    display: block;
+    color: #141619;
+    font-weight: 600;
+}
+.dashboard .between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.dashboard h1 {
+    font-size: 24px;
+    line-height: 30px;
+}
+.dashboard h2 {
+    font-size: 20px;
+}
+.dashboard :is(h1, h2) span,
+.deadline span {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 20px;
+    vertical-align: middle;
+    font-size: 11px;
+    background: #eaf3fb;
+}
+.dashboard h1 span {
+    background: #f3e7ff;
+    color: #7415b2;
+}
+.dashboard .date {
+    text-align: right;
+}
+.dashboard .date small {
+    margin-top: 4px;
+}
+.dashboard .panel {
+    padding: 13px 15px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    min-width: 0;
+}
+.metrics,
+.columns {
+    display: grid;
+    gap: 15px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.dashboard .metric {
+    display: grid;
+    align-content: start;
+    text-align: left;
+    color: #757575;
+    min-height: 133px;
+    gap: 4px;
+}
+.metric b {
+    font-size: 29px;
+    margin-right: 4px;
+}
+.metric .between svg {
+    color: var(--blue);
+}
+.columns {
+    grid-template-columns: minmax(0, 2.28fr) minmax(280px, 1fr);
+}
+.dashboard .attention {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 6px;
+}
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    margin: 7px 0;
+}
+.filters button {
+    padding: 2px 9px;
+    font-size: 12px;
+    border-radius: 18px;
+    color: #727272;
+}
+.filters [aria-pressed="true"] {
+    background: #eaf3ff;
+    box-shadow: inset 0 0 0 1px #c4dcfa;
+    color: var(--blue);
+}
+.filters [data-filter="Overdue"],
+[data-priority="Overdue"] span {
+    color: #d32f36;
+}
+.filters [data-filter="Urgent"],
+[data-priority="Urgent"] span {
+    color: #a95a00;
+}
+.filters button:is([data-filter="Urgent"], [data-filter="Overdue"])::before {
+    content: "● ";
+}
+.deadline,
+.update {
+    display: grid;
+    align-items: center;
+    gap: 10px;
+}
+.deadline {
+    grid-template-columns: 1fr auto auto;
+    padding: 4px 13px;
+    margin: 0 -15px;
+    min-height: 48px;
+    border-bottom: 1px solid var(--line);
+}
+.deadline div:nth-child(2) {
+    text-align: right;
+}
+.deadline span {
+    background: #e4f6ef;
+    color: #00785a;
+}
+[data-priority="Overdue"] {
+    background: #fff7f8;
+    box-shadow: inset 3px 0 #ec5965;
+}
+[data-priority="Overdue"] span {
+    background: #ffeded;
+}
+[data-priority="Urgent"] span {
+    background: #fff3db;
+}
+.deadline :is(a, button),
+.shortcuts :is(a, button) {
+    padding: 5px 14px;
+    border-radius: 28px;
+    border: 1px solid var(--line);
+    font-weight: 600;
+    font-size: 12px;
+}
+.dashboard .summary {
+    margin-top: auto;
+    padding-top: 7px;
+}
+.dashboard .between button {
+    font-size: 13px;
+    font-weight: 600;
+}
+.shortcuts nav {
+    display: grid;
+    gap: 7px;
+    margin: 20px 0;
+}
+.shortcuts :is(a, button) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    min-height: 42px;
+}
+.shortcuts span {
+    margin-left: auto;
+    font-size: 18px;
+}
+.shortcuts [data-print] {
+    background: var(--blue);
+    color: white;
+}
+.shortcuts [data-print]:hover {
+    background: #12629f;
+}
+.dashboard .activity {
+    padding-bottom: 3px;
+}
+.update {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    min-height: 37px;
+    font-size: 13px;
+}
+.update + .update {
+    border-top: 1px solid var(--line);
+}
+.update span {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    background: #def1ff;
+    color: var(--blue);
+    border-radius: 50%;
+}
+.update:nth-of-type(even) span {
+    background: #efe7fb;
+    color: #79549e;
+}
+.update small {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11px;
+}
+.dashboard footer {
+    flex-wrap: wrap;
+}
+
+.dashboard .symbols {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+.dashboard .intro h1 span {
+    margin-left: 4px;
+    padding: 3px 11px;
+    font:
+        700 10px/15px Inter,
+        sans-serif;
+}
+.dashboard .date strong {
+    font-weight: 500;
+}
+.dashboard .date svg {
+    margin-right: 5px;
+}
+.metric > div:nth-child(2) {
+    font-size: 13px;
+}
+.metric b {
+    line-height: 38px;
+}
+.metric .positive {
+    color: #008957;
+}
+.metric .negative,
+.deadline[data-priority="Overdue"] > div:nth-child(2) small {
+    color: #d92c39;
+}
+
+.deadline span svg {
+    width: 12px;
+    height: 12px;
+    vertical-align: -2px;
+}
+.deadline span {
+    padding: 1px 8px;
+}
+.deadline > div:nth-child(2) small {
+    font-size: 11px;
+}
+.deadline :is(a, button) {
+    min-width: 64px;
+    text-align: center;
+}
+.dashboard .summary button {
+    color: #286bdf;
+}
+.shortcuts button:disabled {
+    background: white;
+    cursor: not-allowed;
+    color: var(--blue);
+}
+.update > span {
+    font-size: 10px;
+    font-weight: 700;
+    background: #21a8ff;
+    color: #003c6c;
+}
+.update strong {
+    display: inline;
+}
+.update > small {
+    text-align: right;
+}
+.update {
+    line-height: 16px;
+}
+.dashboard footer small {
+    font-size: 11px;
+}
+@media (min-width: 761px) {
+    .topbar {
+        padding: 0 28px;
+    }
+}
+@media (max-width: 1100px) {
+    .metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .columns {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .dashboard .intro {
+        flex-wrap: wrap;
+    }
+    .dashboard .date {
+        text-align: left;
+    }
+}
+@media (max-width: 600px) {
+    .dashboard {
+        padding: 14px 10px;
+        gap: 10px;
+    }
+    .metrics {
+        gap: 8px;
+    }
+    .dashboard .metric {
+        padding: 10px;
+        min-height: 118px;
+        font-size: 12px;
+    }
+    .metric b {
+        font-size: 23px;
+    }
+    .update {
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 3px 8px;
+        padding: 5px 0;
+    }
+    .update > small {
+        grid-column: 2;
+    }
+    .deadline {
+        gap: 5px;
+        font-size: 12px;
+    }
+    .deadline :is(a, button) {
+        padding: 4px 7px;
+    }
+}
+
+.topbar .user-menu-copy strong[data-current-user-name] {
+    font-size: 12px;
+    font-weight: 500;
+}
+.topbar .user-menu-copy small {
+    color: #7415b2;
+    font-size: 12px;
+}
+.dashboard .view-switch {
+    display: inline-block;
+    font-size: 11px;
+    margin-left: 8px;
+    padding: 1px 8px;
+    border-radius: 12px;
+    background: #edf5ff;
+}
+.dashboard .home-dialog {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    width: min(480px, 90vw);
+    padding: 24px;
+    max-height: 80vh;
+    color: #26384a;
+}
+.home-dialog::backdrop {
+    background: #0a304766;
+}
+.home-dialog form {
+    float: right;
+}
+.home-dialog button {
+    font-size: 22px;
+}
+.home-dialog [data-details] {
+    white-space: pre-line;
+    margin-top: 12px;
+}
+.dashboard .deadline button {
+    min-width: 64px;
+    padding-inline: 10px;
+}
+.dashboard .attention:not(:has(.deadline:not([hidden]) ~ .deadline:not([hidden]))) {
+    align-self: start;
+}
+.dashboard .activity {
+    padding-top: 8px;
+}
+.dashboard .update {
+    min-height: 35px;
+}
+.dashboard .activity h2 {
+    line-height: 26px;
+}
+.dashboard .activity .between {
+    line-height: 16px;
+}
+@media print {
+    .topbar,
+    .app-shell > .sidebar,
+    .shortcuts,
+    .dashboard button:not(.metric),
+    .filters {
+        display: none;
+    }
+    .app-shell,
+    .dashboard .columns {
+        display: block;
+    }
+    .dashboard {
+        padding: 0;
+    }
+    .dashboard .deadline[hidden] {
+        display: grid;
+    }
+    .deadline,
+    .update,
+    .metric {
+        break-inside: avoid;
+    }
+}
+
+.dashboard .placeholder {
+    display: none;
+}
+.home-loading .dashboard .placeholder {
+    display: block;
+}
+.home-loading
+    .dashboard
+    :is(
+        .view-switch,
+        .metric > :not(.between),
+        .task-caption,
+        .filters,
+        .deadline,
+        [data-empty],
+        .summary,
+        .shortcuts nav,
+        .shortcuts > small,
+        .activity > :is(.update, p, .between),
+        footer small:last-child
+    ) {
+    display: none;
+}
+.home-loading .dashboard {
+    --skeleton: #ebf3fa;
+}
+.home-loading .metric {
+    pointer-events: none;
+    gap: 6px;
+    --value: 91px;
+    --hint: 108px;
+}
+.home-loading .metric:nth-child(2) {
+    --value: 69px;
+    --hint: 112px;
+}
+.home-loading .metric:nth-child(3) {
+    --value: 100px;
+    --hint: 126px;
+}
+.home-loading .metric:nth-child(4) {
+    --value: 65px;
+    --hint: 72px;
+}
+.home-loading .metric::before,
+.home-loading .metric::after,
+.home-loading .placeholder i,
+.home-loading .attention h2 span {
+    content: "";
+    display: block;
+    background: var(--skeleton);
+    border-radius: 99px;
+    max-width: 100%;
+}
+.home-loading .metric::before {
+    order: 1;
+    width: var(--value);
+    height: 24px;
+    border-radius: 6px;
+}
+.home-loading .metric::after {
+    order: 2;
+    width: var(--hint);
+    height: 11px;
+}
+.home-loading .dashboard .attention {
+    align-self: stretch;
+}
+.home-loading .dashboard .attention h2 span {
+    display: inline-block;
+    width: 29px;
+    height: 16px;
+    color: transparent;
+    padding: 0;
+    overflow: hidden;
+    background: var(--skeleton);
+}
+.loading-tabs {
+    display: grid;
+    grid-template-columns: 46fr 61fr 55fr 70fr;
+    max-width: 268px;
+    height: 18px;
+    gap: 12px;
+    margin: 7px 0;
+}
+.loading-task,
+.loading-update {
+    display: grid;
+    align-items: center;
+    gap: 10px;
+}
+.loading-task {
+    grid-template-columns: minmax(0, 1fr) 59px 64px;
+    height: 48px;
+    margin: 0 -15px;
+    padding: 0 13px;
+}
+.loading-task + .loading-task,
+.loading-update + .loading-update {
+    border-top: 1px solid var(--line);
+}
+.loading-tabs + .loading-task {
+    box-shadow: inset 3px 0 #e2e8f0;
+}
+.loading-task > i {
+    height: 29px;
+}
+.placeholder :is(.loading-task, .loading-update) div i:first-child {
+    height: 9px;
+    width: var(--title, 55px);
+}
+.placeholder :is(.loading-task, .loading-update) div i + i {
+    height: 7px;
+    width: var(--detail, 59px);
+    margin-top: 5px;
+}
+.placeholder .loading-task div:nth-child(2) i:first-child {
+    height: 16px;
+    margin-left: auto;
+}
+.loading-task + small {
+    margin-top: 8px;
+}
+.loading-actions {
+    display: grid;
+    gap: 7px;
+    margin: 20px 0;
+}
+.loading-actions div {
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    padding: 16px 15px;
+}
+.loading-actions i {
+    height: 8px;
+}
+.loading-update {
+    height: 28px;
+    grid-template-columns: 25px minmax(0, 1fr) 63px;
+}
+.loading-update > i {
+    height: 25px;
+}
+.placeholder .loading-update div i:first-child {
+    background: #e2e8f0;
+    height: 7px;
+}
+.placeholder .loading-update div i + i {
+    margin-top: 4px;
+    height: 6px;
+}
+.loading-update div:last-child {
+    --title: 34px;
+    --detail: 63px;
+}
+.loading-update div:last-child i {
+    margin-left: auto;
+}
+
+.dashboard .empty-overview {
+    display: flex;
+    min-height: 133px;
+    align-items: center;
+    justify-content: center;
+    gap: 17px;
+    font-size: 13px;
+}
+.empty-overview h2,
+.activity:has(.empty-message) h2 {
+    font-size: 18px;
+    margin-bottom: 2px;
+}
+.empty-icon {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    flex-shrink: 0;
+    background: #ebf3fa;
+    color: var(--blue);
+    border-radius: 50%;
+}
+.empty-icon svg {
+    width: 19px;
+    height: 19px;
+}
+.dashboard .columns .panel:has(.empty-message) {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    min-height: 324px;
+    font-size: 13px;
+    padding-top: 10px;
+    padding-bottom: 9px;
+}
+.empty-message {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    gap: 3px;
+    font-size: 12px;
+    line-height: 18px;
+    padding: 8px 0;
+}
+.dashboard .empty-message strong {
+    color: var(--blue);
+    font-size: 14px;
+    margin-top: 5px;
+}
+.attention .empty-icon {
+    background: #eaf7f1;
+    color: #219662;
+}
+.attention .empty-message,
+.attention .task-caption {
+    font-size: 13px;
+}
+.attention .summary a,
+.activity:has(.empty-message) button {
+    color: #286bdf;
+    font-size: 13px;
+    font-weight: 600;
+}
+.dashboard .activity:has(.empty-message) {
+    font-size: 12px;
+    padding-block: 6px;
+}
+.activity .empty-icon {
+    width: 40px;
+    height: 29px;
+    border-radius: 20px;
+}
+.activity .empty-message {
+    padding: 5px 0 9px;
+}
+.activity .empty-message strong {
+    margin-top: 2px;
+}
+.home-loading .dashboard .empty-message {
+    display: none;
+}
+
+.dashboard .profile-retry {
+    color: #286bdf;
+    margin-left: 5px;
+}
+.dashboard .panel:has(.widget-error) {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    font-size: 12px;
+    padding-block: 10px 6px;
+}
+.dashboard .metric-error {
+    min-height: 133px;
+}
+.dashboard .columns .panel:has(.widget-error) {
+    min-height: 324px;
+}
+.dashboard .activity:has(.widget-error) {
+    min-height: 160px;
+    padding-top: 6px;
+}
+.widget-error {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 15px;
+    padding-block: 10px;
+}
+.widget-error .empty-icon {
+    background: #fff0f1;
+    color: #f33c45;
+}
+.widget-error strong {
+    color: var(--blue);
+    font-size: 15px;
+    font-weight: 500;
+    margin-bottom: 3px;
+}
+.widget-error a {
+    display: inline-flex;
+    gap: 7px;
+    align-items: center;
+    padding: 7px 13px;
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    font-size: 13px;
+    font-weight: 600;
+}
+.widget-error a svg {
+    width: 13px;
+    height: 13px;
+    stroke-width: 3;
+}
+.columns .widget-error {
+    flex-direction: column;
+    text-align: center;
+    gap: 8px;
+}
+.columns .widget-error a {
+    padding-block: 5px;
+}
+.activity .widget-error {
+    gap: 5px;
+}
+.activity .widget-error .empty-icon {
+    width: 35px;
+    height: 35px;
+}
+.activity .widget-error a {
+    font-size: 12px;
+    padding: 4px 10px;
+}
+.home-loading .dashboard :is(.widget-error, .panel:has(.widget-error) > small) {
+    display: none;
+}
+@media (max-width: 600px) {
+    .widget-error {
+        flex-direction: column;
+        text-align: center;
+        gap: 8px;
+    }
+}
+
+.hr-dashboard .intro h1 span {
+    background: #d1fae5;
+    color: #007854;
+}
+body:has(.hr-dashboard) .topbar .user-menu-copy small {
+    color: #007854;
+}
+.hr-dashboard .shortcuts [data-hr-add] {
+    background: var(--blue);
+    color: white;
+}
+.hr-dashboard .shortcuts [data-hr-add]:hover {
+    background: #12629f;
+}
+.hr-dashboard .shortcuts [data-print] {
+    background: white;
+    color: var(--blue);
+}
+.hr-dashboard .shortcuts [data-print]:hover {
+    background: #eef6ff;
+}
+.hr-dashboard .update {
+    min-height: 28px;
+    line-height: 14px;
+    border-top: 1px solid var(--line);
+}
+.hr-dashboard .update + .between {
+    border-top: 1px solid var(--line);
+    padding-block: 5px 1px;
+}
+
+.manager-dashboard .intro h1 span {
+    color: #475569;
+    background: #f1f5f9;
+}
+body:has(.manager-dashboard) .topbar .user-menu-copy small {
+    color: #475569;
+}
+.split-dashboard .caution {
+    color: #c86b00;
+}
+.split-dashboard .columns {
+    margin-block: 18px;
+}
+.split-dashboard .attention {
+    align-self: stretch;
+}
+.split-dashboard .deadline {
+    font-size: 13px;
+}
+.split-dashboard .deadline :is(a, button) {
+    min-width: 52px;
+    padding-inline: 10px;
+}
+.split-dashboard .activity {
+    display: flex;
+    flex-direction: column;
+    padding: 15px;
+}
+.split-dashboard .update {
+    min-height: 72px;
+    line-height: 19px;
+}
+.split-dashboard .update > span {
+    width: 30px;
+    height: 30px;
+    background: #ebf3fa;
+    color: var(--blue);
+    font-size: 11px;
+}
+.split-dashboard .update:nth-child(even) > span {
+    background: #f3e7ff;
+    color: #7415b2;
+}
+.split-dashboard .activity .between {
+    margin-top: auto;
+}
+.split-dashboard .activity .between button {
+    color: #286bdf;
+}
+.split-dashboard .shortcuts {
+    display: grid;
+    grid-template-columns: 145px minmax(0, 1fr);
+    gap: 13px;
+    align-items: center;
+    padding: 17px;
+    min-height: 105px;
+    font-size: 12px;
+}
+.split-dashboard .shortcuts nav,
+.split-dashboard .loading-actions {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0;
+}
+.split-dashboard .shortcuts :is(a, button) {
+    min-height: 46px;
+}
+.split-dashboard .shortcuts :is([data-create-task], [data-candidate]) {
+    background: var(--blue);
+    color: white;
+}
+.split-dashboard .shortcuts :is([data-create-task], [data-candidate]):hover {
+    background: #12629f;
+}
+.split-dashboard .shortcuts [data-print] {
+    color: var(--blue);
+    background: white;
+}
+.split-dashboard .shortcuts [data-print]:hover {
+    background: #eef6ff;
+}
+@media (min-width: 1101px) {
+    .split-dashboard .columns {
+        grid-template-columns: minmax(0, 1.36fr) minmax(0, 1fr);
+        min-height: 324px;
+    }
+}
+@media (max-width: 1110px) {
+    .split-dashboard .shortcuts nav,
+    .split-dashboard .loading-actions {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 600px) {
+    .split-dashboard .columns {
+        margin-block: 0;
+    }
+    .split-dashboard .shortcuts,
+    .split-dashboard .shortcuts nav {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.recruiter-dashboard .intro h1 span {
+    background: #e0f2fe;
+    color: #0369a1;
+}
+body:has(.recruiter-dashboard) .topbar .user-menu-copy small {
+    color: #0369a1;
+}
+
+.employee-dashboard .intro h1 span {
+    background: #e2e8f0;
+    color: #686f79;
+}
+body:has(.employee-dashboard) .topbar .user-menu-copy small {
+    color: #737373;
+}
+.employee-dashboard .shortcuts :is(a, button) {
+    font-size: 15px;
+    font-weight: 700;
+}
+.employee-dashboard .shortcuts svg {
+    width: 19px;
+    height: 19px;
+}
+.employee-dashboard .shortcuts .vacation-request {
+    background: var(--blue);
+    color: white;
+}
+.employee-dashboard .shortcuts .vacation-request:hover {
+    background: #12629f;
+}

@@ -2,6 +2,7 @@ import { userAccountService } from "#modules/user-accounts/user-account.service.
 import { eventService } from "#modules/events/event.service.js";
 
 import { PAGE_DATA } from "./auth-ssr.constants.js";
+import { homeRepository } from "./home.repository.js";
 
 export const authPageService = {
     async getLoginPageData({ next, reason }: { next?: string; reason?: "expired" } = {}) {
@@ -14,13 +15,20 @@ export const authPageService = {
                   : undefined;
         return { ...PAGE_DATA.LOGIN, next, notice };
     },
-    async getHomePageData(accountId?: string) {
+    async getHomePageData(actor?: { userId: string; companyId: string }) {
         const pageData = { ...PAGE_DATA.HOME, todayEvents: [] };
-        if (!accountId) return pageData;
+        if (!actor) return pageData;
 
-        const profileData = await this.getProfilePageData(accountId);
+        const [{ profile }, overview] = await Promise.all([
+            this.getProfilePageData(actor.userId),
+            homeRepository.overview(actor.companyId, actor.userId),
+        ]);
+        const now = new Date();
+        const timeZone = "Europe/Kyiv";
         const events = await eventService.getParticipantEventsToday(
-            profileData.profile.employee.id,
+            profile.employee.id,
+            actor.companyId,
+            now,
         );
         const todayEvents = events.map((event) => ({
             name: event.title,
@@ -34,7 +42,42 @@ export const authPageService = {
             }),
         }));
 
-        return { ...pageData, profile: profileData.profile, todayEvents };
+        const today = now.toLocaleDateString("sv-SE", { timeZone });
+        const hour = Number(now.toLocaleString("en-GB", { timeZone, hour: "2-digit" }));
+        const counts = { All: 0, Overdue: 0, Urgent: 0, Current: 0 };
+        const tasks = overview.deadlines.flatMap(({ id, title, deadline }) => {
+            if (!deadline) return [];
+            const date = deadline.toISOString().slice(0, 10);
+            const priority = date < today ? "Overdue" : date === today ? "Urgent" : "Current";
+            counts[priority]++;
+            counts.All++;
+            return [{ id, title, priority, date }];
+        });
+        return {
+            ...pageData,
+            profile,
+            todayEvents,
+            firstName: profile.employee.fullName?.trim().split(/\s+/)[0] || "there",
+            greeting: hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening",
+            date: now.toLocaleDateString("en-GB", { timeZone, dateStyle: "full" }),
+            updated: now.toLocaleTimeString("en-GB", { timeZone, timeStyle: "short" }),
+            employees: overview.employees,
+            projects: overview.projects,
+            month: now.toLocaleString("en-GB", { timeZone, month: "long" }),
+            dueThisMonth: tasks.filter((task) => task.date.startsWith(today.slice(0, 7))).length,
+            unread: overview.unread,
+            tasks,
+            counts,
+            activity: overview.activity.map(({ title, body, createdAt }) => ({
+                title,
+                body,
+                time: createdAt.toLocaleString("en-GB", {
+                    timeZone,
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                }),
+            })),
+        };
     },
     async getProfilePageData(accountId: string) {
         const account = await userAccountService.getProfileById(accountId);
