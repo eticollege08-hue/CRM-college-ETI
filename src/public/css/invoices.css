@@ -1,0 +1,90 @@
+.invoice-workspace {
+    padding: clamp(16px, 4vw, 48px);
+    min-width: 0;
+    color: #19263a;
+    background: #f7f9fc;
+    font:
+        15px/1.5 Inter,
+        sans-serif;
+}
+.invoice-workspace header,
+.invoice-workspace nav,
+.invoice-workspace .fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: center;
+}
+.invoice-workspace header {
+    justify-content: space-between;
+    margin: 12px 0 24px;
+}
+.invoice-workspace fieldset,
+.invoice-workspace table {
+    background: white;
+    border: 1px solid #d2dbe6;
+    border-radius: 8px;
+}
+.invoice-workspace fieldset {
+    padding: 18px;
+    margin: 18px 0;
+    min-width: 0;
+}
+.invoice-workspace legend,
+.invoice-workspace th {
+    font-weight: 600;
+}
+.invoice-workspace label {
+    display: grid;
+    gap: 4px;
+}
+.invoice-workspace input,
+.invoice-workspace select,
+.invoice-workspace textarea,
+.invoice-workspace button,
+.invoice-workspace .action {
+    font: inherit;
+    padding: 7px 10px;
+    border: 1px solid #aab8c9;
+    border-radius: 5px;
+    background: white;
+    color: inherit;
+}
+.invoice-workspace textarea {
+    min-height: 70px;
+}
+.invoice-workspace button,
+.invoice-workspace .action {
+    cursor: pointer;
+}
+.invoice-workspace .action {
+    background: #244ea8;
+    color: white;
+    text-decoration: none;
+}
+.invoice-workspace .scroll {
+    overflow: auto;
+    margin: 12px 0;
+}
+.invoice-workspace table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+.invoice-workspace th,
+.invoice-workspace td {
+    padding: 8px;
+    border-bottom: 1px solid #d2dbe6;
+}
+.invoice-workspace td input {
+    width: 100%;
+    min-width: 80px;
+    box-sizing: border-box;
+}
+.invoice-workspace td:first-child input {
+    min-width: 150px;
+}
+.invoice-workspace [data-custom],
+.invoice-workspace #save-seller {
+    margin-top: 12px;
+}

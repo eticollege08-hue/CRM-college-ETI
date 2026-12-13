@@ -23,7 +23,8 @@
         "db:seed": "tsx src/scripts/auth-seed.script.ts",
         "db:seed:demo": "tsx src/scripts/demo-seed.script.ts",
         "daily:process": "tsx src/scripts/daily-process.script.ts",
-        "google:auth": "tsx src/scripts/google-oauth.script.ts"
+        "google:auth": "tsx src/scripts/google-oauth.script.ts",
+        "invoice:pdf:demo": "tsx src/scripts/invoice-pdf-demo.ts"
     },
     "keywords": [],
     "author": "",
@@ -40,6 +41,7 @@
         "jsonwebtoken": "^9.0.3",
         "multer": "^2.3.0",
         "nunjucks": "^3.2.4",
+        "pdfmake": "^0.2.23",
         "swagger-ui-express": "^5.0.1",
         "vitest": "^5.0.3",
         "yaml": "^2.9.1",
@@ -56,6 +58,7 @@
         "@types/multer": "^2.2.0",
         "@types/node": "^26.4.1",
         "@types/nunjucks": "^3.2.6",
+        "@types/pdfmake": "^0.2.13",
         "@types/swagger-ui-express": "^4.1.8",
         "eslint": "^9.39.5",
         "eslint-config-prettier": "^10.1.8",

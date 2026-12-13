@@ -13,6 +13,8 @@ servers:
     - url: /api
       description: API on the application origin
 tags:
+    - name: Invoices
+      description: Company invoices for OWNER and MANAGER.
     - name: Events
       description: Shared calendar events and participant scheduling
     - name: Calendar
@@ -52,6 +54,463 @@ tags:
     - name: Estimates
       description: Estimate management and calculations
 paths:
+    /invoices:
+        get:
+            tags:
+                - Invoices
+            operationId: listInvoices
+            summary: List company invoices by newest issue date
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: status
+                  in: query
+                  schema:
+                      type: string
+                      enum:
+                          - Draft
+                          - Issued
+                          - Paid
+                          - Cancelled
+                - name: page
+                  in: query
+                  schema:
+                      type: integer
+                      minimum: 1
+                      maximum: 1000000
+                      default: 1
+                - name: limit
+                  in: query
+                  schema:
+                      type: integer
+                      minimum: 1
+                      maximum: 100
+                      default: 20
+            responses:
+                "200":
+                    description: Success
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    invoices:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/InvoiceSummary"
+                                    count:
+                                        type: integer
+                                    page:
+                                        type: integer
+                                    limit:
+                                        type: integer
+                                required:
+                                    - success
+                                    - invoices
+                                    - count
+                                    - page
+                                    - limit
+                "401":
+                    description: Authentication required
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: Invoice or project not found, insufficient role, or rejected Origin.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        post:
+            tags:
+                - Invoices
+            operationId: createInvoice
+            summary: Create an invoice; an omitted number is generated
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/InvoiceInput"
+            responses:
+                "201":
+                    description: Success
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    invoice:
+                                        $ref: "#/components/schemas/InvoiceRecord"
+                                required:
+                                    - success
+                                    - message
+                                    - invoice
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    description: Authentication required
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: Invoice or project not found, insufficient role, or rejected Origin.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "409":
+                    description: Invoice number already exists in this company.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /invoices/{id}:
+        get:
+            tags:
+                - Invoices
+            operationId: getInvoice
+            summary: Read an invoice
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: Success
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    invoice:
+                                        $ref: "#/components/schemas/InvoiceRecord"
+                                required:
+                                    - success
+                                    - invoice
+                "401":
+                    description: Authentication required
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: Invoice or project not found, insufficient role, or rejected Origin.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        put:
+            tags:
+                - Invoices
+            operationId: updateInvoice
+            summary: Replace invoice data; an omitted number retains its current value
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/InvoiceInput"
+            responses:
+                "200":
+                    description: Success
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    invoice:
+                                        $ref: "#/components/schemas/InvoiceRecord"
+                                required:
+                                    - success
+                                    - message
+                                    - invoice
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    description: Authentication required
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: Invoice or project not found, insufficient role, or rejected Origin.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "409":
+                    description: Invoice number already exists in this company.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /invoices/{id}/pdf:
+        get:
+            tags:
+                - Invoices
+            operationId: getInvoicePdf
+            summary: Preview or download the saved invoice
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: download
+                  in: query
+                  schema:
+                      type: string
+                      enum:
+                          - "1"
+                      description: Set to 1 to download.
+            responses:
+                "200":
+                    description: Success
+                    content:
+                        application/pdf:
+                            schema:
+                                type: string
+                                format: binary
+                "401":
+                    description: Authentication required
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: Invoice or project not found, insufficient role, or rejected Origin.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /invoices/quote:
+        post:
+            tags:
+                - Invoices
+            operationId: quoteInvoice
+            summary: Calculate line totals with percentage discount before tax and half-up rounding per line
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/InvoicePricing"
+            responses:
+                "200":
+                    description: Success
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    items:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/InvoicePricedLine"
+                                    totals:
+                                        $ref: "#/components/schemas/InvoiceTotals"
+                                required:
+                                    - success
+                                    - items
+                                    - totals
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    description: Authentication required
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: Invoice or project not found, insufficient role, or rejected Origin.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /invoices/seller:
+        get:
+            tags:
+                - Invoices
+            operationId: getInvoiceSeller
+            summary: Get company seller defaults; initially only the company name is set
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Success
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    seller:
+                                        oneOf:
+                                            - $ref: "#/components/schemas/InvoiceSeller"
+                                            - type: object
+                                              properties:
+                                                  name:
+                                                      type: string
+                                              required:
+                                                  - name
+                                              additionalProperties: false
+                                required:
+                                    - success
+                                    - seller
+                "401":
+                    description: Authentication required
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: Invoice or project not found, insufficient role, or rejected Origin.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        put:
+            tags:
+                - Invoices
+            operationId: setInvoiceSeller
+            summary: Save company seller defaults (OWNER)
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/InvoiceSeller"
+            responses:
+                "200":
+                    description: Success
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                required:
+                                    - success
+                                    - message
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    description: Authentication required
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: Invoice or project not found, insufficient role, or rejected Origin.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
     /notifications:
         get:
             operationId: listNotifications
@@ -5697,6 +6156,301 @@ components:
                 used. Use credentials: include / withCredentials: true. Deploy same-origin, or
                 explicitly configure credentialed CORS for separate origins."
     schemas:
+        InvoiceSeller:
+            type: object
+            properties:
+                name:
+                    type: string
+                address:
+                    type: string
+                email:
+                    type: string
+                    format: email
+                taxId:
+                    type: string
+                bankName:
+                    type: string
+                iban:
+                    type: string
+                swift:
+                    type: string
+                phone:
+                    type: string
+            required:
+                - name
+                - address
+                - email
+                - taxId
+                - bankName
+                - iban
+                - swift
+                - phone
+        InvoiceClient:
+            type: object
+            properties:
+                name:
+                    type: string
+                address:
+                    type: string
+                email:
+                    type: string
+                    format: email
+                taxId:
+                    type: string
+            required:
+                - name
+                - address
+                - email
+        InvoiceLine:
+            type: object
+            properties:
+                description:
+                    type: string
+                quantity:
+                    type: string
+                    pattern: ^\d{1,8}(\.\d{1,2})?$
+                    description: Positive decimal string.
+                unit:
+                    type: string
+                unitPrice:
+                    type: string
+                    pattern: ^\d{1,8}(\.\d{1,2})?$
+                    description: Positive decimal string.
+                taxPercent:
+                    type: string
+                    description: Decimal percentage from 0 through 100 with up to two fractional digits.
+            required:
+                - description
+                - quantity
+                - unit
+                - unitPrice
+                - taxPercent
+        InvoicePricing:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: "#/components/schemas/InvoiceLine"
+                    minItems: 1
+                    maxItems: 200
+                discountPercent:
+                    type: string
+                    description: Decimal percentage from 0 through 100 with up to two fractional digits.
+            required:
+                - items
+        InvoiceInput:
+            type: object
+            properties:
+                number:
+                    type: string
+                status:
+                    type: string
+                    enum:
+                        - Draft
+                        - Issued
+                        - Paid
+                        - Cancelled
+                issueDate:
+                    type: string
+                    format: date
+                dueDate:
+                    type: string
+                    format: date
+                currency:
+                    type: string
+                    pattern: ^[A-Z]{3}$
+                seller:
+                    $ref: "#/components/schemas/InvoiceSeller"
+                client:
+                    $ref: "#/components/schemas/InvoiceClient"
+                projectId:
+                    type: string
+                    format: uuid
+                    nullable: true
+                items:
+                    type: array
+                    items:
+                        $ref: "#/components/schemas/InvoiceLine"
+                    minItems: 1
+                    maxItems: 200
+                discountPercent:
+                    type: string
+                    description: Decimal percentage from 0 through 100 with up to two fractional digits.
+                paymentTerms:
+                    type: string
+                notes:
+                    type: string
+                customFields:
+                    type: array
+                    items:
+                        type: object
+                        properties:
+                            label:
+                                type: string
+                            value:
+                                type: string
+                        required:
+                            - label
+                            - value
+                    maxItems: 50
+            required:
+                - issueDate
+                - dueDate
+                - currency
+                - seller
+                - client
+                - items
+        InvoiceTotals:
+            type: object
+            properties:
+                subtotal:
+                    type: string
+                discount:
+                    type: string
+                tax:
+                    type: string
+                total:
+                    type: string
+            required:
+                - subtotal
+                - discount
+                - tax
+                - total
+        InvoicePricedLine:
+            type: object
+            properties:
+                description:
+                    type: string
+                quantity:
+                    type: string
+                    pattern: ^\d{1,8}(\.\d{1,2})?$
+                    description: Positive decimal string.
+                unit:
+                    type: string
+                unitPrice:
+                    type: string
+                    pattern: ^\d{1,8}(\.\d{1,2})?$
+                    description: Positive decimal string.
+                taxPercent:
+                    type: string
+                    description: Decimal percentage from 0 through 100 with up to two fractional digits.
+                lineTotal:
+                    type: string
+            required:
+                - description
+                - quantity
+                - unit
+                - unitPrice
+                - taxPercent
+                - lineTotal
+        InvoiceRecord:
+            type: object
+            properties:
+                number:
+                    type: string
+                status:
+                    type: string
+                    enum:
+                        - Draft
+                        - Issued
+                        - Paid
+                        - Cancelled
+                issueDate:
+                    type: string
+                    format: date
+                dueDate:
+                    type: string
+                    format: date
+                currency:
+                    type: string
+                    pattern: ^[A-Z]{3}$
+                seller:
+                    $ref: "#/components/schemas/InvoiceSeller"
+                client:
+                    $ref: "#/components/schemas/InvoiceClient"
+                projectId:
+                    type: string
+                    format: uuid
+                    nullable: true
+                items:
+                    type: array
+                    items:
+                        $ref: "#/components/schemas/InvoicePricedLine"
+                discountPercent:
+                    type: string
+                    description: Decimal percentage from 0 through 100 with up to two fractional digits.
+                paymentTerms:
+                    type: string
+                notes:
+                    type: string
+                customFields:
+                    type: array
+                    items:
+                        type: object
+                        properties:
+                            label:
+                                type: string
+                            value:
+                                type: string
+                        required:
+                            - label
+                            - value
+                    maxItems: 50
+                id:
+                    type: string
+                    format: uuid
+                project:
+                    type: string
+                totals:
+                    $ref: "#/components/schemas/InvoiceTotals"
+            required:
+                - id
+                - number
+                - status
+                - totals
+                - issueDate
+                - dueDate
+                - currency
+                - seller
+                - client
+                - items
+        InvoiceSummary:
+            type: object
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                number:
+                    type: string
+                client:
+                    type: string
+                issueDate:
+                    type: string
+                    format: date
+                dueDate:
+                    type: string
+                    format: date
+                currency:
+                    type: string
+                total:
+                    type: string
+                status:
+                    type: string
+                    enum:
+                        - Draft
+                        - Issued
+                        - Paid
+                        - Cancelled
+            required:
+                - id
+                - number
+                - client
+                - issueDate
+                - dueDate
+                - currency
+                - total
+                - status
         EmployeeSalary:
             type: object
             required:
