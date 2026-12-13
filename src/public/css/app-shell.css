@@ -766,7 +766,9 @@
     border-radius: 100px;
     background: transparent;
     color: #0a4275;
-    font: 500 12px/16px Inter, sans-serif;
+    font:
+        500 12px/16px Inter,
+        sans-serif;
     cursor: pointer;
 }
 .sidebar .sidebar-about:hover {
@@ -802,5 +804,7 @@
 }
 .sidebar-dialog [data-company-info] {
     white-space: pre-line;
-    font: 14px/1.5 Inter, sans-serif;
+    font:
+        14px/1.5 Inter,
+        sans-serif;
 }

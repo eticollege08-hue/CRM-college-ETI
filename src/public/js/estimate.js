@@ -7,7 +7,12 @@
     const totalPayment = document.querySelector("[data-total-payment]");
     const emptyState = document.querySelector("[data-empty-state]");
     const tableWrap = document.querySelector("[data-table-wrap]");
-    if (!(list instanceof HTMLElement) || !(dialog instanceof HTMLDialogElement) || !(form instanceof HTMLFormElement)) return;
+    if (
+        !(list instanceof HTMLElement) ||
+        !(dialog instanceof HTMLDialogElement) ||
+        !(form instanceof HTMLFormElement)
+    )
+        return;
     let editingId = "";
     const field = (name) => form.elements.namedItem(name);
     const toast = (message, kind = "success") => {
@@ -30,7 +35,10 @@
         const allRows = [...list.querySelectorAll("[data-estimate-row]")];
         const rows = allRows.filter((row) => row.dataset.active !== "false");
         const timeMin = rows.reduce((sum, row) => sum + Number(row.dataset.timeMin || 0), 0);
-        const timeMax = rows.reduce((sum, row) => sum + Number(row.dataset.timeMax || row.dataset.timeMin || 0), 0);
+        const timeMax = rows.reduce(
+            (sum, row) => sum + Number(row.dataset.timeMax || row.dataset.timeMin || 0),
+            0,
+        );
         const totalsByCurrency = rows.reduce((totals, row) => {
             const currency = row.dataset.currency || "USD";
             const bucket = totals[currency] || { min: 0, max: 0 };
@@ -41,8 +49,13 @@
         }, {});
         if (totalTime) totalTime.textContent = timeMin + "–" + timeMax + "h";
         if (totalPayment) {
-            const currencies = Object.entries(totalsByCurrency).map(([currency, amount]) =>
-                currency + " " + amount.min.toLocaleString() + "–" + amount.max.toLocaleString(),
+            const currencies = Object.entries(totalsByCurrency).map(
+                ([currency, amount]) =>
+                    currency +
+                    " " +
+                    amount.min.toLocaleString() +
+                    "–" +
+                    amount.max.toLocaleString(),
             );
             totalPayment.textContent = currencies.join(" · ") || "USD 0";
         }
@@ -50,18 +63,31 @@
         if (tableWrap instanceof HTMLElement) tableWrap.hidden = allRows.length === 0;
     };
     const callApi = async (url, options = {}) => {
-        const response = await fetch(url, { ...options, credentials: "include", cache: "no-store", headers: { Accept: "application/json", ...(options.body ? { "Content-Type": "application/json" } : {}) } });
+        const response = await fetch(url, {
+            ...options,
+            credentials: "include",
+            cache: "no-store",
+            headers: {
+                Accept: "application/json",
+                ...(options.body ? { "Content-Type": "application/json" } : {}),
+            },
+        });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.message || "Unable to save feature.");
         return payload;
     };
     const clearErrors = () => {
-        form.querySelectorAll("[data-error]").forEach((item) => { item.textContent = ""; });
-        form.querySelectorAll("[aria-invalid=true]").forEach((item) => item.removeAttribute("aria-invalid"));
+        form.querySelectorAll("[data-error]").forEach((item) => {
+            item.textContent = "";
+        });
+        form.querySelectorAll("[aria-invalid=true]").forEach((item) =>
+            item.removeAttribute("aria-invalid"),
+        );
     };
     const setValue = (name, value) => {
         const control = field(name);
-        if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement) control.value = value;
+        if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement)
+            control.value = value;
     };
     const openCreate = () => {
         editingId = "";
@@ -71,8 +97,12 @@
         form.querySelector("[data-submit]").textContent = "Create feature";
         dialog.showModal();
     };
-    document.querySelectorAll("[data-add-feature]").forEach((button) => button.addEventListener("click", openCreate));
-    document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => dialog.close()));
+    document
+        .querySelectorAll("[data-add-feature]")
+        .forEach((button) => button.addEventListener("click", openCreate));
+    document
+        .querySelectorAll("[data-close]")
+        .forEach((button) => button.addEventListener("click", () => dialog.close()));
     list.addEventListener("click", async (event) => {
         const target = event.target;
         if (!(target instanceof Element)) return;
@@ -89,11 +119,17 @@
                 });
                 row.dataset.active = String(nextActive);
                 button.setAttribute("aria-checked", String(nextActive));
-                button.setAttribute("aria-label", "Feature status: " + (nextActive ? "active" : "inactive"));
+                button.setAttribute(
+                    "aria-label",
+                    "Feature status: " + (nextActive ? "active" : "inactive"),
+                );
                 updateTotals();
                 toast("Feature " + (nextActive ? "activated." : "deactivated."));
             } catch (error) {
-                toast(error instanceof Error ? error.message : "Unable to update feature status.", "error");
+                toast(
+                    error instanceof Error ? error.message : "Unable to update feature status.",
+                    "error",
+                );
             } finally {
                 button.disabled = false;
             }
@@ -115,7 +151,9 @@
         }
         if (!button.hasAttribute("data-delete") || !window.confirm("Delete this feature?")) return;
         try {
-            await callApi("/api/estimates/" + encodeURIComponent(row.dataset.id), { method: "DELETE" });
+            await callApi("/api/estimates/" + encodeURIComponent(row.dataset.id), {
+                method: "DELETE",
+            });
             row.remove();
             updateTotals();
             toast("Feature deleted successfully.");
@@ -132,7 +170,15 @@
         const pMin = field("paymentMin");
         const pMax = field("paymentMax");
         const currency = field("currency");
-        if (!(name instanceof HTMLInputElement) || !(tMin instanceof HTMLInputElement) || !(tMax instanceof HTMLInputElement) || !(pMin instanceof HTMLInputElement) || !(pMax instanceof HTMLInputElement) || !(currency instanceof HTMLSelectElement)) return;
+        if (
+            !(name instanceof HTMLInputElement) ||
+            !(tMin instanceof HTMLInputElement) ||
+            !(tMax instanceof HTMLInputElement) ||
+            !(pMin instanceof HTMLInputElement) ||
+            !(pMax instanceof HTMLInputElement) ||
+            !(currency instanceof HTMLSelectElement)
+        )
+            return;
         let valid = true;
         const error = (key, message, controls) => {
             const node = form.querySelector("[data-error=" + key + "]");
@@ -141,26 +187,57 @@
             valid = false;
         };
         if (!name.value.trim()) error("name", "This field is required.", [name]);
-        if (!tMin.value || !tMax.value || Number(tMin.value) <= 0 || Number(tMax.value) < Number(tMin.value)) error("time", "Enter a valid hour range.", [tMin, tMax]);
-        if (!pMin.value || !pMax.value || Number(pMin.value) <= 0 || Number(pMax.value) < Number(pMin.value)) error("payment", "Enter a valid cost range.", [pMin, pMax]);
+        if (
+            !tMin.value ||
+            !tMax.value ||
+            Number(tMin.value) <= 0 ||
+            Number(tMax.value) < Number(tMin.value)
+        )
+            error("time", "Enter a valid hour range.", [tMin, tMax]);
+        if (
+            !pMin.value ||
+            !pMax.value ||
+            Number(pMin.value) <= 0 ||
+            Number(pMax.value) < Number(pMin.value)
+        )
+            error("payment", "Enter a valid cost range.", [pMin, pMax]);
         if (!valid) return;
         const submit = form.querySelector("[data-submit]");
-        if (submit instanceof HTMLButtonElement) { submit.disabled = true; submit.textContent = "Saving…"; }
+        if (submit instanceof HTMLButtonElement) {
+            submit.disabled = true;
+            submit.textContent = "Saving…";
+        }
         try {
             const lowTime = Number(tMin.value);
             const highTime = Number(tMax.value);
             const lowCost = Number(pMin.value);
             const highCost = Number(pMax.value);
-            const data = { name: name.value.trim(), description: name.value.trim(), timeMin: lowTime, timeMax: highTime, paymentMin: lowCost, paymentMax: highCost, time: (lowTime + highTime) / 2, payment: (lowCost + highCost) / 2, currency: currency.value };
+            const data = {
+                name: name.value.trim(),
+                description: name.value.trim(),
+                timeMin: lowTime,
+                timeMax: highTime,
+                paymentMin: lowCost,
+                paymentMax: highCost,
+                time: (lowTime + highTime) / 2,
+                payment: (lowCost + highCost) / 2,
+                currency: currency.value,
+            };
             const result = editingId
-                ? await callApi("/api/estimates/" + encodeURIComponent(editingId), { method: "PATCH", body: JSON.stringify(data) })
+                ? await callApi("/api/estimates/" + encodeURIComponent(editingId), {
+                      method: "PATCH",
+                      body: JSON.stringify(data),
+                  })
                 : await callApi("/api/estimates", { method: "POST", body: JSON.stringify(data) });
             const saved = result.estimate;
-            let row = editingId ? list.querySelector("[data-id=" + CSS.escape(editingId) + "]") : null;
+            let row = editingId
+                ? list.querySelector("[data-id=" + CSS.escape(editingId) + "]")
+                : null;
             if (!row) {
                 row = document.createElement("tr");
                 row.dataset.estimateRow = "";
-                row.innerHTML = '<td><strong></strong><small></small></td><td></td><td></td><td><button type="button" class="estimate-status-toggle" data-status-toggle role="switch" aria-checked="true" aria-label="Feature status: active"></button></td><td class="estimate-row-actions"><button type="button" data-edit>✎</button><button type="button" data-delete>♧</button></td>';
+                row.innerHTML =
+                    '<td><strong></strong><small></small></td><td></td><td></td><td><button type="button" class="estimate-status-toggle" data-status-toggle role="switch" aria-checked="true" aria-label="Feature status: active"></button></td><td class="estimate-row-actions"><button type="button" data-edit>✎</button><button type="button" data-delete>♧</button></td>';
                 list.prepend(row);
             }
             if (emptyState instanceof HTMLElement) emptyState.hidden = true;
@@ -174,8 +251,10 @@
             row.dataset.currency = saved.currency || currency.value;
             row.querySelector("strong").textContent = saved.name;
             row.querySelector("small").textContent = saved.description || saved.name;
-            row.querySelectorAll("td")[1].textContent = row.dataset.timeMin + "–" + row.dataset.timeMax + "h";
-            row.querySelectorAll("td")[2].textContent = row.dataset.currency + " " + row.dataset.paymentMin + "–" + row.dataset.paymentMax;
+            row.querySelectorAll("td")[1].textContent =
+                row.dataset.timeMin + "–" + row.dataset.timeMax + "h";
+            row.querySelectorAll("td")[2].textContent =
+                row.dataset.currency + " " + row.dataset.paymentMin + "–" + row.dataset.paymentMax;
             row.querySelector("[data-edit]").setAttribute("aria-label", "Edit " + saved.name);
             row.querySelector("[data-delete]").setAttribute("aria-label", "Delete " + saved.name);
             dialog.close();
@@ -183,11 +262,23 @@
             toast(editingId ? "Feature updated successfully." : "Feature created successfully.");
             editingId = "";
         } catch (error) {
-            toast(error instanceof Error ? error.message : "Failed to save feature. Please try again.", "error");
+            toast(
+                error instanceof Error
+                    ? error.message
+                    : "Failed to save feature. Please try again.",
+                "error",
+            );
         } finally {
-            if (submit instanceof HTMLButtonElement) { submit.disabled = false; submit.textContent = editingId ? "Save changes" : "Create feature"; }
+            if (submit instanceof HTMLButtonElement) {
+                submit.disabled = false;
+                submit.textContent = editingId ? "Save changes" : "Create feature";
+            }
         }
     });
-    document.querySelector("[data-save-estimate]")?.addEventListener("click", () => toast("Features are saved automatically as you add them."));
+    document
+        .querySelector("[data-save-estimate]")
+        ?.addEventListener("click", () =>
+            toast("Features are saved automatically as you add them."),
+        );
     updateTotals();
 })();

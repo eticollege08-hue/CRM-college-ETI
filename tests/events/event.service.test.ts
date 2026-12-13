@@ -101,7 +101,11 @@ describe("EventService", () => {
         ["2026-03-29T12:00Z", "2026-03-28T22:00Z", "2026-03-29T21:00Z"],
     ])("loads tenant participant events for the Kyiv day at %s", async (now, from, to) => {
         repository.getParticipantRange.mockResolvedValue([]);
-        const events = await service.getParticipantEventsToday(employeeId, companyId, new Date(now));
+        const events = await service.getParticipantEventsToday(
+            employeeId,
+            companyId,
+            new Date(now),
+        );
         expect(events).toEqual([]);
         expect(repository.getParticipantRange).toHaveBeenCalledExactlyOnceWith(
             employeeId,
