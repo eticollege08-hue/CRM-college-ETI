@@ -154,13 +154,7 @@
                 customFields: rows("[data-custom]"),
                 projectId: value("projectId") || null,
             };
-            for (const name of [
-                "issueDate",
-                "dueDate",
-                "currency",
-                "paymentTerms",
-                "notes",
-            ])
+            for (const name of ["issueDate", "dueDate", "currency", "paymentTerms", "notes"])
                 body[name] = value(name);
             if (value("number").trim()) body.number = value("number");
             const id = form.dataset.id;

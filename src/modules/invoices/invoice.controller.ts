@@ -119,9 +119,7 @@ export class InvoiceController {
             seller: invoice?.seller ?? seller,
             invoice,
             actions: Object.entries(INVOICE_ACTIONS)
-                .filter(([, { from }]) =>
-                    from.some((status: string) => status === invoice?.status),
-                )
+                .filter(([, { from }]) => from.some((status: string) => status === invoice?.status))
                 .map(([name, { label, confirm }]) => ({ name, label, confirm })),
             today: new Date().toISOString().slice(0, 10),
             activePage: "invoices",
