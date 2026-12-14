@@ -5,10 +5,16 @@ import { ApiError } from "#utils/error.util.js";
 
 import { INVOICE_ACTIONS, INVOICE_MESSAGES } from "./invoice.constants.js";
 import { invoiceRepository } from "./invoice.repository.js";
-import { detailsSchema, sellerSchema } from "./invoice.schema.js";
+import { defaultsSchema, detailsSchema, sellerSchema } from "./invoice.schema.js";
+import type { ProjectViewer } from "#modules/projects/projects.repository.js";
 import type { Invoice } from "@prisma/client";
 import type { InvoiceAction } from "./invoice.constants.js";
-import type { InvoiceInput, InvoiceQuery, pricingSchema } from "./invoice.schema.js";
+import type {
+    InvoiceInput,
+    InvoiceQuery,
+    pricingSchema,
+    SaveInvoiceDefaults,
+} from "./invoice.schema.js";
 import type { z } from "zod";
 
 const money = (n: Prisma.Decimal) => n.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
@@ -96,11 +102,21 @@ export class InvoiceService {
             limit: query.limit,
         };
     }
-    projects(companyId: string) {
-        return this.repository.projects(companyId);
+    projects(companyId: string, viewer: ProjectViewer, selectedId?: string | null) {
+        return this.repository.projects(companyId, viewer, selectedId);
     }
     setSettings(companyId: string, seller: z.infer<typeof sellerSchema>) {
         return this.repository.setSettings(companyId, seller);
+    }
+    async defaults(companyId: string) {
+        const company = await this.repository.settings(companyId);
+        return {
+            defaults: defaultsSchema.parse(company.invoiceDefaults ?? {}),
+            nextNumber: company.invoiceNextNumber,
+        };
+    }
+    async setDefaults(companyId: string, { nextNumber, ...defaults }: SaveInvoiceDefaults) {
+        await this.repository.setDefaults(companyId, defaults, nextNumber);
     }
     async settings(companyId: string) {
         const company = await this.repository.settings(companyId);

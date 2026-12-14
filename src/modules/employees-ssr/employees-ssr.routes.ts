@@ -47,7 +47,6 @@ router.get(
             css: "employee-create",
             js: "employee-create",
             activePage: "employees",
-            hideBrand: true,
             employees,
             positions,
         });

@@ -34,7 +34,6 @@ const NO_BALANCE = { hasBalance: false, ...NO_ACCRUAL } as const;
 export const SYSTEM_TIME_TYPES: readonly SystemTimeType[] = [
     { codeName: "work", type: "WORK", name: "Work", defaultMultiplier: 1.0 },
     { codeName: "overtime_work", type: "WORK", name: "Overtime Work", defaultMultiplier: 2.0 },
-    { codeName: "training", type: "WORK", name: "Training", defaultMultiplier: 1.0 },
     {
         codeName: "paid_time_off",
         type: "LEAVE",

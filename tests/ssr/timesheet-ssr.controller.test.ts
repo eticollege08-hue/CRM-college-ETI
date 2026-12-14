@@ -19,7 +19,6 @@ describe("timesheetPageController", () => {
             css: "profile",
             js: "profile",
             activePage: "profile",
-            hideBrand: true,
             profile: {
                 email: "employee@example.com",
                 roleKey: "WORKER" as const,
@@ -69,7 +68,6 @@ describe("timesheetPageController", () => {
             css: "timesheet",
             js: "timesheet",
             activePage: "calendar",
-            hideBrand: true,
         });
     });
 

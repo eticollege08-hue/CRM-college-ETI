@@ -6,7 +6,12 @@ import { isAuth } from "#middlewares/auth.middleware.js";
 import { validateBody, validateParams } from "#middlewares/validate.middleware.js";
 import { uuidSchema } from "#schemas/id.schema.js";
 import { invoiceController as controller } from "./invoice.controller.js";
-import { invoiceSchema, pricingSchema, sellerSchema } from "./invoice.schema.js";
+import {
+    invoiceSchema,
+    pricingSchema,
+    saveDefaultsSchema,
+    sellerSchema,
+} from "./invoice.schema.js";
 
 const router = Router();
 export const invoicePages = Router();
@@ -20,6 +25,14 @@ router.put(
     checkAuthOrigin,
     validateBody(sellerSchema),
     asyncCatch(controller.saveSettings),
+);
+router.get("/defaults", allowed, asyncCatch(controller.defaults));
+router.put(
+    "/defaults",
+    allowed,
+    checkAuthOrigin,
+    validateBody(saveDefaultsSchema),
+    asyncCatch(controller.saveDefaults),
 );
 router.post("/quote", allowed, checkAuthOrigin, validateBody(pricingSchema), controller.quote);
 router.post(

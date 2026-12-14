@@ -53,8 +53,11 @@
     <a href="/profile"{% if activePage == "profile" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-profile" aria-hidden="true"></span><span>Profile</span>
     </a>
+    {# /settings answers 404 to other roles, so only OWNER and MANAGER see the link. #}
+    {% if profile and profile.roleKey in ["OWNER", "MANAGER"] %}
     <a href="/settings"{% if activePage == "settings" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-settings" aria-hidden="true"></span><span>Settings</span>
     </a>
+    {% endif %}
   </nav>
 </aside>

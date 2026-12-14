@@ -12,8 +12,31 @@
     background: white;
 }
 
-.topbar.topbar-compact {
-    justify-content: flex-end;
+.topbar:has(.brand) {
+    padding-left: 16px;
+}
+
+.topbar .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--color-primary-700);
+    text-decoration: none;
+}
+
+/* logo.png has wide empty margins around the mark, so the negative margin trims them. */
+.topbar .brand-logo {
+    display: block;
+    width: 44px;
+    height: 44px;
+    margin: -8px -9px;
+}
+
+.topbar .brand-name {
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.01em;
 }
 
 .topbar-actions {

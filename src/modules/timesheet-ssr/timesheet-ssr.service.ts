@@ -28,6 +28,7 @@ export const timesheetPageService = {
             workDayService.listPeriod(actor, dateToDb(first), dateToDb(last)),
             workDayService.listViewableEmployees(actor),
             userAccountService.getEmployeeByAccountId(actor.userId),
+            // Private projects included: the hours of people the viewer may see are shown anyway.
             projectsService.getAll(actor.companyId),
         ]);
         const self = account && account.companyId === actor.companyId ? account : null;

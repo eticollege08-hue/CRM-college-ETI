@@ -1,8 +1,40 @@
-import { randomUUID } from "node:crypto";
 import prisma from "#config/prisma.config.js";
-import type { InvoiceInput, InvoiceQuery, sellerSchema } from "./invoice.schema.js";
-import type { InvoiceStatus } from "@prisma/client";
+import { projectVisibility } from "#modules/projects/projects.repository.js";
+import { HttpStatus } from "#constants/http-status.constants.js";
+import { ApiError } from "#utils/error.util.js";
+import { INVOICE_MESSAGES, INVOICE_NUMBER_DIGITS } from "./invoice.constants.js";
+import { defaultsSchema } from "./invoice.schema.js";
+import type { ProjectViewer } from "#modules/projects/projects.repository.js";
+import type {
+    InvoiceDefaults,
+    InvoiceInput,
+    InvoiceQuery,
+    sellerSchema,
+} from "./invoice.schema.js";
+import type { InvoiceStatus, Prisma } from "@prisma/client";
 import type { z } from "zod";
+
+// Takes the next free number of the company sequence. Updating the company row locks it until
+// commit, so concurrent invoices cannot get the same number.
+async function takeNumber(tx: Prisma.TransactionClient, companyId: string) {
+    // The sequence may run into numbers typed by hand; those are skipped.
+    for (let attempt = 0; attempt < 1000; attempt++) {
+        const company = await tx.company.update({
+            where: { id: companyId },
+            data: { invoiceNextNumber: { increment: 1 } },
+            select: { invoiceNextNumber: true, invoiceDefaults: true },
+        });
+        const { numberPrefix } = defaultsSchema.parse(company.invoiceDefaults ?? {});
+        const sequence = String(company.invoiceNextNumber - 1);
+        const number = numberPrefix + sequence.padStart(INVOICE_NUMBER_DIGITS, "0");
+        const taken = await tx.invoice.findFirst({
+            where: { companyId, number },
+            select: { id: true },
+        });
+        if (!taken) return number;
+    }
+    throw new ApiError(HttpStatus.CONFLICT, INVOICE_MESSAGES.NUMBERS_TAKEN);
+}
 
 export class InvoiceRepository {
     find(companyId: string, id: string) {
@@ -26,7 +58,12 @@ export class InvoiceRepository {
     settings(companyId: string) {
         return prisma.company.findUniqueOrThrow({
             where: { id: companyId },
-            select: { name: true, invoiceSeller: true },
+            select: {
+                name: true,
+                invoiceSeller: true,
+                invoiceDefaults: true,
+                invoiceNextNumber: true,
+            },
         });
     }
     setSettings(companyId: string, invoiceSeller: z.infer<typeof sellerSchema>) {
@@ -36,9 +73,21 @@ export class InvoiceRepository {
             select: { id: true },
         });
     }
-    projects(companyId: string) {
+    setDefaults(companyId: string, invoiceDefaults: InvoiceDefaults, nextNumber?: number) {
+        return prisma.company.update({
+            where: { id: companyId },
+            data: { invoiceDefaults, invoiceNextNumber: nextNumber },
+            select: { id: true },
+        });
+    }
+    // The project already on the invoice stays listed, so saving does not silently drop it.
+    projects(companyId: string, viewer: ProjectViewer, selectedId?: string | null) {
+        const visible = projectVisibility(viewer);
         return prisma.project.findMany({
-            where: { companyId },
+            where: {
+                companyId,
+                ...(selectedId ? { OR: [{ id: selectedId }, visible] } : visible),
+            },
             select: { id: true, title: true },
             orderBy: { title: "asc" },
         });
@@ -80,7 +129,7 @@ export class InvoiceRepository {
                 return count ? tx.invoice.findFirstOrThrow({ where: { id, companyId } }) : null;
             }
             return tx.invoice.create({
-                data: { ...data, companyId, number: number ?? "INV-" + randomUUID() },
+                data: { ...data, companyId, number: number ?? (await takeNumber(tx, companyId)) },
             });
         });
     }

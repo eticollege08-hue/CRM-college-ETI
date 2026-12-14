@@ -35,6 +35,52 @@ describe("project schemas", () => {
         expect(projectUpdateSchema.safeParse({ unexpected: "field" }).success).toBe(false);
     });
 
+    it("defaults the project settings when creating", () => {
+        const result = projectCreateSchema.parse({
+            title: "CRM",
+            description: "Internal CRM",
+            ownerId: "550e8400-e29b-41d4-a716-446655440000",
+            links: [],
+            teamIds: [],
+        });
+
+        expect(result).toMatchObject({
+            currency: "USD",
+            billingType: "HOURLY",
+            status: "ACTIVE",
+            isPrivate: false,
+        });
+    });
+
+    it("validates the project settings on update", () => {
+        expect(
+            projectUpdateSchema.parse({
+                status: "ON_HOLD",
+                billingType: "FIXED",
+                currency: "UAH",
+                isPrivate: true,
+                clientName: "  Acme  ",
+                clientContact: "",
+            }),
+        ).toEqual({
+            status: "ON_HOLD",
+            billingType: "FIXED",
+            currency: "UAH",
+            isPrivate: true,
+            clientName: "Acme",
+            clientContact: null,
+        });
+        expect(projectUpdateSchema.safeParse({ currency: "GBP" }).success).toBe(false);
+        expect(projectUpdateSchema.safeParse({ status: "DONE" }).success).toBe(false);
+        expect(projectUpdateSchema.safeParse({ clientName: "x".repeat(121) }).success).toBe(false);
+    });
+
+    it("rejects status together with the legacy isActive switch", () => {
+        expect(projectUpdateSchema.safeParse({ status: "ACTIVE", isActive: true }).success).toBe(
+            false,
+        );
+    });
+
     it("validates project deletion confirmation name", () => {
         const valid = projectDeleteSchema.safeParse({ confirmName: "CRM" });
         expect(valid.success).toBe(true);

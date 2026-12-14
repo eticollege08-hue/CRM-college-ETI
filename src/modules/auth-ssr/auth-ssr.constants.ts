@@ -6,8 +6,8 @@ export const PAGE_PATH = {
 };
 export const PAGE_DATA = {
     LOGIN: { css: "login", js: "login", activePage: "login" },
-    HOME: { css: "home", js: "", activePage: "home", hideBrand: true },
-    PROFILE: { css: "profile", js: "profile", activePage: "profile", hideBrand: true },
+    HOME: { css: "home", js: "", activePage: "home" },
+    PROFILE: { css: "profile", js: "profile", activePage: "profile" },
 };
 
 // The profile shows the latest requests at once and loads older balance history on demand.

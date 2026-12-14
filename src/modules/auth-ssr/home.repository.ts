@@ -1,11 +1,13 @@
 import prisma from "#config/prisma.config.js";
+import { projectVisibility } from "#modules/projects/projects.repository.js";
 
+import type { ProjectViewer } from "#modules/projects/projects.repository.js";
 import type { Role } from "@prisma/client";
 
 export class HomeRepository {
-    async overview(companyId: string, recipientAccountId: string) {
-        const inbox = { companyId, recipientAccountId };
-        const active = { companyId, isActive: true };
+    async overview(companyId: string, viewer: ProjectViewer) {
+        const inbox = { companyId, recipientAccountId: viewer.accountId };
+        const active = { companyId, isActive: true, ...projectVisibility(viewer) };
         const [employees, projects, deadlines, unread, activity] = await Promise.all([
             prisma.employee.count({ where: { companyId, deletedAt: null } }),
             prisma.project.count({ where: active }),

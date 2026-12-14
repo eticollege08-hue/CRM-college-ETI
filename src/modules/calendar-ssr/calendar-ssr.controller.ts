@@ -38,7 +38,6 @@ export const calendarPageController = {
             css: "calendar",
             js: "calendar",
             activePage: "calendar",
-            hideBrand: true,
         };
         res.setHeader("Cache-Control", "no-store");
         res.render(PAGE_PATH.CALENDAR, payload);

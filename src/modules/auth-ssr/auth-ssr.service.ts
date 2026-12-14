@@ -29,7 +29,10 @@ export const authPageService = {
 
         const [{ profile }, overview] = await Promise.all([
             this.getProfilePageData(actor.userId),
-            homeRepository.overview(actor.companyId, actor.userId),
+            homeRepository.overview(actor.companyId, {
+                accountId: actor.userId,
+                role: actor.role,
+            }),
         ]);
         const now = new Date();
         const timeZone = "Europe/Kyiv";
@@ -138,7 +141,6 @@ export const authPageService = {
         return {
             css: "coming-soon",
             activePage,
-            hideBrand: true,
             pageTitle,
             profile,
         };

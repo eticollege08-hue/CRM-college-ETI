@@ -43,12 +43,13 @@ type Person = {
     baseSalary: number;
 };
 type ProjectRef = { id: string; types: Record<WorkCode, string> };
-type WorkCode = "work" | "overtime_work" | "training";
+type WorkCode = "work" | "overtime_work";
 
 const DEMO_EMAIL_DOMAIN = "example.com";
 const HISTORY_MONTHS = 4;
 const EXTRA_EMPLOYEES_PER_COMPANY = 20;
 const PROJECTS_PER_COMPANY = 8;
+const DEMO_BILLING_TYPES = ["HOURLY", "MONTHLY", "FIXED", "NON_BILLABLE"] as const;
 
 const FIRST_NAMES = [
     "Olena",
@@ -342,6 +343,13 @@ async function createProjects(
                 deadline: month.add({ months: 2 + index }).toString(),
                 links: [`https://example.com/projects/${index + 1}`],
                 teamIds: members.map((member) => member.id),
+                currency: index % 4 === 3 ? "EUR" : "USD",
+                billingType: DEMO_BILLING_TYPES[index % DEMO_BILLING_TYPES.length],
+                // Demo time is logged on every project, so all of them stay active.
+                status: "ACTIVE",
+                isPrivate: index === PROJECTS_PER_COMPANY - 1,
+                clientName: `Demo Client ${String.fromCharCode(65 + (index % 5))}`,
+                clientContact: `client${(index % 5) + 1}@example.com`,
             },
             companyId,
         );
@@ -357,14 +365,30 @@ async function createProjects(
     const byEmployee = new Map<string, ProjectRef[]>();
     for (const [index, project] of projects.entries()) {
         const ids = {} as Record<WorkCode, string>;
-        for (const codeName of ["work", "overtime_work", "training"] as const) {
+        // Projects made through projectsService already carry copies of the company rates;
+        // seed projects created before the time types do not.
+        const projectTypes = await projectTimeTypeService.getAll(companyId, project.id);
+        for (const codeName of ["work", "overtime_work"] as const) {
             const type = types.find((item) => item.codeName === codeName);
             if (!type) throw new Error("Run npm run db:seed before the demo seed.");
-            const created = await projectTimeTypeService.create(companyId, project.id, {
-                timeTypeId: type.id,
-                ...(codeName === "overtime_work" && index % 2 === 0 ? { multiplier: 1.5 } : {}),
-            });
-            ids[codeName] = created.id;
+            const multiplier = codeName === "overtime_work" && index % 2 === 0 ? 1.5 : undefined;
+            let rate = projectTypes.find((item) => item.timeTypeId === type.id);
+            if (!rate) {
+                rate = await projectTimeTypeService.create(companyId, project.id, {
+                    timeTypeId: type.id,
+                    ...(multiplier === undefined ? {} : { multiplier }),
+                });
+            } else if (multiplier !== undefined && rate.multiplier !== multiplier) {
+                rate = await projectTimeTypeService.updateMultiplier(
+                    companyId,
+                    project.id,
+                    rate.id,
+                    {
+                        multiplier,
+                    },
+                );
+            }
+            ids[codeName] = rate.id;
         }
         const memberIds = new Set(project.memberships.map((member) => member.employeeId));
         if (project.ownerId) memberIds.add(project.ownerId);
@@ -568,9 +592,6 @@ async function createWorkDays(
                 }
                 if (random() < 0.07) {
                     entries.push({ project: main, code: "overtime_work", minutes: 90 });
-                }
-                if (random() < 0.04) {
-                    entries.push({ project: main, code: "training", minutes: 45 });
                 }
             }
 
@@ -835,7 +856,7 @@ export async function seedDemoData() {
     // Checked before anything is written: a half-made demo set cannot be completed by a rerun.
     for (const company of companies) {
         const codes = new Set((await timeTypeService.getAll(company.id)).map((t) => t.codeName));
-        if (!["work", "overtime_work", "training"].every((code) => codes.has(code))) {
+        if (!["work", "overtime_work"].every((code) => codes.has(code))) {
             throw new Error("Run npm run db:seed before the demo seed.");
         }
     }

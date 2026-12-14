@@ -20,7 +20,6 @@ describe("authPageController home page", () => {
             css: "home",
             js: "",
             activePage: "home",
-            hideBrand: true,
             todayEvents: [],
         };
         vi.mocked(authPageService.getHomePageData).mockResolvedValue(payload);

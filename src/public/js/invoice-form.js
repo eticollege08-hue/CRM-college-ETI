@@ -66,6 +66,19 @@
             }
         }, 250);
     }
+    // On a new invoice the due date follows the issue date until it is edited by hand.
+    if (form.dataset.dueDays !== undefined) {
+        const issue = form.elements.namedItem("issueDate");
+        const due = form.elements.namedItem("dueDate");
+        let edited = false;
+        due.addEventListener("input", () => (edited = true));
+        issue.addEventListener("input", () => {
+            if (edited || !issue.value) return;
+            const date = new Date(issue.value + "T00:00:00Z");
+            date.setUTCDate(date.getUTCDate() + Number(form.dataset.dueDays));
+            due.value = date.toISOString().slice(0, 10);
+        });
+    }
     form.addEventListener("input", refresh);
     form.addEventListener("click", (event) => {
         if (event.target.matches("[data-remove]"))

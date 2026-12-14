@@ -1,7 +1,12 @@
 import nunjucks from "nunjucks";
 import { describe, expect, it, vi } from "vitest";
 import { calculateInvoice, InvoiceService } from "../../src/modules/invoices/invoice.service.js";
-import { invoiceSchema, listSchema } from "../../src/modules/invoices/invoice.schema.js";
+import {
+    defaultsSchema,
+    invoiceSchema,
+    listSchema,
+    saveDefaultsSchema,
+} from "../../src/modules/invoices/invoice.schema.js";
 
 const item = {
     description: "Support",
@@ -161,5 +166,47 @@ describe("invoice pages", () => {
                 status: "Issued",
             }),
         ).toContain("page=2&limit=20&status=Issued");
+    });
+});
+
+describe("invoice defaults", () => {
+    it("provides the built-in set when the company saved nothing", () => {
+        expect(defaultsSchema.parse({})).toEqual({
+            currency: "USD",
+            dueDays: 14,
+            taxPercent: "0",
+            discountPercent: "0",
+            unit: "",
+            paymentTerms: "",
+            notes: "",
+            numberPrefix: "INV-",
+        });
+    });
+    it.each([
+        { currency: "usd" },
+        { dueDays: -1 },
+        { dueDays: 366 },
+        { taxPercent: "101" },
+        { numberPrefix: "INV <" },
+        { nextNumber: 0 },
+        { companyId: "other" },
+    ])("rejects %o", (patch) => expect(saveDefaultsSchema.safeParse(patch).success).toBe(false));
+    it("parses the stored JSON with the company sequence", async () => {
+        const service = new InvoiceService({
+            settings: vi.fn().mockResolvedValue({
+                invoiceDefaults: { currency: "EUR", dueDays: 7 },
+                invoiceNextNumber: 12,
+            }),
+        } as never);
+        await expect(service.defaults("company")).resolves.toMatchObject({
+            defaults: { currency: "EUR", dueDays: 7, numberPrefix: "INV-" },
+            nextNumber: 12,
+        });
+    });
+    it("stores the sequence apart from the other defaults", async () => {
+        const setDefaults = vi.fn();
+        const service = new InvoiceService({ setDefaults } as never);
+        await service.setDefaults("company", saveDefaultsSchema.parse({ nextNumber: 5 }));
+        expect(setDefaults).toHaveBeenCalledWith("company", defaultsSchema.parse({}), 5);
     });
 });

@@ -100,7 +100,6 @@ describe("authPageService home page data", () => {
             css: "home",
             js: "",
             activePage: "home",
-            hideBrand: true,
             counts: { All: 1, Overdue: 1, Current: 0, Urgent: 0 },
             profile: { employee: { id: "employee-id" } },
             vacation: { types: [], selected: null },

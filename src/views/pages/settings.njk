@@ -1,0 +1,302 @@
+{% extends "base/base.njk" %}
+{% block title %}Settings · Nexora{% endblock %}
+
+{% set UNIT_LABELS = { DAY: "day", WEEK: "week", MONTH: "month", YEAR: "year" } %}
+{% set EVENT_LABELS = { VACATION: "Vacation", SICK_LEAVE: "Sick leave", TIME_OFF: "Time off", LEAVE: "Leave" } %}
+
+{% macro statusSwitch(type) %}
+<button type="button" class="settings-switch" role="switch" aria-checked="{{ 'true' if type.isActive else 'false' }}" data-toggle-type="{{ type.id }}" aria-label="{{ 'Disable' if type.isActive else 'Enable' }} {{ type.name }}">
+  <span class="settings-switch-thumb" aria-hidden="true"></span>
+</button>
+{% endmacro %}
+
+{% macro invoiceInput(name, label, value, type, attributes) %}
+<label class="settings-field">
+  <span>{{ label }}</span>
+  <input name="{{ name }}" type="{{ type }}" class="settings-input" value="{{ value }}" autocomplete="off" {{ attributes | safe }}>
+</label>
+{% endmacro %}
+
+{% macro days(value) %}{{ value }} day{{ '' if value == 1 else 's' }}{% endmacro %}
+
+{% block content %}
+{% include "partials/header.njk" %}
+<div class="app-shell">
+  {% include "partials/sidebar.njk" %}
+  <main class="workspace settings-workspace" data-settings data-active-tab="{{ activeTab }}">
+    <header class="settings-head settings-reveal">
+      <div>
+        <h1>Settings</h1>
+        <p>Company-wide rules for time tracking, leave and invoices</p>
+      </div>
+    </header>
+
+    <div class="settings-tabs settings-reveal" role="tablist" aria-label="Settings sections" style="--i: 1">
+      <button type="button" role="tab" id="tab-work" aria-controls="panel-work" aria-selected="{{ 'true' if activeTab == 'work' else 'false' }}" tabindex="{{ '0' if activeTab == 'work' else '-1' }}" data-tab="work">Work time</button>
+      <button type="button" role="tab" id="tab-leave" aria-controls="panel-leave" aria-selected="{{ 'true' if activeTab == 'leave' else 'false' }}" tabindex="{{ '0' if activeTab == 'leave' else '-1' }}" data-tab="leave">Leave</button>
+      <button type="button" role="tab" id="tab-invoices" aria-controls="panel-invoices" aria-selected="{{ 'true' if activeTab == 'invoices' else 'false' }}" tabindex="{{ '0' if activeTab == 'invoices' else '-1' }}" data-tab="invoices">Invoices</button>
+      <span class="settings-tab-indicator" aria-hidden="true"></span>
+    </div>
+
+    {# Work time types #}
+    <section id="panel-work" class="settings-panel" role="tabpanel" aria-labelledby="tab-work"{% if activeTab != "work" %} hidden{% endif %}>
+      <div class="settings-panel-head">
+        <div>
+          <h2>Work time types</h2>
+          <p>The default multiplier is only suggested when a type is added to a project; each project keeps its own rate.</p>
+        </div>
+      </div>
+      <div class="settings-table" role="table" aria-label="Work time types">
+        <div class="settings-row settings-row-head" role="row">
+          <span role="columnheader">Type</span>
+          <span role="columnheader">Default multiplier</span>
+          <span role="columnheader">Active</span>
+          <span role="columnheader"><span class="sr-only">Actions</span></span>
+        </div>
+        <div id="work-types-list">
+          {% for type in workTypes %}
+          <div class="settings-row settings-item{% if not type.isActive %} is-inactive{% endif %}" role="row" data-type-id="{{ type.id }}" style="--i: {{ loop.index }}">
+            <span role="cell" class="settings-type-name">
+              <strong>{{ type.name }}</strong>
+              <code>{{ type.codeName }}</code>
+            </span>
+            <span role="cell"><span class="settings-multiplier">×{{ type.defaultMultiplier }}</span></span>
+            <span role="cell">{{ statusSwitch(type) }}</span>
+            <span role="cell" class="settings-row-actions">
+              <button type="button" class="settings-ghost-btn" data-edit-work="{{ type.id }}">Edit</button>
+            </span>
+          </div>
+          {% else %}
+          <p class="settings-empty">No work time types yet. They are provisioned by the seed.</p>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
+    {# Leave types and policies #}
+    <section id="panel-leave" class="settings-panel" role="tabpanel" aria-labelledby="tab-leave"{% if activeTab != "leave" %} hidden{% endif %}>
+      <div class="settings-panel-head">
+        <div>
+          <h2>Leave types</h2>
+          <p>Policy changes apply from today: earned days are settled under the old rules first and history is never rewritten.</p>
+        </div>
+      </div>
+      <div id="leave-types-list" class="settings-leave-grid">
+        {% for type in leaveTypes %}
+        {% set policy = type.leavePolicy %}
+        <article class="settings-leave-card settings-item{% if not type.isActive %} is-inactive{% endif %}" data-type-id="{{ type.id }}" style="--i: {{ loop.index }}">
+          <div class="settings-leave-head">
+            <div>
+              <h3>{{ type.name }}</h3>
+              <span class="settings-event-badge is-{{ type.eventType | lower }}">{{ EVENT_LABELS[type.eventType] or type.eventType }}</span>
+            </div>
+            {{ statusSwitch(type) }}
+          </div>
+          {% if policy %}
+          <ul class="settings-policy">
+            <li class="{{ 'is-on' if policy.hasBalance else 'is-off' }}"><span>Balance</span><b>{{ 'Tracked' if policy.hasBalance else 'Not tracked' }}</b></li>
+            {% if policy.hasBalance %}
+            <li><span>Initial grant</span><b>{{ days(policy.initialGrant) }}</b></li>
+            <li><span>Accrual</span><b>{% if policy.accrualAmount > 0 %}+{{ days(policy.accrualAmount) }} every {% if policy.accrualInterval == 1 %}{{ UNIT_LABELS[policy.accrualUnit] }}{% else %}{{ policy.accrualInterval }} {{ UNIT_LABELS[policy.accrualUnit] }}s{% endif %}{% else %}None{% endif %}</b></li>
+            <li><span>Negative balance</span><b>{{ 'Allowed' if policy.allowNegativeBalance else 'Not allowed' }}</b></li>
+            {% endif %}
+            <li class="{{ 'is-on' if policy.isPaid else 'is-off' }}"><span>Pay</span><b>{% if policy.isPaid %}Paid ×{{ policy.payMultiplier }}{% else %}Unpaid{% endif %}</b></li>
+          </ul>
+          {% endif %}
+          <div class="settings-leave-foot">
+            <code>{{ type.codeName }}</code>
+            <button type="button" class="settings-ghost-btn" data-edit-leave="{{ type.id }}">Edit policy</button>
+          </div>
+        </article>
+        {% else %}
+        <p class="settings-empty">No leave types yet. They are provisioned by the seed.</p>
+        {% endfor %}
+      </div>
+    </section>
+
+    {# Invoice defaults #}
+    {% set isOwner = profile.roleKey == "OWNER" %}
+    <section id="panel-invoices" class="settings-panel" role="tabpanel" aria-labelledby="tab-invoices"{% if activeTab != "invoices" %} hidden{% endif %}>
+      <div class="settings-invoices">
+        <form id="invoice-defaults-form" class="settings-card settings-item" style="--i: 1" novalidate>
+          <div class="settings-panel-head">
+            <h2>New invoice defaults</h2>
+            <p>Prefilled on every new invoice and can be changed there. Existing invoices stay as they are.</p>
+          </div>
+          <fieldset class="settings-group">
+            <legend>Numbering</legend>
+            <div class="settings-grid">
+              {{ invoiceInput("numberPrefix", "Prefix", invoiceDefaults.numberPrefix, "text", 'maxlength="20" pattern="[A-Za-z0-9._\\/\\-]*"') }}
+              {{ invoiceInput("nextNumber", "Next number", invoiceNextNumber, "number", 'min="1" max="999999999" step="1" required') }}
+            </div>
+            <small class="settings-hint">Next automatic number: <b data-number-preview></b>. A number typed on the invoice is kept as is.</small>
+          </fieldset>
+          <fieldset class="settings-group">
+            <legend>Payment</legend>
+            <div class="settings-grid">
+              {{ invoiceInput("currency", "Currency", invoiceDefaults.currency, "text", 'maxlength="3" pattern="[A-Za-z]{3}" required') }}
+              {{ invoiceInput("dueDays", "Due in, days", invoiceDefaults.dueDays, "number", 'min="0" max="365" step="1" required') }}
+              {{ invoiceInput("taxPercent", "Tax, %", invoiceDefaults.taxPercent, "number", 'min="0" max="100" step="0.01" required') }}
+              {{ invoiceInput("discountPercent", "Discount, %", invoiceDefaults.discountPercent, "number", 'min="0" max="100" step="0.01" required') }}
+              {{ invoiceInput("unit", "Line item unit", invoiceDefaults.unit, "text", 'maxlength="300" placeholder="e.g. hour"') }}
+            </div>
+          </fieldset>
+          <fieldset class="settings-group">
+            <legend>Texts</legend>
+            <label class="settings-field">
+              <span>Payment terms</span>
+              <textarea name="paymentTerms" class="settings-input" rows="3" maxlength="2000">{{ invoiceDefaults.paymentTerms }}</textarea>
+            </label>
+            <label class="settings-field">
+              <span>Notes</span>
+              <textarea name="notes" class="settings-input" rows="3" maxlength="2000">{{ invoiceDefaults.notes }}</textarea>
+            </label>
+          </fieldset>
+          <div class="settings-alert" role="alert" hidden></div>
+          <div class="settings-dialog-actions">
+            <button type="submit" class="settings-primary-btn">Save defaults</button>
+          </div>
+        </form>
+
+        <form id="invoice-seller-form" class="settings-card settings-item" style="--i: 2" novalidate>
+          <div class="settings-panel-head">
+            <h2>Seller details</h2>
+            <p>{% if isOwner %}Your company as it appears on new invoices.{% else %}Only the owner can change these details.{% endif %}</p>
+          </div>
+          <fieldset class="settings-group"{% if not isOwner %} disabled{% endif %}>
+            <legend>Company</legend>
+            <div class="settings-grid">
+              {{ invoiceInput("name", "Name", invoiceSeller.name, "text", 'maxlength="300" required') }}
+              {{ invoiceInput("taxId", "Tax ID / VAT", invoiceSeller.taxId, "text", 'maxlength="300" required') }}
+              {{ invoiceInput("address", "Address", invoiceSeller.address, "text", 'maxlength="300" required') }}
+              {{ invoiceInput("email", "Email", invoiceSeller.email, "email", 'maxlength="254" required') }}
+              {{ invoiceInput("phone", "Phone", invoiceSeller.phone, "text", 'maxlength="300" required') }}
+            </div>
+          </fieldset>
+          <fieldset class="settings-group"{% if not isOwner %} disabled{% endif %}>
+            <legend>Bank</legend>
+            <div class="settings-grid">
+              {{ invoiceInput("bankName", "Bank", invoiceSeller.bankName, "text", 'maxlength="300" required') }}
+              {{ invoiceInput("iban", "IBAN", invoiceSeller.iban, "text", 'maxlength="300" required') }}
+              {{ invoiceInput("swift", "SWIFT", invoiceSeller.swift, "text", 'maxlength="300" required') }}
+            </div>
+          </fieldset>
+          <div class="settings-alert" role="alert" hidden></div>
+          {% if isOwner %}
+          <div class="settings-dialog-actions">
+            <button type="submit" class="settings-primary-btn">Save details</button>
+          </div>
+          {% endif %}
+        </form>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div id="settings-toasts" class="settings-toasts" aria-live="polite"></div>
+
+<dialog id="work-dialog" class="settings-dialog" aria-labelledby="work-dialog-title">
+  <form id="work-form" novalidate>
+    <div class="settings-dialog-head">
+      <h2 id="work-dialog-title">Edit work type</h2>
+      <button type="button" class="settings-close" data-close-dialog aria-label="Close">×</button>
+    </div>
+    <label class="settings-field">
+      <span>Name <em>*</em></span>
+      <input name="name" class="settings-input" maxlength="100" required autocomplete="off">
+    </label>
+    <label class="settings-field">
+      <span>Default multiplier</span>
+      <input name="defaultMultiplier" type="number" class="settings-input" min="0" max="999.99" step="0.01" required>
+      <small class="settings-hint">Suggested when the type is added to a project. Existing project rates stay as they are.</small>
+    </label>
+    <div class="settings-alert" role="alert" hidden></div>
+    <div class="settings-dialog-actions">
+      <button type="button" class="settings-secondary-btn" data-close-dialog>Cancel</button>
+      <button type="submit" class="settings-primary-btn">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="leave-dialog" class="settings-dialog settings-dialog-wide" aria-labelledby="leave-dialog-title">
+  <form id="leave-form" novalidate>
+    <div class="settings-dialog-head">
+      <h2 id="leave-dialog-title">Edit leave policy</h2>
+      <button type="button" class="settings-close" data-close-dialog aria-label="Close">×</button>
+    </div>
+    <label class="settings-field">
+      <span>Name <em>*</em></span>
+      <input name="name" class="settings-input" maxlength="100" required autocomplete="off">
+    </label>
+
+    <fieldset class="settings-fieldset">
+      <label class="settings-check">
+        <input type="checkbox" name="hasBalance">
+        <span><b>Track balance</b><small>Requests are limited by earned days</small></span>
+      </label>
+      <div class="settings-collapse" data-depends="hasBalance">
+        <div class="settings-collapse-inner">
+          <div class="settings-field-row">
+            <label class="settings-field">
+              <span>Initial grant, days</span>
+              <input name="initialGrant" type="number" class="settings-input" min="0" max="9999.99" step="0.01">
+            </label>
+            <label class="settings-field">
+              <span>Accrual, days</span>
+              <input name="accrualAmount" type="number" class="settings-input" min="0" max="9999.99" step="0.01">
+            </label>
+          </div>
+          <div class="settings-collapse" data-depends="accrual">
+            <div class="settings-collapse-inner">
+              <div class="settings-field-row">
+                <label class="settings-field">
+                  <span>Every</span>
+                  <input name="accrualInterval" type="number" class="settings-input" min="1" max="3650" step="1">
+                </label>
+                <label class="settings-field">
+                  <span>Unit</span>
+                  <select name="accrualUnit" class="settings-input">
+                    <option value="DAY">Days</option>
+                    <option value="WEEK">Weeks</option>
+                    <option value="MONTH">Months</option>
+                    <option value="YEAR">Years</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+          </div>
+          <label class="settings-check">
+            <input type="checkbox" name="allowNegativeBalance">
+            <span><b>Allow negative balance</b><small>Employees may book days they have not earned yet</small></span>
+          </label>
+          <small class="settings-hint">A new or larger initial grant applies only to employees hired after the change.</small>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="settings-fieldset">
+      <label class="settings-check">
+        <input type="checkbox" name="isPaid">
+        <span><b>Paid leave</b><small>Each weekday is paid as 8 h × hourly rate × multiplier</small></span>
+      </label>
+      <div class="settings-collapse" data-depends="isPaid">
+        <div class="settings-collapse-inner">
+          <label class="settings-field">
+            <span>Pay multiplier</span>
+            <input name="payMultiplier" type="number" class="settings-input" min="0.01" max="999.99" step="0.01">
+          </label>
+        </div>
+      </div>
+    </fieldset>
+
+    <div class="settings-alert" role="alert" hidden></div>
+    <div class="settings-dialog-actions">
+      <button type="button" class="settings-secondary-btn" data-close-dialog>Cancel</button>
+      <button type="submit" class="settings-primary-btn">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script id="settings-bootstrap" type="application/json">{{ { workTypes: workTypes, leaveTypes: leaveTypes } | dump | replace("<", "\\u003c") | safe }}</script>
+{% endblock %}

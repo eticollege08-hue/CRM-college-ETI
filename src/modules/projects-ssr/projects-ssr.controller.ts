@@ -15,41 +15,42 @@ export const projectsPageController = {
     async estimates(req: Request, res: Response) {
         const accountId = req.user?.userId;
         if (!accountId) return res.redirect("/login");
-        const { companyId } = getAuthUser(req);
+        const { companyId, role } = getAuthUser(req);
         const { id } = uuidSchema.parse(req.params);
         const [profileData, pageData] = await Promise.all([
             authPageService.getProfilePageData(accountId),
-            projectsPageService.getEstimatePageData(id, companyId),
+            projectsPageService.getEstimatePageData(id, companyId, { accountId, role }),
         ]);
         res.setHeader("Cache-Control", "no-store");
         res.render(ESTIMATE_PAGE.path, {
             ...profileData,
             ...pageData,
-            hideBrand: true,
             ...ESTIMATE_PAGE.data,
         });
     },
     async index(req: Request, res: Response) {
         const accountId = req.user?.userId;
         if (!accountId) return res.redirect("/login");
-        const { companyId } = getAuthUser(req);
+        const { companyId, role } = getAuthUser(req);
         const [profileData, pageData] = await Promise.all([
             authPageService.getProfilePageData(accountId),
-            projectsPageService.getPageData(companyId),
+            projectsPageService.getPageData(companyId, { accountId, role }),
         ]);
-        const payload = { ...profileData, ...pageData, hideBrand: true };
+        const payload = { ...profileData, ...pageData };
         res.render(PROJECTS_PAGE.path, { ...payload, ...PROJECTS_PAGE.data });
     },
     async details(req: Request, res: Response) {
         const accountId = req.user?.userId;
         if (!accountId) return res.redirect("/login");
-        const { companyId } = getAuthUser(req);
+        const { companyId, role } = getAuthUser(req);
         const { id } = uuidSchema.parse(req.params);
         const [profileData, pageData] = await Promise.all([
             authPageService.getProfilePageData(accountId),
-            projectsPageService.getProject(id, companyId),
+            projectsPageService.getProject(id, companyId, { accountId, role }),
         ]);
-        const payload = { ...profileData, ...pageData, hideBrand: true };
+        // Same roles as the write routes of /api/projects/:projectId/time-types.
+        const canManageRates = role === "OWNER" || role === "MANAGER";
+        const payload = { ...profileData, ...pageData, canManageRates };
         res.setHeader("Cache-Control", "no-store");
         res.render(PROJECT_DETAILS_PAGE.path, { ...payload, ...PROJECT_DETAILS_PAGE.data });
     },
@@ -72,7 +73,7 @@ export const projectsPageController = {
                   },
                   ...pageData.employees,
               ];
-        const payload = { ...profileData, ...pageData, employees, hideBrand: true };
+        const payload = { ...profileData, ...pageData, employees };
         res.setHeader("Cache-Control", "no-store");
         res.render(PROJECT_CREATE_PAGE.path, { ...payload, ...PROJECT_CREATE_PAGE.data });
     },
