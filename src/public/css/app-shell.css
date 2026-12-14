@@ -3,7 +3,7 @@
     position: relative;
     z-index: 10;
     display: flex;
-    height: 44px;
+    height: var(--shell-header-height, 44px);
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -368,18 +368,18 @@
 }
 .app-shell {
     display: grid;
-    min-height: calc(100vh - 44px);
-    grid-template-columns: 165px minmax(0, 1fr);
+    min-height: calc(100vh - var(--shell-header-height, 44px));
+    grid-template-columns: 157px minmax(0, 1fr);
 }
 
 .app-shell.profile-shell {
-    grid-template-columns: 165px minmax(0, 1fr);
+    grid-template-columns: 157px minmax(0, 1fr);
 }
 
 .app-shell > .sidebar {
     min-width: 0;
-    min-height: calc(100vh - 44px);
-    padding: 14px 2px 14px 3px;
+    min-height: calc(100vh - var(--shell-header-height, 44px));
+    padding: 12px 2px 14px 3px;
     border-right: 1px solid #e2e8f0;
     background: #ebf3fa;
 }
@@ -550,9 +550,11 @@
     margin-top: 4px;
 }
 
-.sidebar-submenu > a {
+.sidebar .sidebar-submenu > a {
     min-height: 32px;
-    font-size: 12px;
+    gap: 11px;
+    padding: 0 3px 0 19px;
+    font-size: 11.5px;
 }
 
 .sidebar-submenu[hidden] {
@@ -687,21 +689,15 @@
     }
 
     .sidebar-group {
+        display: flex;
+        align-items: center;
         position: relative;
         flex: 0 0 auto;
     }
 
     .sidebar-submenu {
-        position: absolute;
-        top: calc(100% + 3px);
-        left: 0;
-        z-index: 20;
+        margin-top: 0;
         min-width: 155px;
-        padding: 5px;
-        border: 1px solid var(--color-border);
-        border-radius: 8px;
-        background: white;
-        box-shadow: 0 6px 18px rgb(23 35 52 / 14%);
     }
 
     .app-shell > .workspace .page-heading h1 {
@@ -758,5 +754,11 @@
     .app-shell > .workspace h1 {
         font-size: 32px !important;
         line-height: 40px !important;
+    }
+}
+
+@media (min-width: 761px) {
+    :root {
+        --shell-header-height: 57px;
     }
 }

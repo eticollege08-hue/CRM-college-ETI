@@ -19,12 +19,14 @@ describe("authPageController home page", () => {
             todayEvents: [],
         };
         vi.mocked(authPageService.getHomePageData).mockResolvedValue(payload);
-        const req = { user: { userId: "account-id" } } as unknown as Request;
+        const req = {
+            user: { userId: "account-id", companyId: "company-id" },
+        } as unknown as Request;
         const res = { render: vi.fn() } as unknown as Response;
 
         await authPageController.home(req, res);
 
-        expect(authPageService.getHomePageData).toHaveBeenCalledExactlyOnceWith("account-id");
+        expect(authPageService.getHomePageData).toHaveBeenCalledExactlyOnceWith(req.user);
         expect(res.render).toHaveBeenCalledExactlyOnceWith("pages/home", payload);
     });
 });
