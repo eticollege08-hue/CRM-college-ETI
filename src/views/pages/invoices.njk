@@ -1,0 +1,42 @@
+{% extends "base/base.njk" %}
+{% block title %}Invoices · CRM{% endblock %}
+{% block head %}<script src="/js/invoice-select.js" defer></script><script src="/js/invoice-list.js" defer></script>{% endblock %}
+{% block content %}
+{% include "partials/header.njk" %}
+<div class="app-shell">{% include "partials/sidebar.njk" %}
+<main class="workspace invoice-workspace">
+<header class="page-heading invoice-heading">
+  <div><h1>Invoices</h1><p>Create, track and export client invoices</p></div>
+  <a class="btn btn-primary btn-lg" href="/invoices/create"><span aria-hidden="true">＋</span> Create invoice</a>
+</header>
+<form class="invoice-filters" method="get">
+  <select name="status" data-select data-label="Status">
+    <option value="">All statuses</option>{% for s in ["Draft","Issued","Paid","Cancelled"] %}<option{% if status==s %} selected{% endif %}>{{s}}</option>{% endfor %}
+  </select>
+  <noscript><button class="btn btn-secondary" type="submit">Filter</button></noscript>
+  <span class="invoice-count" id="invoice-count" aria-live="polite">{% if count %}{{count}} {{ "invoice" if count == 1 else "invoices" }}{% endif %}</span>
+</form>
+<div id="invoice-results">
+{% if invoices.length %}
+<div class="card scroll"><table class="invoice-list">
+  <thead><tr><th>Invoice</th><th>Client</th><th>Issued</th><th>Due</th><th class="num">Total</th><th>Status</th></tr></thead>
+  <tbody>{% for row in invoices %}
+    <tr><td><a href="/invoices/{{row.id}}">{{row.number}}</a></td><td>{{row.client}}</td><td>{{row.issueDate}}</td><td>{{row.dueDate}}</td><td class="num">{{row.total}} {{row.currency}}</td><td><span class="badge badge-{{row.status | lower}}">{{row.status}}</span></td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}
+<div class="card invoice-empty">
+  <h2>No invoices found</h2>
+  <p>{{ "No invoices have this status." if status else "Create your first invoice to bill a client." }}</p>
+  {% if status %}<a class="btn btn-secondary" href="/invoices">Show all invoices</a>{% else %}<a class="btn btn-primary" href="/invoices/create">Create invoice</a>{% endif %}
+</div>
+{% endif %}
+{% if page > 1 or page < pages %}
+<nav class="invoice-pagination" aria-label="Pagination">
+  {% if page>1 %}<a class="btn btn-secondary" href="?page={{page-1}}&limit={{limit}}{% if status %}&status={{status}}{% endif %}">Previous</a>{% endif %}
+  <span>Page {{page}} of {{pages}}</span>
+  {% if page<pages %}<a class="btn btn-secondary" href="?page={{page+1}}&limit={{limit}}{% if status %}&status={{status}}{% endif %}">Next</a>{% endif %}
+</nav>
+{% endif %}
+</div>
+</main></div>{% endblock %}

@@ -1,4 +1,5 @@
 import express from "express";
+import { invoicePages } from "#modules/invoices/invoice.router.js";
 
 import authPageRoutes from "#modules/auth-ssr/auth-ssr.routes.js";
 import employeesPageRoutes from "#modules/employees-ssr/employees-ssr.routes.js";
@@ -11,6 +12,7 @@ import timesheetPageRoutes from "#modules/timesheet-ssr/timesheet-ssr.routes.js"
 import salaryPageRoutes from "#modules/salary-ssr/salary-ssr.routes.js";
 
 const router = express.Router();
+router.use("/", invoicePages);
 
 router.use("/", employeesPageRoutes);
 router.use("/", employeeProfilePageRoutes);

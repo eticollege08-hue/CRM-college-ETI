@@ -61,6 +61,8 @@
 
 ## Команди
 
+Інвойси доступні OWNER та MANAGER через /invoices і /api/invoices. За замовчуванням продавець береться з налаштувань поточної компанії; OWNER зберігає їх із форми. Інвойс зберігає власну копію реквізитів. Новий інвойс завжди Draft (POST з іншим статусом — 422), статус не приймається в POST/PUT (422) і змінюється лише PATCH /:id/issue (Draft), /pay (Issued), /cancel (Draft або Issued) з перевіркою Origin (`invoice.constants.ts`); редагувати (PUT) можна лише Draft, інакше 409; переходи — умовний updateMany. Знижка у відсотках застосовується до кожної позиції перед податком. Для інвойсів `generateInvoicePdf` у `src/modules/invoices/invoice-pdf.service.ts` приймає готові дані та суми й повертає PDF як Buffer. `npm run invoice:pdf:demo` створює два приклади у `dist/invoice-demo/`.
+
 Виконуй з кореня проєкту. Менеджер пакетів — npm; зберігай `package-lock.json`, не додавай lock-файли інших менеджерів.
 
 | Команда                      | Призначення / передумови                                                                          |

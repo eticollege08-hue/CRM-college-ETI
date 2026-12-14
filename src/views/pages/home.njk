@@ -60,7 +60,7 @@
         {% else %}
         <button data-print>{{ icon("chart") }} Generate report <span>→</span></button>
         {% if profile.roleKey == "OWNER" %}
-            <button disabled title="Invoicing is not available yet">{{ icon("wallet") }} Create invoice <span>→</span></button>
+            {{ action("Create invoice", "wallet", "/invoices/create") }}
         {% else %}
             {{ action("Create project", "case", "/projects/create") }}
         {% endif %}
