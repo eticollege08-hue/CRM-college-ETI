@@ -25,13 +25,6 @@
 {% macro action(label, symbol, path) %}
     <a href="{{ path }}">{{ icon(symbol) }} {{ label }}<span>→</span></a>
 {% endmacro %}
-{% macro widgetError(url, name, title, message) %}
-    <div class="widget-error">
-        <span class="empty-icon">{{ icon("warning") }}</span>
-        <div><strong>{{ title }}</strong><small>{{ message }}</small></div>
-        <a href="{{ url }}">{{ icon("retry") }} Retry {{ name }}</a>
-    </div>
-{% endmacro %}
 {% macro shortcuts(isManager, isHr, isRecruiter, isEmployee) %}
 <section class="panel shortcuts">
     <div><h2>Quick actions</h2>{{ "Start something new" if isManager or isRecruiter or isEmployee else "Your everyday shortcuts" }}</div>
@@ -43,16 +36,6 @@
         </div>
         <small>Loading available actions...</small>
     </div>
-    {% if retry.actions %}
-    {{ widgetError(retry.actions, "actions", "Actions are unavailable", "We couldn't load your permitted actions.") }}
-    {% elif emptyOverview %}
-    <div class="empty-message">
-        <span class="empty-icon">{{ icon("grid") }}</span>
-        <strong>No actions available</strong>
-        Your role currently has no enabled quick actions.
-        <span>Contact your administrator if access is needed.</span>
-    </div>
-    {% else %}
     <nav aria-label="Quick actions">
         {% if isEmployee %}
         <a class="vacation-request" href="/calendar#request-vacation">{{ icon("date") }} Request vacation</a>
@@ -84,20 +67,18 @@
         {% if profile.roleKey in ["OWNER", "RECRUITER"] %}
             {{ action("Add employee", "add", "/employees/create") }}
         {% else %}
-            {{ action("View employees", "people", "/employees") }}
+            {{ action("View employees", "people", "/hierarchy") }}
         {% endif %}
         {{ action("Create event", "date", "/calendar#create-event") }}
         {% endif %}
     </nav>
-    {% if not isManager and not isRecruiter and not isEmployee %}<small>{{ icon("shield") }} {% if isHr %}HR shortcuts{% else %}Available for your {{ profile.roleKey | lower }} role{% endif %}</small>{% endif %}
-    {% endif %}
 </section>
 {% endmacro %}
 {% block content %}
-{% set isEmployee = employeePreview or profile.roleKey == "WORKER" %}
-{% set isRecruiter = recruiterPreview or profile.roleKey == "RECRUITER" %}
-{% set isManager = managerPreview or profile.roleKey == "MANAGER" %}
-{% set isHr = hrPreview or profile.roleKey == "HR" %}
+{% set isEmployee = profile.roleKey == "WORKER" %}
+{% set isRecruiter = profile.roleKey == "RECRUITER" %}
+{% set isManager = profile.roleKey == "MANAGER" %}
+{% set isHr = profile.roleKey == "HR" %}
 {% set roleLabel = profile.roleKey %}
 {% if isEmployee %}{% set roleLabel = "EMPLOYEE" %}
 {% elif isRecruiter %}{% set roleLabel = "RECRUITER" %}
@@ -112,7 +93,6 @@
                 <path id="home-plus" d="M5 12h14M12 5v14"/>
                 <path id="home-alert" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 7v6m0 3v.2"/>
                 <path id="home-document" d="M5 2h9l5 5v15H5zM14 2v6h5m-10 7h6m-3-3v6"/>
-                <path id="home-retry" d="M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6M21 13a9 9 0 0 1-16 5l-2-3m0 6v-6h6"/>
                 <path id="home-grid" d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>
                 <path id="home-tray" d="M2 18l2-12h16l2 12zM3 15h5l1 3h6l1-3h5"/>
                 <path id="home-check" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M8 12l3 3 5-6"/>
@@ -127,69 +107,44 @@
                 <path id="home-mail" d="M2 5h20v14H2zM2 6l10 7 10-7"/>
                 <path id="home-chart" d="M2 21h20M5 18V9m7 9V3m7 15V7"/>
                 <path id="home-add" d="M2 21a7 7 0 0 1 14 0zM9 3a4 4 0 1 0 .01 0M19 7v6m-3-3h6"/>
-                <path id="home-shield" d="M12 2l9 4q0 12-9 16Q3 18 3 6zM8 12l3 3 5-6"/>
             </defs>
         </svg>
         <div class="between intro">
             <div>
-                <small>COMPANY OVERVIEW
-                    {% if canPreview and not emptyOverview and not hasErrors %}
-                        <a class="view-switch" href="/home?view={{ 'live' if preview else 'preview' }}">{{ 'Demo data · Show live CRM' if preview else 'Show design preview' }}</a>
-                    {% endif %}
-                </small>
-                {% if retry.profile %}
-                <h1>Welcome back <span>{{ roleLabel }}</span></h1>
-                We couldn't load your profile. <a class="profile-retry" href="{{ retry.profile }}">Retry</a>
-                {% else %}
+                <small>COMPANY OVERVIEW</small>
                 <h1>Good {{ greeting }}, {{ firstName }} <span>{{ roleLabel }}</span></h1>
                 {% if isEmployee %}Your workday, in one place. Let’s make room for what matters.{% elif isRecruiter %}Move your candidates forward and keep every conversation on track.{% elif isManager %}A clear view of your team’s priorities, progress and capacity.{% elif isHr %}Keep your people supported and your daily operations moving.{% else %}Your company at a glance. Here’s what needs your attention.{% endif %}
-                {% endif %}
             </div>
-            <div class="date"><strong>{{ icon("date") }} {{ date }}</strong>
-                <small>{% if isEmployee or isRecruiter or isManager or isHr or profile.roleKey == "OWNER" %}Company-wide access{% else %}{{ profile.roleKey | title }} access{% endif %}</small>
-            </div>
+            <div class="date"><strong>{{ icon("date") }} {{ date }}</strong></div>
         </div>
         {% if isEmployee or isRecruiter %}{{ shortcuts(isManager, isHr, isRecruiter, isEmployee) }}{% endif %}
-        {% if retry.metrics %}
-        <section class="panel metric-error">
-            {{ widgetError(retry.metrics, "metrics", "Metrics are temporarily unavailable", "We couldn't refresh your numbers. Please try again.") }}
-        </section>
-        {% elif emptyOverview %}
-        <section class="panel empty-overview">
-            <span class="empty-icon">{{ icon("chart") }}</span>
-            <div>
-                <h2>Your overview starts here</h2>
-                Metrics will appear when relevant records are available.
-            </div>
-        </section>
-        {% else %}
         <div class="metrics">
             {% if isEmployee %}
-                {{ metric("Vacation balance", "14" if preview else "—", "days left", "6 days used this year" if preview else "Open calendar", "date", "/calendar", "clock") }}
-                {{ metric("Hours this week", "32/40" if preview else "—", "hours", "8 hours left to log" if preview else "No timesheet data", "clock", "", "clock") }}
-                {{ metric("My open tasks", counts.All if preview else "—", "tasks", "1 overdue" if preview else "No personal task data", "check", "#attention", "warning" if preview else "", "negative" if preview else "") }}
-                {{ metric("Next payday", "25 Dec" if preview else "—", "", "15 days from today" if preview else "No payroll date available", "wallet", "", "clock") }}
+                {{ metric("Vacation balance", "—", "days left", "Open calendar", "date", "/calendar", "clock") }}
+                {{ metric("Hours this week", "—", "hours", "No timesheet data", "clock", "", "clock") }}
+                {{ metric("My open tasks", "—", "tasks", "No personal task data", "check", "#attention") }}
+                {{ metric("Next payday", "—", "", "No payroll date available", "wallet", "", "clock") }}
             {% elif isRecruiter %}
-                {{ metric("Open roles", "12" if preview else "—", "positions", "3 high priority" if preview else "No vacancy data", "case", "", "alert" if preview else "", "caution" if preview else "") }}
-                {{ metric("Active candidates", "86" if preview else "—", "candidates", "+14 this week" if preview else "No candidate data", "people", "", "trend" if preview else "", "positive" if preview else "") }}
-                {{ metric("Interviews today", "5" if preview else "—", "interviews", "Next interview at 11:00" if preview else "Open calendar", "date", "/calendar", "clock") }}
-                {{ metric("Offers awaiting reply", "3" if preview else "—", "offers", "1 reply due today" if preview else "No offer data", "document", "", "alert" if preview else "", "caution" if preview else "") }}
+                {{ metric("Open roles", "—", "positions", "No vacancy data", "case") }}
+                {{ metric("Active candidates", "—", "candidates", "No candidate data", "people") }}
+                {{ metric("Interviews today", "—", "interviews", "Open calendar", "date", "/calendar", "clock") }}
+                {{ metric("Offers awaiting reply", "—", "offers", "No offer data", "document") }}
             {% elif isManager %}
-                {{ metric("Active projects", projects, "projects", "2 due this week" if preview else (dueThisMonth + " due this month"), "case", "/projects", "clock") }}
-                {{ metric("Team workload", "84%" if preview else "—", "allocated", "3 people above capacity" if preview else "No capacity data", "people", "", "alert" if preview else "", "caution" if preview else "") }}
-                {{ metric("Tasks completed", "42/56" if preview else "—", "", "75% of this sprint" if preview else "No sprint data", "check", "", "trend" if preview else "", "positive" if preview else "") }}
-                {{ metric("Pending approvals", "6" if preview else "—", "requests", "2 due today" if preview else "No approval data", "document", "", "alert" if preview else "", "caution" if preview else "") }}
+                {{ metric("Active projects", projects, "projects", dueThisMonth + " due this month", "case", "/projects", "clock") }}
+                {{ metric("Team workload", "—", "allocated", "No capacity data", "people") }}
+                {{ metric("Tasks completed", "—", "", "No sprint data", "check") }}
+                {{ metric("Pending approvals", "—", "requests", "No approval data", "document") }}
             {% else %}
-            {{ metric("Total employees", employees, "people", employeeTrend or "Employee directory", "people", "/employees", "trend", "positive") }}
+            {{ metric("Total employees", employees, "people", "Employee directory", "people", "/hierarchy") }}
             {% if isHr %}
-                {{ metric("Open approvals", approvals or "—", "requests", approvalHint or "No approval data", "check", "", "warning" if approvalHint else "", "negative" if approvalHint else "") }}
-                {{ metric("Active projects", projects, "people" if preview else "projects", "119 employees at work" if preview else (dueThisMonth + " due this month"), "date", "/projects", "clock") }}
-                {{ metric("New starters", starters or "—", "this month", "3 start this week" if preview else "No start dates available", "add", "", "trend" if preview else "", "positive" if preview else "") }}
+                {{ metric("Open approvals", "—", "requests", "No approval data", "check") }}
+                {{ metric("Active projects", projects, "projects", dueThisMonth + " due this month", "date", "/projects", "clock") }}
+                {{ metric("New starters", "—", "this month", "No start dates available", "add") }}
             {% else %}
             {{ metric("Active projects", projects, "projects", dueThisMonth + " due this month", "case", "/projects", "clock") }}
             {% if profile.roleKey == "OWNER" %}
-                {{ metric("Revenue · " + month, revenue or "—", "", revenueTrend or "No revenue data", "chart", "", "trend", "positive" if revenue else "") }}
-                {{ metric("Open approvals", approvals or "—", "requests", approvalHint or "No approval data", "check", "", "warning" if approvalHint else "", "negative" if approvalHint else "") }}
+                {{ metric("Revenue · " + month, "—", "", "No revenue data", "chart") }}
+                {{ metric("Open approvals", "—", "requests", "No approval data", "check") }}
             {% else %}
                 {{ metric("Today’s events", todayEvents | length, "events", "Open calendar", "date", "/calendar") }}
                 <button class="panel metric" data-inbox>
@@ -201,11 +156,10 @@
             {% endif %}
             {% endif %}
         </div>
-        {% endif %}
         <div class="columns">
             <section class="panel attention" id="attention">
-                <h2>Needs your attention <span>{{ 0 if retry.tasks else counts.All }}</span></h2>
-                <div class="task-caption">{{ "Tasks and approvals" if retry.tasks else (taskCaption or "Active project deadlines, ordered by priority") }}</div>
+                <h2>Needs your attention <span>{{ counts.All }}</span></h2>
+                <div class="task-caption">Active project deadlines, ordered by priority</div>
                 <div class="placeholder">
                     Tasks and approvals
                     <div class="loading-tabs" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -218,10 +172,7 @@
                     {% endfor %}
                     <small>Loading your tasks...</small>
                 </div>
-                {% if retry.tasks %}
-                {{ widgetError(retry.tasks, "tasks", "Your tasks couldn't be loaded", "Your work is safe. Try loading this widget again.") }}
-                <small>Other widgets are still available</small>
-                {% elif not tasks.length %}
+                {% if not tasks.length %}
                 <div class="empty-message">
                     <span class="empty-icon">{{ icon("check") }}</span>
                     <strong>You’re all caught up</strong>
@@ -239,13 +190,9 @@
                 </div>
                 {% for task in tasks %}
                     <div class="deadline" data-priority="{{ task.priority }}">
-                        <div><strong>{{ task.title }}</strong><small>{{ task.description or "Project deadline" }}</small></div>
+                        <div><strong>{{ task.title }}</strong><small>Project deadline</small></div>
                         <div><span>{{ icon("clock" if task.priority == "Overdue" else ("flag" if task.priority == "Urgent" else "check")) }} {{ task.priority }}</span><small>{{ task.date }}</small></div>
-                        {% if preview %}
-                            <button data-review>{{ task.label or "Open" }}</button>
-                        {% else %}
-                            <a href="/projects/{{ task.id }}">Open</a>
-                        {% endif %}
+                        <a href="/projects/{{ task.id }}">Open</a>
                     </div>
                 {% endfor %}
                 <p data-empty hidden>No deadlines in this category.</p>
@@ -261,7 +208,7 @@
             {% endif %}
         <section class="panel activity">
             <h2>Recent activity</h2>
-            {{ activityCaption or "Your latest notifications" }}
+            Your latest notifications
             <div class="placeholder">
                 {% for width, detail in [[206,138],[234,165],[192,131]] %}
                     <div class="loading-update" aria-hidden="true">
@@ -272,15 +219,11 @@
                 {% endfor %}
                 <small>Loading recent activity...</small>
             </div>
-            {% if retry.activity %}
-            {{ widgetError(retry.activity, "activity", "Activity couldn't be loaded", "Try again to see the latest updates.") }}
-            <small>Other widgets are still available</small>
-            {% else %}
             {% for item in activity %}
                 <div class="update">
-                    <span>{% if item.initials %}{{ item.initials }}{% else %}{{ icon("mail") }}{% endif %}</span>
-                    <div><strong>{{ item.title }}</strong> {{ item.action }}<small>{{ item.body }}</small></div>
-                    <small>{{ item.time }}{% if item.ago %}<br>{{ item.ago }}{% endif %}</small>
+                    <span>{{ icon("mail") }}</span>
+                    <div><strong>{{ item.title }}</strong><small>{{ item.body }}</small></div>
+                    <small>{{ item.time }}</small>
                 </div>
             {% else %}
                 <div class="empty-message">
@@ -289,8 +232,7 @@
                     New operations and changes will appear here as they happen.
                 </div>
             {% endfor %}
-            <div class="between">{% if activity.length %}<small>Showing {{ activity | length }}{% if activityTotal %} of {{ activityTotal }}{% endif %} updates</small>{% endif %}<button data-inbox>View all activity →</button></div>
-            {% endif %}
+            <div class="between">{% if activity.length %}<small>Showing {{ activity | length }} updates</small>{% endif %}<button data-inbox>View all activity →</button></div>
         </section>
         {% if isEmployee or isRecruiter or isManager %}</div>{% endif %}
         {% if isManager %}
@@ -302,9 +244,8 @@
             <div data-details></div>
         </dialog>
         <footer class="between">
-            <small>{{ icon("shield") }} Only information available to your role is shown</small>
             <small class="placeholder" role="status">Refreshing your workspace...</small>
-            <small>{% if hasErrors %}Some widgets are temporarily unavailable{% elif emptyOverview %}Your workspace is ready{% else %}Updated today at {{ updated }} · Europe/Kyiv{% endif %}</small>
+            <small>Updated today at {{ updated }} · Europe/Kyiv</small>
         </footer>
     </main>
 </div>

@@ -1,8 +1,3 @@
-export const EMPLOYEES_PAGE = {
-    path: "pages/employees",
-    data: { activePage: "employees" },
-};
-
 export const EMPLOYEE_DETAILS_PAGE = {
     path: "pages/employee-details",
     data: { js: "employee-details", activePage: "employees" },

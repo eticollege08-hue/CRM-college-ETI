@@ -50,19 +50,6 @@
         dialog.showModal();
     }
 
-    for (const button of dashboard.querySelectorAll("[data-review]")) {
-        button.addEventListener("click", () => {
-            const row = button.closest(".deadline");
-            showDetails(
-                row.querySelector("strong").textContent,
-                [
-                    row.querySelector("small").textContent,
-                    row.children[1].innerText,
-                    "Demo data",
-                ].join("\n"),
-            );
-        });
-    }
     dashboard.querySelector("[data-hr-add]")?.addEventListener("click", () => {
         showDetails("Add employee", "Only owners and recruiters can create employee accounts.");
     });

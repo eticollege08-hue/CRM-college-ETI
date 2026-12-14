@@ -45,9 +45,6 @@
     <a href="/salary"{% if activePage == "salary" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-salary" aria-hidden="true"></span><span>Salary</span>
     </a>
-    <button type="button" class="sidebar-about" aria-haspopup="dialog" aria-controls="company-info">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20v-2a6 6 0 0 1 12 0v2M8 4a4 4 0 1 0 .01 0M16 5q6 3 0 6m1 3q5 1 5 6"/></svg>About us
-    </button>
     <a href="/profile"{% if activePage == "profile" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-profile" aria-hidden="true"></span><span>Profile</span>
     </a>
@@ -55,9 +52,4 @@
       <span class="nav-icon nav-icon-settings" aria-hidden="true"></span><span>Settings</span>
     </a>
   </nav>
-  <dialog id="company-info" class="sidebar-dialog" aria-labelledby="company-info-title">
-    <form method="dialog"><button aria-label="Close">×</button></form>
-    <h2 id="company-info-title">About us</h2>
-    <div data-company-info aria-live="polite"></div>
-  </dialog>
 </aside>

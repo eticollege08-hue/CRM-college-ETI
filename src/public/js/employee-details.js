@@ -16,7 +16,7 @@ dialog?.querySelector("form").addEventListener("submit", async (event) => {
                 body: JSON.stringify({ replacementManagerId: value === "root" ? null : value }),
             },
         );
-        if (response.ok) window.location.assign("/employees");
+        if (response.ok) window.location.assign("/hierarchy");
         else dialog.querySelector("[role=alert]").textContent = (await response.json()).message;
     } catch {
         dialog.querySelector("[role=alert]").textContent = "Could not dismiss employee.";
