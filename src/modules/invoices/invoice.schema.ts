@@ -23,6 +23,29 @@ export const sellerSchema = party.extend({
     swift: text,
     phone: text,
 });
+// What a new invoice is prefilled with. Every field has a default, so {} is the built-in set.
+export const defaultsSchema = z.strictObject({
+    currency: z
+        .string()
+        .regex(/^[A-Z]{3}$/)
+        .default("USD"),
+    dueDays: z.number().int().min(0).max(365).default(14),
+    taxPercent: percent.default("0"),
+    discountPercent: percent.default("0"),
+    unit: z.string().trim().max(300).default(""),
+    paymentTerms: note.default(""),
+    notes: note.default(""),
+    numberPrefix: z
+        .string()
+        .trim()
+        .max(20)
+        .regex(/^[A-Za-z0-9._/-]*$/, "Use letters, digits and . _ / - only.")
+        .default("INV-"),
+});
+export const saveDefaultsSchema = defaultsSchema.extend({
+    // Sent only when the user changes it, so saving other fields never rewinds the sequence.
+    nextNumber: z.number().int().min(1).max(999999999).optional(),
+});
 export const statusSchema = z.enum(["Draft", "Issued", "Paid", "Cancelled"]);
 export const pricingSchema = z.strictObject({
     items: z
@@ -73,3 +96,5 @@ export const listSchema = z.strictObject({
 });
 export type InvoiceInput = z.infer<typeof invoiceSchema>;
 export type InvoiceQuery = z.infer<typeof listSchema>;
+export type InvoiceDefaults = z.infer<typeof defaultsSchema>;
+export type SaveInvoiceDefaults = z.infer<typeof saveDefaultsSchema>;

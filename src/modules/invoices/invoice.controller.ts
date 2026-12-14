@@ -5,7 +5,7 @@ import { invoiceService, calculateInvoice } from "./invoice.service.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { generateInvoicePdf } from "./invoice-pdf.service.js";
 import { listSchema } from "./invoice.schema.js";
-import { INVOICE_ACTIONS } from "./invoice.constants.js";
+import { INVOICE_ACTIONS, INVOICE_MESSAGES, INVOICE_NUMBER_DIGITS } from "./invoice.constants.js";
 
 import type { Request, Response } from "express";
 import type { InvoiceAction } from "./invoice.constants.js";
@@ -19,6 +19,8 @@ export class InvoiceController {
         this.quote = this.quote.bind(this);
         this.settings = this.settings.bind(this);
         this.saveSettings = this.saveSettings.bind(this);
+        this.defaults = this.defaults.bind(this);
+        this.saveDefaults = this.saveDefaults.bind(this);
         this.pdf = this.pdf.bind(this);
         this.listPage = this.listPage.bind(this);
         this.formPage = this.formPage.bind(this);
@@ -77,6 +79,16 @@ export class InvoiceController {
         await this.service.setSettings(getAuthUser(req).companyId, req.body);
         res.json({ success: true, message: "Seller defaults saved." });
     }
+    async defaults(req: Request, res: Response) {
+        res.json({
+            success: true,
+            ...(await this.service.defaults(getAuthUser(req).companyId)),
+        });
+    }
+    async saveDefaults(req: Request, res: Response) {
+        await this.service.setDefaults(getAuthUser(req).companyId, req.body);
+        res.json({ success: true, message: INVOICE_MESSAGES.DEFAULTS_SAVED });
+    }
     async pdf(req: Request, res: Response) {
         const invoice = await this.service.get(
             getAuthUser(req).companyId,
@@ -107,9 +119,10 @@ export class InvoiceController {
     }
     async formPage(req: Request, res: Response) {
         const { userId, role, companyId } = getAuthUser(req);
-        const [profile, seller, invoice] = await Promise.all([
+        const [profile, seller, { defaults, nextNumber }, invoice] = await Promise.all([
             authPageService.getProfilePageData(userId),
             this.service.settings(companyId),
+            this.service.defaults(companyId),
             req.params.id ? this.service.get(companyId, uuidSchema.parse(req.params).id) : null,
         ]);
         const projects = await this.service.projects(
@@ -117,15 +130,21 @@ export class InvoiceController {
             { accountId: userId, role },
             invoice?.projectId,
         );
+        const today = new Date();
+        const due = new Date(today.getTime() + defaults.dueDays * 24 * 60 * 60 * 1000);
         res.render("pages/invoice-form", {
             ...profile,
+            defaults,
+            nextNumber:
+                defaults.numberPrefix + String(nextNumber).padStart(INVOICE_NUMBER_DIGITS, "0"),
             projects,
             seller: invoice?.seller ?? seller,
             invoice,
             actions: Object.entries(INVOICE_ACTIONS)
                 .filter(([, { from }]) => from.some((status: string) => status === invoice?.status))
                 .map(([name, { label, confirm }]) => ({ name, label, confirm })),
-            today: new Date().toISOString().slice(0, 10),
+            today: today.toISOString().slice(0, 10),
+            defaultDueDate: due.toISOString().slice(0, 10),
             activePage: "invoices",
             css: "invoices",
             js: "invoice-form",

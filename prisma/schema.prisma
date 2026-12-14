@@ -22,10 +22,13 @@ enum Currency {
 }
 
 model Company {
-  invoiceSeller Json?     @map("invoice_seller")
-  invoices      Invoice[]
-  id            String    @id @default(dbgenerated("gen_random_uuid()"))
-  name          String    @unique
+  invoiceSeller     Json?     @map("invoice_seller")
+  invoiceDefaults   Json?     @map("invoice_defaults")
+  // Sequence behind automatic invoice numbers; the prefix lives in invoiceDefaults.
+  invoiceNextNumber Int       @default(1) @map("invoice_next_number")
+  invoices          Invoice[]
+  id                String    @id @default(dbgenerated("gen_random_uuid()"))
+  name              String    @unique
 
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)

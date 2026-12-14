@@ -10,6 +10,13 @@
 </button>
 {% endmacro %}
 
+{% macro invoiceInput(name, label, value, type, attributes) %}
+<label class="settings-field">
+  <span>{{ label }}</span>
+  <input name="{{ name }}" type="{{ type }}" class="settings-input" value="{{ value }}" autocomplete="off" {{ attributes | safe }}>
+</label>
+{% endmacro %}
+
 {% macro days(value) %}{{ value }} day{{ '' if value == 1 else 's' }}{% endmacro %}
 
 {% block content %}
@@ -20,13 +27,14 @@
     <header class="settings-head settings-reveal">
       <div>
         <h1>Settings</h1>
-        <p>Company-wide rules for time tracking and leave</p>
+        <p>Company-wide rules for time tracking, leave and invoices</p>
       </div>
     </header>
 
     <div class="settings-tabs settings-reveal" role="tablist" aria-label="Settings sections" style="--i: 1">
       <button type="button" role="tab" id="tab-work" aria-controls="panel-work" aria-selected="{{ 'true' if activeTab == 'work' else 'false' }}" tabindex="{{ '0' if activeTab == 'work' else '-1' }}" data-tab="work">Work time</button>
       <button type="button" role="tab" id="tab-leave" aria-controls="panel-leave" aria-selected="{{ 'true' if activeTab == 'leave' else 'false' }}" tabindex="{{ '0' if activeTab == 'leave' else '-1' }}" data-tab="leave">Leave</button>
+      <button type="button" role="tab" id="tab-invoices" aria-controls="panel-invoices" aria-selected="{{ 'true' if activeTab == 'invoices' else 'false' }}" tabindex="{{ '0' if activeTab == 'invoices' else '-1' }}" data-tab="invoices">Invoices</button>
       <span class="settings-tab-indicator" aria-hidden="true"></span>
     </div>
 
@@ -103,6 +111,83 @@
         {% else %}
         <p class="settings-empty">No leave types yet. They are provisioned by the seed.</p>
         {% endfor %}
+      </div>
+    </section>
+
+    {# Invoice defaults #}
+    {% set isOwner = profile.roleKey == "OWNER" %}
+    <section id="panel-invoices" class="settings-panel" role="tabpanel" aria-labelledby="tab-invoices"{% if activeTab != "invoices" %} hidden{% endif %}>
+      <div class="settings-invoices">
+        <form id="invoice-defaults-form" class="settings-card settings-item" style="--i: 1" novalidate>
+          <div class="settings-panel-head">
+            <h2>New invoice defaults</h2>
+            <p>Prefilled on every new invoice and can be changed there. Existing invoices stay as they are.</p>
+          </div>
+          <fieldset class="settings-group">
+            <legend>Numbering</legend>
+            <div class="settings-grid">
+              {{ invoiceInput("numberPrefix", "Prefix", invoiceDefaults.numberPrefix, "text", 'maxlength="20" pattern="[A-Za-z0-9._\\/\\-]*"') }}
+              {{ invoiceInput("nextNumber", "Next number", invoiceNextNumber, "number", 'min="1" max="999999999" step="1" required') }}
+            </div>
+            <small class="settings-hint">Next automatic number: <b data-number-preview></b>. A number typed on the invoice is kept as is.</small>
+          </fieldset>
+          <fieldset class="settings-group">
+            <legend>Payment</legend>
+            <div class="settings-grid">
+              {{ invoiceInput("currency", "Currency", invoiceDefaults.currency, "text", 'maxlength="3" pattern="[A-Za-z]{3}" required') }}
+              {{ invoiceInput("dueDays", "Due in, days", invoiceDefaults.dueDays, "number", 'min="0" max="365" step="1" required') }}
+              {{ invoiceInput("taxPercent", "Tax, %", invoiceDefaults.taxPercent, "number", 'min="0" max="100" step="0.01" required') }}
+              {{ invoiceInput("discountPercent", "Discount, %", invoiceDefaults.discountPercent, "number", 'min="0" max="100" step="0.01" required') }}
+              {{ invoiceInput("unit", "Line item unit", invoiceDefaults.unit, "text", 'maxlength="300" placeholder="e.g. hour"') }}
+            </div>
+          </fieldset>
+          <fieldset class="settings-group">
+            <legend>Texts</legend>
+            <label class="settings-field">
+              <span>Payment terms</span>
+              <textarea name="paymentTerms" class="settings-input" rows="3" maxlength="2000">{{ invoiceDefaults.paymentTerms }}</textarea>
+            </label>
+            <label class="settings-field">
+              <span>Notes</span>
+              <textarea name="notes" class="settings-input" rows="3" maxlength="2000">{{ invoiceDefaults.notes }}</textarea>
+            </label>
+          </fieldset>
+          <div class="settings-alert" role="alert" hidden></div>
+          <div class="settings-dialog-actions">
+            <button type="submit" class="settings-primary-btn">Save defaults</button>
+          </div>
+        </form>
+
+        <form id="invoice-seller-form" class="settings-card settings-item" style="--i: 2" novalidate>
+          <div class="settings-panel-head">
+            <h2>Seller details</h2>
+            <p>{% if isOwner %}Your company as it appears on new invoices.{% else %}Only the owner can change these details.{% endif %}</p>
+          </div>
+          <fieldset class="settings-group"{% if not isOwner %} disabled{% endif %}>
+            <legend>Company</legend>
+            <div class="settings-grid">
+              {{ invoiceInput("name", "Name", invoiceSeller.name, "text", 'maxlength="300" required') }}
+              {{ invoiceInput("taxId", "Tax ID / VAT", invoiceSeller.taxId, "text", 'maxlength="300" required') }}
+              {{ invoiceInput("address", "Address", invoiceSeller.address, "text", 'maxlength="300" required') }}
+              {{ invoiceInput("email", "Email", invoiceSeller.email, "email", 'maxlength="254" required') }}
+              {{ invoiceInput("phone", "Phone", invoiceSeller.phone, "text", 'maxlength="300" required') }}
+            </div>
+          </fieldset>
+          <fieldset class="settings-group"{% if not isOwner %} disabled{% endif %}>
+            <legend>Bank</legend>
+            <div class="settings-grid">
+              {{ invoiceInput("bankName", "Bank", invoiceSeller.bankName, "text", 'maxlength="300" required') }}
+              {{ invoiceInput("iban", "IBAN", invoiceSeller.iban, "text", 'maxlength="300" required') }}
+              {{ invoiceInput("swift", "SWIFT", invoiceSeller.swift, "text", 'maxlength="300" required') }}
+            </div>
+          </fieldset>
+          <div class="settings-alert" role="alert" hidden></div>
+          {% if isOwner %}
+          <div class="settings-dialog-actions">
+            <button type="submit" class="settings-primary-btn">Save details</button>
+          </div>
+          {% endif %}
+        </form>
       </div>
     </section>
 

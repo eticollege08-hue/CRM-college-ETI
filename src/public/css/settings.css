@@ -920,3 +920,65 @@
     transform: rotate(45deg) translateY(-1px);
     content: "";
 }
+
+/* Invoice defaults: two cards side by side on wide screens. */
+.settings-invoices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    align-items: start;
+    gap: 16px;
+}
+
+.settings-card {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+    padding: 18px 20px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: #fff;
+}
+
+.settings-card .settings-panel-head {
+    margin-bottom: 0;
+}
+
+.settings-group {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.settings-group legend {
+    margin-bottom: 8px;
+    padding: 0;
+    color: var(--color-primary-700);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.settings-group:disabled .settings-input {
+    background: var(--color-primary-50);
+    color: var(--color-muted);
+}
+
+.settings-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px 12px;
+}
+
+.settings-card .settings-field {
+    min-width: 0;
+    margin: 0;
+}
+
+.settings-card textarea.settings-input {
+    height: auto;
+    min-height: 72px;
+    padding-block: 8px;
+    resize: vertical;
+}

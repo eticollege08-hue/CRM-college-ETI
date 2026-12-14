@@ -591,6 +591,48 @@ paths:
                     $ref: "#/components/responses/PayloadTooLarge"
                 "422":
                     $ref: "#/components/responses/ValidationError"
+    /invoices/defaults:
+        get:
+            tags: [Invoices]
+            summary: Get what a new invoice is prefilled with
+            operationId: getInvoiceDefaults
+            security: [{ cookieAuth: [] }]
+            responses:
+                "200":
+                    description: Company defaults and the next automatic number
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [success, defaults, nextNumber]
+                                properties:
+                                    success: { type: boolean, enum: [true] }
+                                    defaults: { $ref: "#/components/schemas/InvoiceDefaults" }
+                                    nextNumber: { type: integer, minimum: 1 }
+                "401": { $ref: "#/components/responses/EmployeeUnauthorized" }
+                "404": { $ref: "#/components/responses/NotFound" }
+        put:
+            tags: [Invoices]
+            summary: Save invoice defaults (OWNER or MANAGER)
+            description: Omitted fields return to their built-in values. nextNumber changes the sequence only when sent.
+            operationId: saveInvoiceDefaults
+            security: [{ cookieAuth: [] }]
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            allOf:
+                                - $ref: "#/components/schemas/InvoiceDefaults"
+                                - type: object
+                                  properties:
+                                      nextNumber: { type: integer, minimum: 1, maximum: 999999999 }
+            responses:
+                "200":
+                    description: Saved
+                "401": { $ref: "#/components/responses/EmployeeUnauthorized" }
+                "404": { $ref: "#/components/responses/NotFound" }
+                "422": { $ref: "#/components/responses/ValidationError" }
     /invoices/seller:
         get:
             tags:
@@ -6345,6 +6387,17 @@ components:
                 used. Use credentials: include / withCredentials: true. Deploy same-origin, or
                 explicitly configure credentialed CORS for separate origins."
     schemas:
+        InvoiceDefaults:
+            type: object
+            properties:
+                currency: { type: string, pattern: "^[A-Z]{3}$", default: USD }
+                dueDays: { type: integer, minimum: 0, maximum: 365, default: 14 }
+                taxPercent: { type: string, default: "0" }
+                discountPercent: { type: string, default: "0" }
+                unit: { type: string, maxLength: 300, default: "" }
+                paymentTerms: { type: string, maxLength: 2000, default: "" }
+                notes: { type: string, maxLength: 2000, default: "" }
+                numberPrefix: { type: string, maxLength: 20, default: INV- }
         InvoiceSeller:
             type: object
             properties:

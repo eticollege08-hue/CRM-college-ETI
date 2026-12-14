@@ -33,9 +33,9 @@ if (root) {
         }, 4000);
     }
 
-    async function request(url, body) {
+    async function request(url, body, method = "PATCH") {
         const response = await fetch(url, {
-            method: "PATCH",
+            method,
             credentials: "same-origin",
             headers: { Accept: "application/json", "Content-Type": "application/json" },
             body: JSON.stringify(body),
@@ -243,6 +243,73 @@ if (root) {
             flash(next);
         });
     }
+
+    /* ---------- invoices ---------- */
+
+    const defaultsForm = document.querySelector("#invoice-defaults-form");
+    const sellerForm = document.querySelector("#invoice-seller-form");
+
+    // Native constraints mark the fields; the server still validates the whole body.
+    function checkFields(form) {
+        const invalid = [...form.querySelectorAll("input, textarea")].filter((field) => {
+            const valid = field.checkValidity();
+            field.classList.toggle("is-invalid", !valid);
+            return !valid;
+        });
+        if (!invalid.length) return true;
+        showFormError(form, new Error("Check the highlighted fields."));
+        invalid[0].focus();
+        return false;
+    }
+
+    const formValues = (form) =>
+        Object.fromEntries(
+            [...form.querySelectorAll("input, textarea")].map((field) => [
+                field.name,
+                field.value.trim(),
+            ]),
+        );
+
+    if (defaultsForm) {
+        const fields = defaultsForm.elements;
+        const preview = defaultsForm.querySelector("[data-number-preview]");
+        let savedNumber = fields.nextNumber.value;
+        const syncPreview = () => {
+            preview.textContent =
+                fields.numberPrefix.value.trim() + fields.nextNumber.value.padStart(4, "0");
+        };
+        defaultsForm.addEventListener("input", syncPreview);
+        syncPreview();
+
+        defaultsForm.addEventListener("submit", (event) => {
+            event.preventDefault();
+            resetForm(defaultsForm);
+            if (!checkFields(defaultsForm)) return;
+            const { nextNumber, ...body } = formValues(defaultsForm);
+            body.currency = body.currency.toUpperCase();
+            body.dueDays = Number(body.dueDays);
+            // An untouched number is not sent: invoices created meanwhile keep the sequence.
+            if (nextNumber !== savedNumber) body.nextNumber = Number(nextNumber);
+            submitWith(defaultsForm, async () => {
+                const data = await request("/api/invoices/defaults", body, "PUT");
+                savedNumber = nextNumber;
+                fields.currency.value = body.currency;
+                flash(defaultsForm);
+                showToast(data.message);
+            });
+        });
+    }
+
+    sellerForm?.addEventListener("submit", (event) => {
+        event.preventDefault();
+        resetForm(sellerForm);
+        if (!checkFields(sellerForm)) return;
+        submitWith(sellerForm, async () => {
+            const data = await request("/api/invoices/seller", formValues(sellerForm), "PUT");
+            flash(sellerForm);
+            showToast(data.message);
+        });
+    });
 
     /* ---------- active toggle ---------- */
 

@@ -36,7 +36,11 @@ export const INVOICE_ACTIONS = {
 
 export type InvoiceAction = keyof typeof INVOICE_ACTIONS;
 
+export const INVOICE_NUMBER_DIGITS = 4;
+
 export const INVOICE_MESSAGES = {
+    DEFAULTS_SAVED: "Invoice defaults saved.",
+    NUMBERS_TAKEN: "No free invoice number. Change the next number in Settings.",
     LOCKED: "Only a draft invoice can be edited.",
     ACTION: "This action is not available for the invoice status.",
 };
