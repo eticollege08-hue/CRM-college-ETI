@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { Temporal } from "@js-temporal/polyfill";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { ApiError } from "#utils/error.util.js";
+import { dateToDb, todayLocal } from "#utils/leave-accrual.util.js";
 import prisma from "#config/prisma.config.js";
 
 import type { Prisma, PrismaClient } from "@prisma/client";
@@ -9,6 +11,16 @@ import type {
     EmployeeListQuery,
     EmployeeUpdateInput,
 } from "./employee.types.js";
+
+// The salary version in force today (Europe/Kyiv), if any.
+function currentSalaryInclude() {
+    return {
+        where: { supersededAt: null, effectiveFrom: { lte: dateToDb(todayLocal()) } },
+        select: { amount: true, currency: true },
+        orderBy: [{ effectiveFrom: "desc" as const }],
+        take: 1,
+    };
+}
 
 export class EmployeeRepository {
     constructor(private readonly db: PrismaClient = prisma) {}
@@ -27,7 +39,7 @@ export class EmployeeRepository {
             ...(query ? { skip: (query.page - 1) * query.limit, take: query.limit + 1 } : {}),
             include: {
                 userAccount: { select: { email: true, roleKey: true } },
-                compensation: { select: { salary: true, currency: true } },
+                salaries: currentSalaryInclude(),
             },
             orderBy: [{ fullName: "asc" }, { id: "asc" }],
         });
@@ -37,7 +49,7 @@ export class EmployeeRepository {
         return await tx.employee.findUnique({ where: { id, companyId, deletedAt: null } });
     }
 
-    async getWithCompensation(id: string, companyId: string) {
+    async getWithSalary(id: string, companyId: string) {
         return await this.db.employee.findUnique({
             where: { id, companyId, deletedAt: null },
             include: {
@@ -45,14 +57,20 @@ export class EmployeeRepository {
                 managers: { select: { manager: { select: { id: true, fullName: true } } } },
                 memberships: { select: { project: { select: { id: true, title: true } } } },
                 userAccount: { select: { email: true, roleKey: true } },
-                compensation: { select: { salary: true, currency: true } },
+                salaries: currentSalaryInclude(),
             },
         });
     }
 
-    async update(id: string, companyId: string, data: EmployeeUpdateInput) {
+    async update(
+        id: string,
+        companyId: string,
+        data: EmployeeUpdateInput,
+        // Runs last in the same transaction, e.g. to move leave accrual to a new hire date.
+        onUpdated?: (tx: Prisma.TransactionClient) => Promise<void>,
+    ) {
         const { managerId, projectIds, ...fields } = data;
-        if (managerId === undefined && projectIds === undefined)
+        if (managerId === undefined && projectIds === undefined && !onUpdated)
             return this.db.employee.update({
                 where: { id, companyId, deletedAt: null },
                 data: fields,
@@ -79,10 +97,12 @@ export class EmployeeRepository {
                         data: ids.map((projectId) => ({ projectId, companyId, employeeId: id })),
                     });
                 }
-                return tx.employee.update({
+                const employee = await tx.employee.update({
                     where: { id, companyId, deletedAt: null },
                     data: fields,
                 });
+                if (onUpdated) await onUpdated(tx);
+                return employee;
             },
             { isolationLevel: "Serializable" },
         );
@@ -115,18 +135,34 @@ export class EmployeeRepository {
         companyId: string,
         data: Omit<EmployeeCreateInput, "password">,
         passwordHash: string,
+        // Author of the first salary version (the creator's employee).
+        createdById: string,
+        // Runs last in the same transaction, e.g. to open the employee's leave balances.
+        onCreated?: (employeeId: string, tx: Prisma.TransactionClient) => Promise<void>,
     ) {
-        const { email, role, salary, managerId, ...fields } = data;
+        const { email, role, salary, currency, managerId, hireDate, ...fields } = data;
         return this.db.$transaction(
             async (tx) => {
                 if (managerId && !(await this.getById(managerId, companyId, tx)))
                     throw new ApiError(HttpStatus.NOT_FOUND, "Not found");
+                const start = dateToDb(hireDate ? Temporal.PlainDate.from(hireDate) : todayLocal());
                 const employee = await tx.employee.create({
-                    data: { ...fields, companyId },
+                    data: { ...fields, companyId, hireDate: start },
                     select: { id: true },
                 });
                 const employeeId = employee.id;
-                await tx.employeeCompensation.create({ data: { companyId, employeeId, salary } });
+                // The first salary version applies from the hire date.
+                if (salary !== undefined)
+                    await tx.employeeSalary.create({
+                        data: {
+                            companyId,
+                            employeeId,
+                            amount: salary,
+                            currency,
+                            effectiveFrom: start,
+                            createdById,
+                        },
+                    });
                 await tx.userAccount.create({
                     data: { companyId, employeeId, email, passwordHash, roleKey: role },
                 });
@@ -134,6 +170,7 @@ export class EmployeeRepository {
                     await tx.hierarchy.create({
                         data: { companyId, employeeId: managerId, subordinateId: employeeId },
                     });
+                if (onCreated) await onCreated(employeeId, tx);
                 return employee;
             },
             { isolationLevel: "Serializable" },
@@ -216,19 +253,6 @@ export class EmployeeRepository {
     async getPhoto(employeeId: string, companyId: string) {
         return this.db.employeePhoto.findFirst({
             where: { employeeId, companyId, employee: { deletedAt: null } },
-        });
-    }
-
-    async upsertCompensation(
-        employeeId: string,
-        companyId: string,
-        salary: number,
-        currency?: string,
-    ) {
-        return await this.db.employeeCompensation.upsert({
-            where: { employeeId_companyId: { employeeId, companyId } },
-            create: { employeeId, companyId, salary, currency: currency ?? "USD" },
-            update: { salary, ...(currency === undefined ? {} : { currency }) },
         });
     }
 }

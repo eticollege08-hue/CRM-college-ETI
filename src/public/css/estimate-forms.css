@@ -95,6 +95,11 @@
     border-radius: 9px;
     background: #fff;
     box-shadow: 0 8px 28px #19334c1c;
+    animation: estimate-toasts-in 220ms ease-out;
+}
+/* estimate.js adds is-closing / is-leaving and removes the toast after 220ms (TOAST_LEAVE_MS). */
+.estimate-toasts.is-closing {
+    animation: estimate-toasts-out 220ms ease-in forwards;
 }
 .estimate-toasts:empty,
 .estimate-toasts:not(:has(.estimate-toast)) {
@@ -114,6 +119,54 @@
     border-radius: 22px;
     color: #128a63;
     font-size: 0.76rem;
+    animation: estimate-toast-in 220ms ease-out;
+}
+.estimate-toast.is-leaving {
+    animation: estimate-toast-out 220ms ease-in forwards;
+}
+@keyframes estimate-toasts-in {
+    from {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+}
+@keyframes estimate-toasts-out {
+    to {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+}
+@keyframes estimate-toast-in {
+    from {
+        opacity: 0;
+        transform: translateX(12px);
+    }
+}
+@keyframes estimate-toast-out {
+    to {
+        opacity: 0;
+        transform: translateX(12px);
+    }
+}
+@keyframes estimate-fade-in {
+    from {
+        opacity: 0;
+    }
+}
+@keyframes estimate-fade-out {
+    to {
+        opacity: 0;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .estimate-toasts,
+    .estimate-toast {
+        animation-name: estimate-fade-in;
+    }
+    .estimate-toasts.is-closing,
+    .estimate-toast.is-leaving {
+        animation-name: estimate-fade-out;
+    }
 }
 .estimate-toast[data-kind="error"] {
     border-color: #ef555a;

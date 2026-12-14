@@ -244,3 +244,98 @@ export const MOCK_SEED_PROJECTS: MockSeedProject[] = [
         teamEmails: ["example7@example.com", "example8@example.com", "example10@example.com"],
     },
 ];
+
+export type MockSeedEstimate = {
+    name: string;
+    description: string;
+    // The estimate belongs to this account's company.
+    createdByEmail: string;
+    timeMin: number;
+    timeMax: number;
+    paymentMin: number;
+    paymentMax: number;
+    currency: "USD" | "EUR" | "GBP" | "UAH";
+    // Titles from MOCK_SEED_PROJECTS of the same company; other projects see the estimate disabled.
+    enabledInProjects: string[];
+};
+
+// Mock estimates for local checks of the per-project status.
+export const MOCK_SEED_ESTIMATES: MockSeedEstimate[] = [
+    {
+        name: "Authentication",
+        description: "Login, logout, password hashing and rate limiting.",
+        createdByEmail: "example1@example.com",
+        timeMin: 16,
+        timeMax: 24,
+        paymentMin: 800,
+        paymentMax: 1200,
+        currency: "USD",
+        enabledInProjects: ["CRM Platform"],
+    },
+    {
+        name: "Employee directory",
+        description: "Employee list with search, filters and profile pages.",
+        createdByEmail: "example1@example.com",
+        timeMin: 24,
+        timeMax: 40,
+        paymentMin: 1200,
+        paymentMax: 2000,
+        currency: "USD",
+        enabledInProjects: ["CRM Platform"],
+    },
+    {
+        name: "Calendar integration",
+        description: "Events, leave requests and Google Calendar sync.",
+        createdByEmail: "example1@example.com",
+        timeMin: 32,
+        timeMax: 48,
+        paymentMin: 1600,
+        paymentMax: 2400,
+        currency: "USD",
+        enabledInProjects: ["CRM Platform", "Office Relocation"],
+    },
+    {
+        name: "Workplace setup",
+        description: "Desks, network and equipment in the new office.",
+        createdByEmail: "example2@example.com",
+        timeMin: 40,
+        timeMax: 60,
+        paymentMin: 3000,
+        paymentMax: 4500,
+        currency: "EUR",
+        enabledInProjects: ["Office Relocation"],
+    },
+    {
+        name: "Reporting dashboard",
+        description: "Charts for workload, budgets and deadlines.",
+        createdByEmail: "example1@example.com",
+        timeMin: 20,
+        timeMax: 32,
+        paymentMin: 1000,
+        paymentMax: 1600,
+        currency: "USD",
+        enabledInProjects: [],
+    },
+    {
+        name: "Request tracking",
+        description: "Customers create requests and follow their status.",
+        createdByEmail: "example6@example.com",
+        timeMin: 30,
+        timeMax: 45,
+        paymentMin: 50000,
+        paymentMax: 75000,
+        currency: "UAH",
+        enabledInProjects: ["Customer Portal"],
+    },
+    {
+        name: "Email notifications",
+        description: "Status change emails for customers.",
+        createdByEmail: "example6@example.com",
+        timeMin: 8,
+        timeMax: 12,
+        paymentMin: 400,
+        paymentMax: 600,
+        currency: "USD",
+        enabledInProjects: [],
+    },
+];

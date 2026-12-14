@@ -43,19 +43,37 @@ describe("EmployeeRepository tenant scoping", () => {
             data: { position: "HR" },
         });
     });
-    it("creates compensation and account inside the employee transaction", async () => {
+    it("creates the first salary version from the hire date and the account in one transaction", async () => {
         const employee = { create: vi.fn().mockResolvedValue({ id: employeeId }) };
         const tx = {
             employee,
-            employeeCompensation: { create: vi.fn() },
+            employeeSalary: { create: vi.fn() },
             userAccount: { create: vi.fn() },
         };
         const repository = new EmployeeRepository({
             $transaction: vi.fn((fn) => fn(tx)),
         } as unknown as PrismaClient);
-        await repository.create(companyId, { email: "a@example.com", role: "WORKER" }, "hash");
-        expect(tx.employeeCompensation.create).toHaveBeenCalledWith({
-            data: { companyId, employeeId, salary: undefined },
+        await repository.create(
+            companyId,
+            {
+                email: "a@example.com",
+                role: "WORKER",
+                salary: 4200.5,
+                currency: "USD",
+                hireDate: "2026-11-16",
+            },
+            "hash",
+            "author-id",
+        );
+        expect(tx.employeeSalary.create).toHaveBeenCalledWith({
+            data: {
+                companyId,
+                employeeId,
+                amount: 4200.5,
+                currency: "USD",
+                effectiveFrom: new Date("2026-11-16T00:00:00.000Z"),
+                createdById: "author-id",
+            },
         });
         expect(tx.userAccount.create).toHaveBeenCalledWith({
             data: {

@@ -1,0 +1,133 @@
+{% extends "base/base.njk" %}
+{% block title %}Rooms · CRM{% endblock %}
+{% block content %}
+{% include "partials/header.njk" %}
+<div class="app-shell">
+  {% include "partials/sidebar.njk" %}
+  <main class="workspace rooms-workspace" data-rooms data-can-manage="{{ 'true' if canManage else 'false' }}">
+    <header class="rooms-head">
+      <div>
+        <h1>Rooms</h1>
+        <p>Browse company meeting rooms and their equipment</p>
+      </div>
+      {% if canManage %}
+      <button type="button" class="rooms-primary-btn" id="create-room-btn">
+        <span aria-hidden="true">+</span> Add room
+      </button>
+      {% endif %}
+    </header>
+
+    <section class="rooms-toolbar" aria-label="Filter rooms">
+      <label class="rooms-search">
+        <span class="sr-only">Search rooms</span>
+        <input id="rooms-search" type="search" placeholder="Search by name, description, or tag..." autocomplete="off">
+      </label>
+      <label class="rooms-capacity-filter">
+        <span>Min capacity</span>
+        <input id="rooms-min-capacity" type="number" min="1" max="10000" placeholder="Any">
+      </label>
+      <span class="rooms-count" id="rooms-count">{{ rooms | length }} room{{ '' if (rooms | length) == 1 else 's' }}</span>
+    </section>
+
+    <section id="rooms-list" class="rooms-grid" aria-label="Rooms list">
+      {% for room in rooms %}
+      <article class="room-card" data-room-id="{{ room.id }}">
+        <div class="room-card-head">
+          <div>
+            <h2>{{ room.name }}</h2>
+            <p class="room-capacity">Up to {{ room.capacity }} {{ 'person' if room.capacity == 1 else 'people' }}</p>
+          </div>
+          {% if canManage %}
+          <div class="room-actions">
+            <button type="button" class="room-action-btn" data-edit-room="{{ room.id }}">Edit</button>
+            <button type="button" class="room-action-btn is-danger" data-delete-room="{{ room.id }}">Delete</button>
+          </div>
+          {% endif %}
+        </div>
+        {% if room.description %}
+        <p class="room-description">{{ room.description }}</p>
+        {% endif %}
+        <div class="room-tags">
+          {% for tag in room.tags %}
+          <span class="room-tag">{{ tag }}</span>
+          {% else %}
+          <span class="room-tag is-empty">No equipment tags</span>
+          {% endfor %}
+        </div>
+      </article>
+      {% else %}
+      <div class="rooms-empty">
+        <h2>No rooms yet</h2>
+        <p>{% if canManage %}Add your first room so team members can book it in the calendar.{% else %}No rooms have been added for this company yet.{% endif %}</p>
+        {% if canManage %}
+        <button type="button" class="rooms-primary-btn" data-empty-add>Add room</button>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </section>
+  </main>
+</div>
+
+<div id="rooms-toasts" class="rooms-toasts" aria-live="polite"></div>
+
+{% if canManage %}
+<dialog id="room-dialog" class="rooms-dialog" aria-labelledby="room-dialog-title">
+  <form id="room-form" novalidate>
+    <div class="rooms-dialog-head">
+      <h2 id="room-dialog-title">Add room</h2>
+      <button type="button" class="rooms-close" data-close-room aria-label="Close">×</button>
+    </div>
+
+    <label class="rooms-field" data-field="name">
+      <span>Name or number <em>*</em></span>
+      <input name="name" class="rooms-input" maxlength="100" placeholder="e.g. Room 304 or Orion" required autocomplete="off">
+      <small class="rooms-error" data-error-for="name"></small>
+    </label>
+
+    <label class="rooms-field" data-field="capacity">
+      <span>Capacity <em>*</em></span>
+      <input name="capacity" type="number" class="rooms-input" min="1" max="10000" placeholder="e.g. 8" required>
+      <small class="rooms-error" data-error-for="capacity"></small>
+    </label>
+
+    <label class="rooms-field" data-field="description">
+      <span>Description</span>
+      <textarea name="description" class="rooms-input rooms-textarea" maxlength="1000" rows="3" placeholder="Optional notes about location or setup..."></textarea>
+      <small class="rooms-error" data-error-for="description"></small>
+    </label>
+
+    <div class="rooms-field" data-field="tags">
+      <span>Equipment tags</span>
+      <div id="room-tag-options" class="rooms-tag-picker"></div>
+      <div class="rooms-custom-tag-row">
+        <input id="custom-tag-input" class="rooms-input" maxlength="60" placeholder="Add a custom tag..." autocomplete="off">
+        <button type="button" id="add-custom-tag" class="rooms-secondary-btn">Add tag</button>
+      </div>
+      <small class="rooms-error" data-error-for="tags"></small>
+    </div>
+
+    <div id="room-form-alert" class="rooms-alert" role="alert" hidden></div>
+
+    <div class="rooms-dialog-actions">
+      <button type="button" class="rooms-secondary-btn" data-close-room>Cancel</button>
+      <button type="submit" class="rooms-primary-btn" id="save-room-btn">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="room-delete-dialog" class="rooms-dialog rooms-delete-dialog" aria-labelledby="room-delete-title">
+  <div class="rooms-dialog-head">
+    <h2 id="room-delete-title">Delete room</h2>
+    <button type="button" class="rooms-close" data-close-room-delete aria-label="Close">×</button>
+  </div>
+  <p id="room-delete-copy" class="rooms-delete-copy"></p>
+  <p id="room-delete-warning" class="rooms-alert" role="alert" hidden></p>
+  <div class="rooms-dialog-actions">
+    <button type="button" class="rooms-secondary-btn" data-close-room-delete>Cancel</button>
+    <button type="button" class="rooms-danger-btn" id="confirm-room-delete">Delete</button>
+  </div>
+</dialog>
+{% endif %}
+
+<script id="rooms-bootstrap" type="application/json">{{ { rooms: rooms, tags: tags } | dump | safe }}</script>
+{% endblock %}

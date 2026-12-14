@@ -1,3 +1,4 @@
+import { estimateService } from "#modules/estimates/estimate.service.js";
 import { projectsService } from "#modules/projects/projects.service.js";
 
 export const projectsPageService = {
@@ -58,5 +59,11 @@ export const projectsPageService = {
     async getCreatePageData(companyId: string) {
         const employees = await projectsService.getAssignableEmployees(companyId);
         return { employees };
+    },
+    // isActive of each estimate is its status in this project.
+    async getEstimatePageData(projectId: string, companyId: string) {
+        const project = await projectsService.getById(projectId, companyId);
+        const estimates = await estimateService.getProjectList(projectId, companyId);
+        return { project: { id: project.id, title: project.title }, estimates };
     },
 };

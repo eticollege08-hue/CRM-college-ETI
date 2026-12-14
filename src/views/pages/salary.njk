@@ -1,0 +1,63 @@
+{% extends "base/base.njk" %}
+{% block title %}Salary · CRM{% endblock %}
+{% block content %}
+{% include "partials/header.njk" %}
+<div class="app-shell">
+  {% include "partials/sidebar.njk" %}
+  <main class="workspace salary-workspace">
+    <header class="salary-head">
+      <h1>Salary</h1>
+      <p>History of your accruals and deductions</p>
+    </header>
+
+    <section class="salary-summary" aria-label="Selected period">
+      <form class="salary-range" method="get" action="/salary" data-salary-range>
+        <label class="salary-field">
+          <span>From</span>
+          <input type="date" name="from" value="{{ range.from }}" max="{{ range.to }}" required data-range-from>
+        </label>
+        <span class="salary-range-dash" aria-hidden="true">–</span>
+        <label class="salary-field">
+          <span>To</span>
+          <input type="date" name="to" value="{{ range.to }}" min="{{ range.from }}" required data-range-to>
+        </label>
+        <button class="salary-button" type="submit">Apply</button>
+        {% if not range.isCurrentMonth %}<a class="salary-link" href="/salary">Current month</a>{% endif %}
+      </form>
+      <div class="salary-total">
+        <span>Total for period</span>
+        <strong class="{{ 'is-negative' if total.isNegative }}">{{ total.amount }}</strong>
+      </div>
+    </section>
+
+    {% if transactions.length %}
+    <ol class="salary-list" aria-label="Transactions">
+      {% for transaction in transactions %}
+      <li class="salary-item salary-item-{{ transaction.typeKey }}">
+        <time class="salary-date" datetime="{{ transaction.date }}">{{ transaction.dateLabel }}</time>
+        <div class="salary-type">
+          <span class="salary-badge">{{ transaction.typeLabel }}</span>
+          {% if transaction.hoursWorked %}<span class="salary-hours">{{ transaction.hoursWorked }} h worked</span>{% endif %}
+        </div>
+        <strong class="salary-amount{{ ' is-negative' if transaction.isWithdrawal }}">{{ transaction.amount }}</strong>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="salary-empty">No transactions for this period</p>
+    {% endif %}
+
+    {% if pagination.pagesQuantity > 1 %}
+    <nav class="salary-pagination" aria-label="Pages">
+      {% if pagination.prevQuery %}<a class="salary-page" href="/salary{{ pagination.prevQuery }}" aria-label="Previous page">‹</a>{% else %}<span class="salary-page is-disabled" aria-hidden="true">‹</span>{% endif %}
+      {% for page in pagination.pages %}
+        {% if not page.number %}<span class="salary-page-gap" aria-hidden="true">…</span>
+        {% elif page.isCurrent %}<span class="salary-page is-current" aria-current="page">{{ page.number }}</span>
+        {% else %}<a class="salary-page" href="/salary{{ page.query }}">{{ page.number }}</a>{% endif %}
+      {% endfor %}
+      {% if pagination.nextQuery %}<a class="salary-page" href="/salary{{ pagination.nextQuery }}" aria-label="Next page">›</a>{% else %}<span class="salary-page is-disabled" aria-hidden="true">›</span>{% endif %}
+    </nav>
+    {% endif %}
+  </main>
+</div>
+{% endblock %}

@@ -1,5 +1,4 @@
 import { authPageService } from "#modules/auth-ssr/auth-ssr.service.js";
-import { estimateService } from "#modules/estimates/estimate.service.js";
 import { getAuthUser } from "#utils/auth-user.util.js";
 import { uuidSchema } from "#schemas/id.schema.js";
 import {
@@ -17,22 +16,15 @@ export const projectsPageController = {
         const accountId = req.user?.userId;
         if (!accountId) return res.redirect("/login");
         const { companyId } = getAuthUser(req);
-        const [profileData, estimateData] = await Promise.all([
+        const { id } = uuidSchema.parse(req.params);
+        const [profileData, pageData] = await Promise.all([
             authPageService.getProfilePageData(accountId),
-            estimateService.getList(
-                {
-                    page: 1,
-                    pageSize: 100,
-                    sortBy: "createdAt",
-                    sortOrder: "desc",
-                },
-                companyId,
-            ),
+            projectsPageService.getEstimatePageData(id, companyId),
         ]);
         res.setHeader("Cache-Control", "no-store");
         res.render(ESTIMATE_PAGE.path, {
             ...profileData,
-            estimates: estimateData.estimates,
+            ...pageData,
             hideBrand: true,
             ...ESTIMATE_PAGE.data,
         });

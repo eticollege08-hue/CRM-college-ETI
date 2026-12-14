@@ -1,15 +1,15 @@
 {% extends "base/base.njk" %}
 {% block head %}<link rel="stylesheet" href="/css/estimate-forms.css"><link rel="stylesheet" href="/css/estimate-status.css"><style>.estimate-empty-state[hidden],.estimate-table-wrap[hidden]{display:none!important}</style>{% endblock %}
-{% block title %}Estimate template · Projects{% endblock %}
+{% block title %}Estimate · {{ project.title }} · Projects{% endblock %}
 {% block content %}
 {% include "partials/header.njk" %}
 <div class="app-shell estimate-shell">
   {% include "partials/sidebar.njk" %}
-  <main class="workspace estimate-workspace">
-    <a class="estimate-back" href="/projects"><span aria-hidden="true">←</span> Back to projects</a>
+  <main class="workspace estimate-workspace" data-project-id="{{ project.id }}">
+    <a class="estimate-back" href="/projects/{{ project.id }}"><span aria-hidden="true">←</span> Back to {{ project.title }}</a>
     <section class="estimate-card" aria-labelledby="estimate-title">
       <header class="estimate-heading">
-        <div><h1 id="estimate-title">Estimate template</h1><p>Build a project estimate from features</p></div>
+        <div><h1 id="estimate-title">Estimate template</h1><p>Features for {{ project.title }}. Turning one on or off changes only this project.</p></div>
         <div class="estimate-actions"><button type="button" class="estimate-ai-button" disabled title="AI generation is not connected yet">✦ AI Estimate Generator</button><button type="button" class="estimate-primary" data-add-feature>＋ Add feature</button></div>
       </header>
       <div class="estimate-empty-state" data-empty-state{% if estimates.length %} hidden{% endif %}><span class="estimate-empty-icon">＋</span><h2>No features yet</h2><p>Add features to create an estimate for your project.</p><button type="button" class="estimate-primary" data-add-feature>＋ Add feature</button></div><div class="estimate-table-wrap" data-table-wrap{% if not estimates.length %} hidden{% endif %}>

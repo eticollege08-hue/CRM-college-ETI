@@ -9,7 +9,7 @@ import { dayBounds, localDate, validEventRange } from "#utils/event-time.util.js
 import { ABSENCE_EVENT_TYPES, EVENT_MAX_RANGE_DAYS, EVENT_MESSAGES } from "./event.constants.js";
 import { eventRepository } from "./event.repository.js";
 
-import type { Prisma } from "@prisma/client";
+import type { EventType, Prisma } from "@prisma/client";
 import type { UserAccountRepository } from "#modules/user-accounts/user-account.repository.js";
 import type {
     GoogleCalendarEventBody,
@@ -26,6 +26,20 @@ import type {
 
 type StoredEvent = NonNullable<Awaited<ReturnType<EventRepository["getById"]>>>;
 type SetUndo = (undo: () => Promise<void>) => void;
+export type CalendarUndo = (() => Promise<void>) | null;
+
+export type LeaveEventInput = {
+    leaveRequestId: string;
+    companyId: string;
+    ownerAccountId: string;
+    employeeId: string;
+    type: EventType;
+    title: string;
+    description: string;
+    startsAt: Date;
+    endsAt: Date;
+    timeZone: string;
+};
 
 // Google event IDs allow only base32hex characters; a UUID without dashes always fits.
 export function toGoogleEventId(eventId: string): string {
@@ -86,8 +100,14 @@ export class EventService {
         if (!account?.isActive || account.companyId !== actor.companyId)
             throw new ApiError(HttpStatus.UNAUTHORIZED, EVENT_MESSAGES.ACCOUNT_UNAVAILABLE);
 
-        const { participantIds, startsAt, endsAt, ...fields } = input;
-        const data = { ...fields, startsAt: new Date(startsAt), endsAt: new Date(endsAt) };
+        const { participantIds, startsAt, endsAt, roomId, ...fields } = input;
+        const data: EventWrite = {
+            ...fields,
+            startsAt: new Date(startsAt),
+            endsAt: new Date(endsAt),
+            roomId: roomId ?? null,
+        };
+        this.assertNoDirectAbsence(data.type);
         this.assertNotBackdated(data);
 
         const id = randomUUID();
@@ -118,6 +138,7 @@ export class EventService {
         return await this.mutate(async (tx, setUndo) => {
             const event = await this.ownedEvent(id, actor, tx);
             const data = this.updatedFields(event, input);
+            if (data.type !== event.type) this.assertNoDirectAbsence(data.type);
             // An ongoing event keeps its past start; a moved start must not be backdated.
             if (data.startsAt.getTime() !== event.startsAt.getTime()) this.assertNotBackdated(data);
             if (this.hasEnded(data)) this.throwPastDate("endsAt");
@@ -166,6 +187,53 @@ export class EventService {
             const ids = before.filter((value) => value !== employeeId);
             return await this.save(event, this.updatedFields(event, {}), ids, tx, setUndo);
         });
+    }
+
+    /*
+     * Absence of an approved leave request, written inside the request's transaction: past days
+     * and other events of the employee do not block it, since the request was already checked.
+     * Returns how to take the Google copy back if that transaction fails afterwards.
+     */
+    async createLeaveEvent(
+        input: LeaveEventInput,
+        tx: Prisma.TransactionClient,
+    ): Promise<CalendarUndo> {
+        const { leaveRequestId, companyId, ownerAccountId, employeeId, ...data } = input;
+        // A request has at most one event, so its id is reused: a retried transaction writes
+        // the same Google event instead of leaving a stray copy.
+        const id = leaveRequestId;
+        const googleEventId = this.calendar.isEnabled() ? toGoogleEventId(id) : null;
+        const created = await this.repository.create(
+            id,
+            ownerAccountId,
+            companyId,
+            { ...data, roomId: null, googleEventId, leaveRequestId },
+            [employeeId],
+            tx,
+        );
+        if (!googleEventId) return null;
+
+        await this.calendar.insertEvent(googleEventId, await this.toGoogleEvent(created, tx));
+        return () => this.calendar.deleteEvent(googleEventId);
+    }
+
+    // Removes the absence of a cancelled leave request, if it has one.
+    async deleteLeaveEvent(
+        leaveRequestId: string,
+        companyId: string,
+        tx: Prisma.TransactionClient,
+    ): Promise<CalendarUndo> {
+        const event = await this.repository.getByLeaveRequest(leaveRequestId, companyId, tx);
+        if (!event) return null;
+
+        const { googleEventId } = event;
+        const restore =
+            googleEventId && this.calendar.isEnabled() ? await this.toGoogleEvent(event, tx) : null;
+        await this.repository.delete(event.id, companyId, tx);
+        if (!googleEventId || !restore) return null;
+
+        await this.calendar.deleteEvent(googleEventId);
+        return () => this.calendar.insertEvent(googleEventId, restore);
     }
 
     /*
@@ -256,8 +324,21 @@ export class EventService {
         const event = await this.getById(id, actor.companyId, tx);
         if (event.ownerAccountId !== actor.accountId)
             throw new ApiError(HttpStatus.NOT_FOUND, EVENT_MESSAGES.NOT_FOUND);
+        if (event.leaveRequestId) {
+            throw new ApiError(HttpStatus.CONFLICT, EVENT_MESSAGES.LEAVE_MANAGED);
+        }
         this.assertNotEnded(event);
         return event;
+    }
+
+    // The leave request is the source of an absence: it is created on approval, not here.
+    // Absence events created before leave requests existed can still be edited and deleted.
+    private assertNoDirectAbsence(type: string) {
+        if (ABSENCE_EVENT_TYPES.has(type)) {
+            throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, EVENT_MESSAGES.ABSENCE_VIA_LEAVE, [
+                { field: "type", message: EVENT_MESSAGES.ABSENCE_VIA_LEAVE },
+            ]);
+        }
     }
 
     private participantIds(event: StoredEvent) {
@@ -265,13 +346,21 @@ export class EventService {
     }
 
     private updatedFields(event: StoredEvent, input: EventUpdateInput): EventWrite {
+        const type = input.type ?? event.type;
+        const roomId =
+            input.roomId !== undefined
+                ? input.roomId
+                : type === "ROOM_BOOKING"
+                  ? event.roomId
+                  : null;
         return {
-            type: input.type ?? event.type,
+            type,
             title: input.title ?? event.title,
             description: input.description ?? event.description,
             timeZone: input.timeZone ?? event.timeZone,
             startsAt: input.startsAt === undefined ? event.startsAt : new Date(input.startsAt),
             endsAt: input.endsAt === undefined ? event.endsAt : new Date(input.endsAt),
+            roomId,
         };
     }
 
@@ -337,6 +426,48 @@ export class EventService {
             )
         ) {
             throw new ApiError(HttpStatus.CONFLICT, EVENT_MESSAGES.CONFLICT);
+        }
+        await this.checkRoomBooking(data, companyId, tx, excludeId);
+    }
+
+    private async checkRoomBooking(
+        data: EventWrite,
+        companyId: string,
+        tx: Prisma.TransactionClient,
+        excludeId?: string,
+    ) {
+        if (data.type !== "ROOM_BOOKING") {
+            if (data.roomId !== null) {
+                throw new ApiError(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    EVENT_MESSAGES.ROOM_ONLY_FOR_BOOKING,
+                    [{ field: "roomId", message: EVENT_MESSAGES.ROOM_ONLY_FOR_BOOKING }],
+                );
+            }
+            return;
+        }
+        if (!data.roomId) {
+            throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, EVENT_MESSAGES.ROOM_REQUIRED, [
+                { field: "roomId", message: EVENT_MESSAGES.ROOM_REQUIRED },
+            ]);
+        }
+        const room = await this.repository.getRoom(data.roomId, companyId, tx);
+        if (!room) {
+            throw new ApiError(HttpStatus.NOT_FOUND, EVENT_MESSAGES.ROOM_NOT_FOUND);
+        }
+        if (
+            await this.repository.hasRoomConflict(
+                data.roomId,
+                data.startsAt,
+                data.endsAt,
+                companyId,
+                tx,
+                excludeId,
+            )
+        ) {
+            throw new ApiError(HttpStatus.CONFLICT, EVENT_MESSAGES.ROOM_CONFLICT, [
+                { field: "roomId", message: EVENT_MESSAGES.ROOM_CONFLICT },
+            ]);
         }
     }
 }

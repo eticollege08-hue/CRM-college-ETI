@@ -5,6 +5,7 @@ import prisma from "../../src/config/prisma.config.js";
 import {
     MOCK_SEED_ACCOUNTS,
     MOCK_SEED_COMPANY_NAME,
+    MOCK_SEED_ESTIMATES,
     MOCK_SEED_PROJECTS,
     MOCK_SEED_SECOND_COMPANY_NAME,
 } from "../../src/config/seed.config.js";
@@ -22,13 +23,20 @@ vi.mock("#config/prisma.config.js", () => {
         $disconnect: vi.fn(),
         projectLink: { createMany: vi.fn() },
         employeeProject: { createMany: vi.fn() },
-        employeeCompensation: { findUnique: vi.fn(), create: vi.fn() },
-        employee: { findUnique: vi.fn(), update: vi.fn() },
+        employeeSalary: { findFirst: vi.fn(), create: vi.fn() },
+        employee: {
+            findUnique: vi.fn(),
+            findUniqueOrThrow: vi.fn(async () => ({ hireDate: new Date("2026-12-01") })),
+            update: vi.fn(),
+        },
         userAccount: { findUnique: vi.fn(), update: vi.fn() },
         project: {
             findFirst: vi.fn(),
+            findMany: vi.fn(),
             create: vi.fn(async () => ({ id: "project-id" })),
         },
+        estimate: { findFirst: vi.fn(), create: vi.fn() },
+        projectEstimate: { createMany: vi.fn() },
     };
     return { default: client };
 });
@@ -119,6 +127,15 @@ describe("seedMockAccounts", () => {
             return relationship;
         });
         vi.mocked(hashPassword).mockResolvedValue("bcrypt-hash");
+        vi.mocked(prisma.project.findMany).mockImplementation((async (args: {
+            where: { companyId: string; title: { in: string[] } };
+        }) =>
+            args.where.title.in.map((title) => ({
+                id: `project-${args.where.companyId}-${title}`,
+            }))) as unknown as typeof prisma.project.findMany);
+        vi.mocked(prisma.estimate.create).mockImplementation((async (args: {
+            data: { name: string };
+        }) => ({ id: `estimate-${args.data.name}` })) as unknown as typeof prisma.estimate.create);
         vi.mocked(prisma.employee.findUnique).mockImplementation((async () =>
             emptyEmployee()) as unknown as typeof prisma.employee.findUnique);
         vi.mocked(prisma.userAccount.findUnique).mockImplementation(
@@ -182,24 +199,26 @@ describe("seedMockAccounts", () => {
         ).toHaveLength(0);
     });
 
-    it("creates a compensation for each seeded employee without one", async () => {
-        vi.mocked(prisma.employeeCompensation.findUnique).mockImplementation((async (args: {
+    it("creates a salary version from the hire date for each seeded employee without one", async () => {
+        vi.mocked(prisma.employeeSalary.findFirst).mockImplementation((async (args: {
             where: { employeeId: string };
         }) =>
             args.where.employeeId === accounts.get("example1@example.com")?.employeeId
-                ? { employeeId: args.where.employeeId, salary: 9999 }
+                ? { id: "existing-salary" }
                 : null) as never);
 
         await seedMockAccounts();
 
-        expect(prisma.employeeCompensation.create).toHaveBeenCalledTimes(
-            MOCK_SEED_ACCOUNTS.length - 1,
-        );
-        expect(prisma.employeeCompensation.create).toHaveBeenCalledWith({
-            data: expect.objectContaining({ salary: 6000, currency: "USD" }),
+        expect(prisma.employeeSalary.create).toHaveBeenCalledTimes(MOCK_SEED_ACCOUNTS.length - 1);
+        expect(prisma.employeeSalary.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({
+                amount: 6000,
+                currency: "USD",
+                effectiveFrom: new Date("2026-12-01"),
+            }),
         });
-        expect(prisma.employeeCompensation.create).toHaveBeenCalledWith({
-            data: expect.objectContaining({ salary: 2500 }),
+        expect(prisma.employeeSalary.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ amount: 2500 }),
         });
     });
 
@@ -266,6 +285,66 @@ describe("seedMockAccounts", () => {
         await seedMockAccounts();
         expect(prisma.project.create).not.toHaveBeenCalled();
         vi.mocked(prisma.project.findFirst).mockReset();
+    });
+
+    it("creates mock estimates enabled only in their configured projects", async () => {
+        await seedMockAccounts();
+
+        expect(prisma.estimate.create).toHaveBeenCalledTimes(MOCK_SEED_ESTIMATES.length);
+        expect(prisma.estimate.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({
+                name: "Calendar integration",
+                createdBy: "account-example1@example.com",
+                companyId: "company-Default company",
+                currency: "USD",
+            }),
+        });
+        expect(prisma.projectEstimate.createMany).toHaveBeenCalledWith({
+            data: [
+                {
+                    projectId: "project-company-Default company-CRM Platform",
+                    estimateId: "estimate-Calendar integration",
+                    companyId: "company-Default company",
+                },
+                {
+                    projectId: "project-company-Default company-Office Relocation",
+                    estimateId: "estimate-Calendar integration",
+                    companyId: "company-Default company",
+                },
+            ],
+        });
+        // Estimates without projects stay disabled everywhere, so no status rows are written.
+        const withProjects = MOCK_SEED_ESTIMATES.filter(
+            (estimate) => estimate.enabledInProjects.length > 0,
+        );
+        expect(prisma.projectEstimate.createMany).toHaveBeenCalledTimes(withProjects.length);
+        expect(MOCK_SEED_ESTIMATES.some((e) => e.enabledInProjects.length === 0)).toBe(true);
+    });
+
+    it("leaves existing estimates and their project statuses untouched on reruns", async () => {
+        vi.mocked(prisma.estimate.findFirst).mockResolvedValue({ id: "existing" } as never);
+
+        await seedMockAccounts();
+
+        expect(prisma.estimate.create).not.toHaveBeenCalled();
+        expect(prisma.projectEstimate.createMany).not.toHaveBeenCalled();
+        vi.mocked(prisma.estimate.findFirst).mockReset();
+    });
+
+    it("keeps every mock estimate inside its creator's company projects", () => {
+        for (const estimate of MOCK_SEED_ESTIMATES) {
+            const creator = MOCK_SEED_ACCOUNTS.find(
+                (account) => account.email === estimate.createdByEmail,
+            );
+            expect(creator).toBeDefined();
+            for (const title of estimate.enabledInProjects) {
+                const project = MOCK_SEED_PROJECTS.find((item) => item.title === title);
+                const owner = MOCK_SEED_ACCOUNTS.find(
+                    (account) => account.email === project?.ownerEmail,
+                );
+                expect(owner?.companyName).toBe(creator?.companyName);
+            }
+        }
     });
 
     it("does not change existing credentials or add duplicate hierarchy links on reruns", async () => {
