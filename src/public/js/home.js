@@ -70,4 +70,27 @@
     });
     dashboard.querySelector("[data-print]")?.addEventListener("click", () => window.print());
     if (expand) renderDeadlines();
+
+    // The leave card shows one type at a time; the choice is remembered in this browser.
+    const leave = dashboard.querySelector("[data-leave-metric]");
+    if (leave) {
+        const select = leave.querySelector("select");
+        const key = leave.dataset.storageKey;
+        const show = () => {
+            const { value, unit } = select.selectedOptions[0].dataset;
+            leave.querySelector("[data-leave-value]").textContent = value;
+            leave.querySelector("[data-leave-unit]").textContent = unit;
+        };
+        const saved = [...select.options].find(
+            (option) => option.value === window.localStorage.getItem(key),
+        );
+        if (saved) {
+            select.value = saved.value;
+            show();
+        }
+        select.addEventListener("change", () => {
+            window.localStorage.setItem(key, select.value);
+            show();
+        });
+    }
 }

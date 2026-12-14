@@ -1,5 +1,7 @@
 import prisma from "#config/prisma.config.js";
 
+import type { Role } from "@prisma/client";
+
 export class HomeRepository {
     async overview(companyId: string, recipientAccountId: string) {
         const inbox = { companyId, recipientAccountId };
@@ -21,6 +23,26 @@ export class HomeRepository {
             }),
         ]);
         return { employees, projects, deadlines, unread, activity };
+    }
+
+    // Pending leave this employee may decide, by the rule of LeaveRequestService: direct
+    // subordinates, and for an OWNER also employees without a manager. Never their own.
+    async leaveReviewCount(companyId: string, reviewer: { employeeId: string; role: Role }) {
+        return await prisma.employeeLeaveRequest.count({
+            where: {
+                companyId,
+                status: "PENDING",
+                employeeId: { not: reviewer.employeeId },
+                balance: {
+                    employee: {
+                        OR: [
+                            { managers: { some: { employeeId: reviewer.employeeId } } },
+                            ...(reviewer.role === "OWNER" ? [{ managers: { none: {} } }] : []),
+                        ],
+                    },
+                },
+            },
+        });
     }
 }
 

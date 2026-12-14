@@ -9,6 +9,8 @@ export const LEAVE_REQUEST_MESSAGES = {
     OVERLAP: "The period overlaps another leave request",
     WORK_TIME_CONFLICT: "Work time is logged on a day of the period",
     INSUFFICIENT_BALANCE: "Not enough leave balance for this request",
+    yearlyLimitExceeded: (year: number, limit: number, left: number) =>
+        `The yearly limit of ${limit} days for this leave type in ${year} is exceeded: ${left} left`,
     NOT_PENDING: "Only a pending leave request can be reviewed",
     SELF_REVIEW: "You cannot review your own leave request",
     NOT_CANCELLABLE:

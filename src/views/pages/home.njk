@@ -11,6 +11,7 @@
         }
     </script>
     <script defer src="/js/home.js"></script>
+    <script defer src="/js/invoice-select.js"></script>
 {% endblock %}
 {% macro icon(name) %}
     <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#home-{{ name }}"/></svg>
@@ -118,9 +119,25 @@
             <div class="date"><strong>{{ icon("date") }} {{ date }}</strong></div>
         </div>
         {% if isEmployee or isRecruiter %}{{ shortcuts(isManager, isHr, isRecruiter, isEmployee) }}{% endif %}
+        {% set approvals = leaveReviewCount if profile else "—" %}
         <div class="metrics">
             {% if isEmployee %}
-                {{ metric("Vacation balance", "—", "days left", "Open calendar", "date", "/calendar", "clock") }}
+                {% if vacation and vacation.selected %}
+                    <div class="panel metric leave-metric" data-leave-metric data-storage-key="home-leave-type:{{ profile.employee.id }}">
+                        <div class="between">Vacation balance {{ icon("date") }}</div>
+                        <div><b data-leave-value>{{ vacation.selected.value }}</b> <span data-leave-unit>{{ vacation.selected.unit }}</span></div>
+                        <div class="leave-row">
+                            <select data-select data-label="Leave type">
+                                {% for type in vacation.types %}
+                                <option value="{{ type.id }}" data-value="{{ type.value }}" data-unit="{{ type.unit }}"{% if type.id == vacation.selected.id %} selected{% endif %}>{{ type.name }}</option>
+                                {% endfor %}
+                            </select>
+                            <a href="/profile#leave-bank" aria-label="Open leave bank">→</a>
+                        </div>
+                    </div>
+                {% else %}
+                    {{ metric("Vacation balance", "—", "days left", "Open leave bank", "date", "/profile#leave-bank", "clock") }}
+                {% endif %}
                 {{ metric("Hours this week", "—", "hours", "No timesheet data", "clock", "", "clock") }}
                 {{ metric("My open tasks", "—", "tasks", "No personal task data", "check", "#attention") }}
                 {{ metric("Next payday", "—", "", "No payroll date available", "wallet", "", "clock") }}
@@ -133,18 +150,18 @@
                 {{ metric("Active projects", projects, "projects", dueThisMonth + " due this month", "case", "/projects", "clock") }}
                 {{ metric("Team workload", "—", "allocated", "No capacity data", "people") }}
                 {{ metric("Tasks completed", "—", "", "No sprint data", "check") }}
-                {{ metric("Pending approvals", "—", "requests", "No approval data", "document") }}
+                {{ metric("Pending approvals", approvals, "requests", "Leave requests to review", "document") }}
             {% else %}
             {{ metric("Total employees", employees, "people", "Employee directory", "people", "/hierarchy") }}
             {% if isHr %}
-                {{ metric("Open approvals", "—", "requests", "No approval data", "check") }}
+                {{ metric("Open approvals", approvals, "requests", "Leave requests to review", "check") }}
                 {{ metric("Active projects", projects, "projects", dueThisMonth + " due this month", "date", "/projects", "clock") }}
                 {{ metric("New starters", "—", "this month", "No start dates available", "add") }}
             {% else %}
             {{ metric("Active projects", projects, "projects", dueThisMonth + " due this month", "case", "/projects", "clock") }}
             {% if profile.roleKey == "OWNER" %}
                 {{ metric("Revenue · " + month, "—", "", "No revenue data", "chart") }}
-                {{ metric("Open approvals", "—", "requests", "No approval data", "check") }}
+                {{ metric("Open approvals", approvals, "requests", "Leave requests to review", "check") }}
             {% else %}
                 {{ metric("Today’s events", todayEvents | length, "events", "Open calendar", "date", "/calendar") }}
                 <button class="panel metric" data-inbox>

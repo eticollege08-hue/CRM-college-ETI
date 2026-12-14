@@ -132,5 +132,7 @@ describe("time types seed", () => {
             // New companies start without grants or accrual and set their own.
             expect(policy.initialGrant + policy.accrualAmount).toBe(0);
         }
+        // Yearly limits are the company's own choice, like grants and accrual.
+        expect(leave.every((policy) => !("yearlyLimit" in policy))).toBe(true);
     });
 });
