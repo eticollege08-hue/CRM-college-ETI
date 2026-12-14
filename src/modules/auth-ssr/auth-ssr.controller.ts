@@ -32,8 +32,7 @@ export const authPageController = {
         res.render(PAGE_PATH.LOGIN, data);
     },
     async home(req: Request, res: Response) {
-        const { userId, companyId } = getAuthUser(req);
-        const data = await authPageService.getHomePageData({ userId, companyId });
+        const data = await authPageService.getHomePageData(getAuthUser(req));
         res.render(PAGE_PATH.HOME, data);
     },
     async profile(req: Request, res: Response) {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { authPageService } from "../../src/modules/auth-ssr/auth-ssr.service.js";
+import { homeRepository } from "../../src/modules/auth-ssr/home.repository.js";
 import { eventService } from "../../src/modules/events/event.service.js";
 import { leaveBalanceService } from "../../src/modules/leave-balances/leave-balance.service.js";
 import { leaveRequestService } from "../../src/modules/leave-requests/leave-request.service.js";
@@ -25,6 +26,7 @@ vi.mock("../../src/modules/user-accounts/user-account.service.js", () => ({
 
 vi.mock("../../src/modules/auth-ssr/home.repository.js", () => ({
     homeRepository: {
+        leaveReviewCount: vi.fn().mockResolvedValue(0),
         overview: vi.fn().mockResolvedValue({
             employees: 2,
             projects: 1,
@@ -34,6 +36,23 @@ vi.mock("../../src/modules/auth-ssr/home.repository.js", () => ({
         }),
     },
 }));
+
+function mockEmptyLeave() {
+    vi.mocked(leaveBalanceService.getBalances).mockResolvedValue([]);
+    vi.mocked(leaveRequestService.list).mockResolvedValue({
+        leaveRequests: [],
+        hasNext: false,
+        page: 1,
+        limit: 100,
+    });
+    vi.mocked(leaveBalanceService.getTransactions).mockResolvedValue({
+        transactions: [],
+        hasNext: false,
+        page: 1,
+        limit: 10,
+    });
+    vi.mocked(timeTypeService.getAll).mockResolvedValue([]);
+}
 
 const profile = {
     email: "employee@example.com",
@@ -56,6 +75,7 @@ describe("authPageService home page data", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(userAccountService.getProfileById).mockResolvedValue(profile);
+        mockEmptyLeave();
     });
 
     it("returns today's events attached to the authenticated employee and standard page data", async () => {
@@ -68,6 +88,7 @@ describe("authPageService home page data", () => {
         const pageData = await authPageService.getHomePageData({
             userId: "account-id",
             companyId: "company-id",
+            role: "WORKER",
         });
 
         expect(eventService.getParticipantEventsToday).toHaveBeenCalledExactlyOnceWith(
@@ -82,6 +103,8 @@ describe("authPageService home page data", () => {
             hideBrand: true,
             counts: { All: 1, Overdue: 1, Current: 0, Urgent: 0 },
             profile: { employee: { id: "employee-id" } },
+            vacation: { types: [], selected: null },
+            leaveReviewCount: 0,
             todayEvents: [
                 {
                     name: "Daily meeting",
@@ -104,9 +127,14 @@ describe("authPageService home page data", () => {
         const pageData = await authPageService.getHomePageData({
             userId: "account-id",
             companyId: "company-id",
+            role: "WORKER",
         });
 
         expect(pageData.todayEvents).toEqual([]);
+        expect(homeRepository.leaveReviewCount).toHaveBeenCalledExactlyOnceWith("company-id", {
+            employeeId: "employee-id",
+            role: "WORKER",
+        });
     });
 
     it("provides the standard page data and an empty list for the design preview", async () => {

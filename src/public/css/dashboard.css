@@ -209,16 +209,14 @@
     font-size: 14px;
     min-height: 42px;
 }
+.dashboard .shortcuts :is(a, button):is(:hover, :focus-visible) {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: white;
+}
 .shortcuts span {
     margin-left: auto;
     font-size: 18px;
-}
-.shortcuts [data-print] {
-    background: var(--blue);
-    color: white;
-}
-.shortcuts [data-print]:hover {
-    background: #12629f;
 }
 .dashboard .activity {
     padding-bottom: 3px;
@@ -692,20 +690,6 @@
 body:has(.hr-dashboard) .topbar .user-menu-copy small {
     color: #007854;
 }
-.hr-dashboard .shortcuts [data-hr-add] {
-    background: var(--blue);
-    color: white;
-}
-.hr-dashboard .shortcuts [data-hr-add]:hover {
-    background: #12629f;
-}
-.hr-dashboard .shortcuts [data-print] {
-    background: white;
-    color: var(--blue);
-}
-.hr-dashboard .shortcuts [data-print]:hover {
-    background: #eef6ff;
-}
 .hr-dashboard .update {
     min-height: 28px;
     line-height: 14px;
@@ -783,20 +767,6 @@ body:has(.manager-dashboard) .topbar .user-menu-copy small {
 .split-dashboard .shortcuts :is(a, button) {
     min-height: 46px;
 }
-.split-dashboard .shortcuts :is([data-create-task], [data-candidate]) {
-    background: var(--blue);
-    color: white;
-}
-.split-dashboard .shortcuts :is([data-create-task], [data-candidate]):hover {
-    background: #12629f;
-}
-.split-dashboard .shortcuts [data-print] {
-    color: var(--blue);
-    background: white;
-}
-.split-dashboard .shortcuts [data-print]:hover {
-    background: #eef6ff;
-}
 @media (min-width: 1101px) {
     .split-dashboard .columns {
         grid-template-columns: minmax(0, 1.36fr) minmax(0, 1fr);
@@ -842,12 +812,130 @@ body:has(.employee-dashboard) .topbar .user-menu-copy small {
     width: 19px;
     height: 19px;
 }
-.employee-dashboard .shortcuts .vacation-request {
-    background: var(--blue);
-    color: white;
+
+/* Leave type picker of the balance card: the shared custom select in a compact size. */
+.dashboard .leave-metric:has([aria-expanded="true"]) {
+    position: relative;
+    z-index: 20;
 }
-.employee-dashboard .shortcuts .vacation-request:hover {
-    background: #12629f;
+.leave-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.leave-row a {
+    font-size: 17px;
+    line-height: 22px;
+    padding: 2px 8px;
+    border-radius: 20px;
+}
+.leave-metric .select {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+.dashboard .leave-metric .select-button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 4px 11px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: white;
+    font:
+        600 12px/18px Inter,
+        sans-serif;
+    white-space: nowrap;
+    text-align: left;
+}
+.dashboard .leave-metric .select-button[aria-expanded="true"] {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgb(59 130 246 / 14%);
+}
+.leave-metric .select-button::after {
+    flex: 0 0 6px;
+    width: 6px;
+    height: 6px;
+    margin-top: -3px;
+    border: solid var(--blue);
+    border-width: 0 2px 2px 0;
+    content: "";
+    transform: rotate(45deg);
+    transition: transform 0.15s ease;
+}
+.leave-metric .select-button[aria-expanded="true"]::after {
+    margin-top: 3px;
+    transform: rotate(225deg);
+}
+.leave-metric .select-list {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    width: max-content;
+    min-width: 100%;
+    max-height: 290px;
+    margin: 0;
+    padding: 6px;
+    overflow-y: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    background: white;
+    box-shadow:
+        0 12px 32px rgb(15 23 42 / 12%),
+        0 2px 6px rgb(15 23 42 / 6%);
+    list-style: none;
+    animation: home-pop 0.18s ease-out;
+}
+.leave-metric .select-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 7px 12px;
+    border-radius: 10px;
+    color: #0f172a;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+.leave-metric .select-list li:hover,
+.leave-metric .select-list li.is-active {
+    background: #eff6ff;
+}
+.leave-metric .select-list li[aria-selected="true"] {
+    color: var(--blue);
+    font-weight: 600;
+}
+.leave-metric .select-list li::after {
+    content: "✓";
+    visibility: hidden;
+}
+.leave-metric .select-list li[aria-selected="true"]::after {
+    visibility: visible;
+}
+
+/* The full-width activity card needs more air than the compact rows give it. */
+.dashboard:not(.split-dashboard) .activity:not(:has(.empty-message)) {
+    padding: 16px 20px 12px;
+}
+.dashboard:not(.split-dashboard) .activity h2 {
+    margin-bottom: 2px;
+}
+.dashboard:not(.split-dashboard) .activity .update {
+    gap: 14px;
+    padding: 12px 0;
+    line-height: 20px;
+}
+.dashboard:not(.split-dashboard) .activity h2 + .placeholder,
+.dashboard:not(.split-dashboard) .activity .placeholder + .update {
+    margin-top: 8px;
+}
+.dashboard:not(.split-dashboard) .activity > .between {
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
 }
 
 /* Motion: short entrance and hover feedback only; disabled for reduced-motion users below. */

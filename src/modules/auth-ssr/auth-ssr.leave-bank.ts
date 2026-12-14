@@ -146,6 +146,7 @@ export function buildLeaveBank({
             return {
                 timeTypeId: balance.timeTypeId,
                 name: balance.name,
+                codeName: balance.codeName,
                 isPaid: policy?.isPaid ?? false,
                 balance: formatDays(balanceCents),
                 available: formatDays(availableCents),
