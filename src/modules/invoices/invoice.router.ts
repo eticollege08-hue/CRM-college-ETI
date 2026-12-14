@@ -38,6 +38,15 @@ router.put(
     validateBody(invoiceSchema),
     asyncCatch(controller.update),
 );
+for (const action of ["issue", "pay", "cancel"] as const) {
+    router.patch(
+        "/:id/" + action,
+        allowed,
+        checkAuthOrigin,
+        id,
+        asyncCatch(controller.changeStatus(action)),
+    );
+}
 router.get("/:id/pdf", allowed, id, asyncCatch(controller.pdf));
 invoicePages.get("/invoices", isAuth, allowed, asyncCatch(controller.listPage));
 invoicePages.get("/invoices/create", isAuth, allowed, asyncCatch(controller.formPage));

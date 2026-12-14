@@ -55,7 +55,6 @@ export const invoiceSchema = detailsSchema
     .omit({ project: true })
     .extend({
         number: z.string().trim().min(1).max(64).optional(),
-        status: statusSchema.default("Draft"),
         issueDate: z.iso.date(),
         dueDate: z.iso.date(),
         projectId: z.uuid().nullable().default(null),

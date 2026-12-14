@@ -5,8 +5,10 @@ import { invoiceService, calculateInvoice } from "./invoice.service.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import { generateInvoicePdf } from "./invoice-pdf.service.js";
 import { listSchema } from "./invoice.schema.js";
+import { INVOICE_ACTIONS } from "./invoice.constants.js";
 
 import type { Request, Response } from "express";
+import type { InvoiceAction } from "./invoice.constants.js";
 
 export class InvoiceController {
     constructor(private readonly service = invoiceService) {
@@ -52,6 +54,16 @@ export class InvoiceController {
         );
         res.json({ success: true, message: "Invoice updated.", invoice });
     }
+    changeStatus(action: InvoiceAction) {
+        return async (req: Request, res: Response) => {
+            const invoice = await this.service.changeStatus(
+                getAuthUser(req).companyId,
+                uuidSchema.parse(req.params).id,
+                action,
+            );
+            res.json({ success: true, message: INVOICE_ACTIONS[action].message, invoice });
+        };
+    }
     quote(req: Request, res: Response) {
         res.json({ success: true, ...calculateInvoice(req.body) });
     }
@@ -90,6 +102,7 @@ export class InvoiceController {
             pages: Math.ceil(data.count / query.limit),
             activePage: "invoices",
             css: "invoices",
+            js: "",
         });
     }
     async formPage(req: Request, res: Response) {
@@ -105,6 +118,11 @@ export class InvoiceController {
             projects,
             seller: invoice?.seller ?? seller,
             invoice,
+            actions: Object.entries(INVOICE_ACTIONS)
+                .filter(([, { from }]) =>
+                    from.some((status: string) => status === invoice?.status),
+                )
+                .map(([name, { label, confirm }]) => ({ name, label, confirm })),
             today: new Date().toISOString().slice(0, 10),
             activePage: "invoices",
             css: "invoices",

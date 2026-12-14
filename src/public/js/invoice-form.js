@@ -19,14 +19,17 @@
             body: JSON.stringify(body),
         });
         const result = await response.json();
-        if (response.status === 409) {
+        // A conflict without details is the unique invoice number.
+        if (response.status === 409 && !result.details?.length) {
             throw new Error("This invoice number is already in use. Choose another number.");
         }
         if (!response.ok)
             throw new Error(
                 [
                     result.message,
-                    ...(result.details || []).map((d) => d.field + " — " + d.message),
+                    ...(response.status === 409 ? [] : result.details || []).map(
+                        (d) => d.field + " — " + d.message,
+                    ),
                 ].join(" "),
             );
         return result;
@@ -86,6 +89,56 @@
             message.textContent = error.message;
         }
     });
+    let unsaved = false;
+    form.addEventListener("input", () => (unsaved = true));
+    form.addEventListener("click", (event) => {
+        if (event.target.matches("[data-remove], #add-item, #add-custom")) unsaved = true;
+    });
+    const dialog = document.querySelector("#action-dialog");
+    if (dialog) {
+        const title = dialog.querySelector("#action-title");
+        const text = dialog.querySelector("#action-text");
+        const error = dialog.querySelector("#action-error");
+        const back = dialog.querySelector("#action-back");
+        const confirm = dialog.querySelector("#action-confirm");
+        let action;
+        let busy = false;
+
+        document.querySelectorAll("[data-action]").forEach((button) =>
+            button.addEventListener("click", () => {
+                action = button.dataset.action;
+                title.textContent = button.textContent + "?";
+                // A status change freezes the saved data, so edits must be saved first.
+                text.textContent = unsaved
+                    ? "Save your changes before changing the status."
+                    : button.dataset.confirm;
+                error.textContent = "";
+                confirm.textContent = button.textContent;
+                confirm.hidden = unsaved;
+                confirm.classList.toggle("btn-destructive", action === "cancel");
+                dialog.showModal();
+                back.focus();
+            }),
+        );
+        back.addEventListener("click", () => dialog.close());
+        // A click outside the content lands on the dialog element itself.
+        dialog.addEventListener("click", (event) => {
+            if (event.target === dialog && !busy) dialog.close();
+        });
+        dialog.addEventListener("cancel", (event) => {
+            if (busy) event.preventDefault();
+        });
+        confirm.addEventListener("click", async () => {
+            busy = confirm.disabled = back.disabled = true;
+            try {
+                await send("/" + form.dataset.id + "/" + action, "PATCH");
+                window.location.reload();
+            } catch (failure) {
+                error.textContent = failure.message;
+                busy = confirm.disabled = back.disabled = false;
+            }
+        });
+    }
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const button = form.querySelector("[type=submit]");
@@ -105,7 +158,6 @@
                 "issueDate",
                 "dueDate",
                 "currency",
-                "status",
                 "paymentTerms",
                 "notes",
             ])

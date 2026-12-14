@@ -1,7 +1,13 @@
 import { Prisma } from "@prisma/client";
+
+import { HttpStatus } from "#constants/http-status.constants.js";
+import { ApiError } from "#utils/error.util.js";
+
+import { INVOICE_ACTIONS, INVOICE_MESSAGES } from "./invoice.constants.js";
 import { invoiceRepository } from "./invoice.repository.js";
 import { detailsSchema, sellerSchema } from "./invoice.schema.js";
 import type { Invoice } from "@prisma/client";
+import type { InvoiceAction } from "./invoice.constants.js";
 import type { InvoiceInput, InvoiceQuery, pricingSchema } from "./invoice.schema.js";
 import type { z } from "zod";
 
@@ -44,13 +50,29 @@ function present(record: Invoice) {
         dueDate: dueDate.toISOString().slice(0, 10),
     };
 }
+const conflict = (message: string) =>
+    new ApiError(HttpStatus.CONFLICT, message, [{ field: "status", message }]);
+
 export class InvoiceService {
     constructor(private readonly repository = invoiceRepository) {}
     async get(companyId: string, id: string) {
         return present(await this.repository.find(companyId, id));
     }
     async save(companyId: string, input: InvoiceInput, id?: string) {
-        return present(await this.repository.save(companyId, input, id));
+        const current = id ? await this.repository.find(companyId, id) : undefined;
+        if (current && current.status !== "Draft") throw conflict(INVOICE_MESSAGES.LOCKED);
+        const saved = await this.repository.save(companyId, input, id);
+        // Null means the invoice left the draft status after the check above.
+        if (!saved) throw conflict(INVOICE_MESSAGES.LOCKED);
+        return present(saved);
+    }
+    async changeStatus(companyId: string, id: string, action: InvoiceAction) {
+        const { from, to } = INVOICE_ACTIONS[action];
+        // A foreign or missing invoice is 404, not a conflict.
+        await this.repository.find(companyId, id);
+        const saved = await this.repository.setStatus(companyId, id, from, to);
+        if (!saved) throw conflict(INVOICE_MESSAGES.ACTION);
+        return present(saved);
     }
     async list(companyId: string, query: InvoiceQuery) {
         const [records, count] = await this.repository.list(companyId, query);
