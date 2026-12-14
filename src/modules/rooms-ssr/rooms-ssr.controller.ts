@@ -21,7 +21,6 @@ export const roomsPageController = {
             ...pageData,
             ...ROOMS_PAGE.data,
             canManage,
-            hideBrand: true,
         };
         res.setHeader("Cache-Control", "no-store");
         res.render(ROOMS_PAGE.path, payload);

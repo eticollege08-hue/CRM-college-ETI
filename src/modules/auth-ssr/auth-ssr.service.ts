@@ -141,7 +141,6 @@ export const authPageService = {
         return {
             css: "coming-soon",
             activePage,
-            hideBrand: true,
             pageTitle,
             profile,
         };

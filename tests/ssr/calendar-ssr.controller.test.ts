@@ -23,7 +23,6 @@ describe("calendarPageController", () => {
             css: "profile",
             js: "profile",
             activePage: "profile",
-            hideBrand: true,
             profile: {
                 email: "employee@example.com",
                 roleKey: "WORKER" as const,
@@ -71,7 +70,6 @@ describe("calendarPageController", () => {
             css: "calendar",
             js: "calendar",
             activePage: "calendar",
-            hideBrand: true,
         };
         const req = { user: { userId: "account" }, query: {} } as unknown as Request;
         const res = { setHeader: vi.fn(), render: vi.fn() };

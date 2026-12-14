@@ -49,7 +49,6 @@ describe("salaryPageController", () => {
             css: "salary",
             js: "salary",
             activePage: "salary",
-            hideBrand: true,
         });
     });
 

@@ -49,7 +49,6 @@ describe("settingsPageController", () => {
             css: "settings",
             js: "settings",
             activePage: "settings",
-            hideBrand: true,
             activeTab: "leave",
         });
     });

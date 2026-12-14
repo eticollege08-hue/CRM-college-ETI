@@ -25,7 +25,6 @@ export const projectsPageController = {
         res.render(ESTIMATE_PAGE.path, {
             ...profileData,
             ...pageData,
-            hideBrand: true,
             ...ESTIMATE_PAGE.data,
         });
     },
@@ -37,7 +36,7 @@ export const projectsPageController = {
             authPageService.getProfilePageData(accountId),
             projectsPageService.getPageData(companyId, { accountId, role }),
         ]);
-        const payload = { ...profileData, ...pageData, hideBrand: true };
+        const payload = { ...profileData, ...pageData };
         res.render(PROJECTS_PAGE.path, { ...payload, ...PROJECTS_PAGE.data });
     },
     async details(req: Request, res: Response) {
@@ -51,7 +50,7 @@ export const projectsPageController = {
         ]);
         // Same roles as the write routes of /api/projects/:projectId/time-types.
         const canManageRates = role === "OWNER" || role === "MANAGER";
-        const payload = { ...profileData, ...pageData, canManageRates, hideBrand: true };
+        const payload = { ...profileData, ...pageData, canManageRates };
         res.setHeader("Cache-Control", "no-store");
         res.render(PROJECT_DETAILS_PAGE.path, { ...payload, ...PROJECT_DETAILS_PAGE.data });
     },
@@ -74,7 +73,7 @@ export const projectsPageController = {
                   },
                   ...pageData.employees,
               ];
-        const payload = { ...profileData, ...pageData, employees, hideBrand: true };
+        const payload = { ...profileData, ...pageData, employees };
         res.setHeader("Cache-Control", "no-store");
         res.render(PROJECT_CREATE_PAGE.path, { ...payload, ...PROJECT_CREATE_PAGE.data });
     },

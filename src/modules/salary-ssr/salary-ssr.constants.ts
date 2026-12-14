@@ -1,7 +1,7 @@
 export const PAGE_PATH = { SALARY: "pages/salary" };
 
 export const PAGE_DATA = {
-    SALARY: { css: "salary", js: "salary", activePage: "salary", hideBrand: true },
+    SALARY: { css: "salary", js: "salary", activePage: "salary" },
 };
 
 export const SALARY_PAGE_SIZE = 15;

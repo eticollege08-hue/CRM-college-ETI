@@ -1,5 +1,5 @@
 {% extends "base/base.njk" %}
-{% block title %}Invoice · CRM{% endblock %}
+{% block title %}Invoice · Nexora{% endblock %}
 {% block head %}<script src="/js/invoice-select.js" defer></script>{% endblock %}
 {% macro field(key,label,value,type="text",required=true) %}<label>{{label}}<input name="{{key}}" type="{{type}}" value="{{value}}" {% if required %}required{% endif %}></label>{% endmacro %}
 {% macro item(row) %}<tr data-item>{% for key in ["description","quantity","unit","unitPrice","taxPercent"] %}<td><input aria-label="{{key}}" name="{{key}}" required value="{{row[key]}}" {% if key in ["quantity","unitPrice","taxPercent"] %} type="number" step="0.01" min="{% if key=='taxPercent' %}0{% else %}0.01{% endif %}" {% if key=='taxPercent' %}max="100"{% endif %}{% endif %}></td>{% endfor %}<td data-line>{{row.lineTotal}}</td><td><button class="btn btn-danger" type="button" data-remove>Remove</button></td></tr>{% endmacro %}
