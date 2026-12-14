@@ -88,6 +88,15 @@ export function workingDays(from: Temporal.PlainDate, to: Temporal.PlainDate) {
     return days;
 }
 
+// Mon–Fri days of [from, to] that fall in the given calendar year; a request crossing New Year
+// counts its days in each year separately.
+export function workingDaysInYear(from: Temporal.PlainDate, to: Temporal.PlainDate, year: number) {
+    const start = maxDate(from, Temporal.PlainDate.from({ year, month: 1, day: 1 }));
+    const end = minDate(to, Temporal.PlainDate.from({ year, month: 12, day: 31 }));
+
+    return Temporal.PlainDate.compare(start, end) > 0 ? 0 : workingDays(start, end).length;
+}
+
 // Instant the calendar day starts at in the working time zone.
 export function startOfLocalDay(date: Temporal.PlainDate): Date {
     return new Date(date.toZonedDateTime({ timeZone: WORKING_TIME_ZONE }).epochMilliseconds);

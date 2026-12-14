@@ -15,7 +15,6 @@ const DEFAULT_POSITIONS = ["Owner", "HR", "Manager", "Recruiter", "Worker"];
 
 const ALL_ROLES = ["OWNER", "MANAGER", "RECRUITER", "HR", "WORKER"] as const;
 
-router.get("/employees", isAuth, accessFor(ALL_ROLES), asyncCatch(employeesPageController.index));
 router.get(
     "/employees/:id/profile",
     isAuth,

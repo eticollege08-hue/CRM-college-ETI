@@ -1,4 +1,5 @@
 import express from "express";
+import invoicesRouter from "#modules/invoices/invoice.router.js";
 
 import teamsRouter from "#modules/teams/teams.router.js";
 import notificationsRouter from "#modules/notifications/notifications.router.js";
@@ -27,6 +28,7 @@ import leaveRequestRouter from "#modules/leave-requests/leave-request.router.js"
 import filesRouter from "#modules/files/files.router.js";
 
 const router = express.Router();
+router.use("/invoices", isAuth, accessFor(["OWNER", "MANAGER"]), invoicesRouter);
 
 router.use("/notifications", isAuth, accessFor(ALL_ROLES), notificationsRouter);
 router.use("/docs", accessFor("PUBLIC"), docsRouter);

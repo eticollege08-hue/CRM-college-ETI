@@ -1,3 +1,4 @@
+import { leaveFormSummary } from "#modules/auth-ssr/auth-ssr.leave-bank.js";
 import { authPageService } from "#modules/auth-ssr/auth-ssr.service.js";
 import { calendarQuerySchema } from "#modules/events/event.schema.js";
 import { getAuthUser } from "#utils/auth-user.util.js";
@@ -23,9 +24,15 @@ export const calendarPageController = {
                 actor,
             ),
         ]);
+        // The leave request form shows what is free for each type before the request is sent.
+        const employeeId = profileData.profile.employee?.id;
+        const leaveSummary = employeeId
+            ? leaveFormSummary(await authPageService.getLeaveBankData(actor, employeeId))
+            : null;
         const payload = {
             ...profileData,
             ...calendarData,
+            leaveBootstrap: JSON.stringify(leaveSummary).replaceAll("<", "\\u003c"),
             // The page compares it with event.ownerAccountId to offer edit/delete to the author.
             accountId,
             css: "calendar",

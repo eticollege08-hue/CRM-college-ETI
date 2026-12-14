@@ -14,6 +14,8 @@ export const TIME_TYPE_MESSAGES = {
     BALANCE_REQUIRED:
         "initialGrant, accrualAmount and allowNegativeBalance need a leave type with a balance",
     PAY_MULTIPLIER_MISMATCH: "payMultiplier must be above 0 for paid leave and 0 for unpaid leave",
+    YEARLY_LIMIT_WITH_BALANCE:
+        "yearlyLimit is only for a leave type without a balance; a balance already limits it",
 };
 
 // Matches Decimal(6, 2) for day amounts and a ten-year ceiling for the accrual interval.
