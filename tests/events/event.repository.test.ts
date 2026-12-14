@@ -14,10 +14,11 @@ describe("EventRepository", () => {
         const from = new Date("2026-11-10T00:00:00.000Z");
         const to = new Date("2026-11-11T00:00:00.000Z");
 
-        await repo.getParticipantRange("employee-id", from, to);
+        await repo.getParticipantRange("employee-id", "company-id", from, to);
 
         expect(findMany).toHaveBeenCalledWith({
             where: {
+                companyId: "company-id",
                 startsAt: { lt: to },
                 endsAt: { gt: from },
                 participants: { some: { employeeId: "employee-id" } },

@@ -73,9 +73,10 @@ export class EventRepository {
         });
     }
 
-    async getParticipantRange(employeeId: string, from: Date, to: Date) {
+    async getParticipantRange(employeeId: string, companyId: string, from: Date, to: Date) {
         return await this.db.event.findMany({
             where: {
+                companyId,
                 startsAt: { lt: to },
                 endsAt: { gt: from },
                 participants: { some: { employeeId } },

@@ -1650,4 +1650,8 @@ if (root) {
 
     labelZones();
     load();
+    if (window.location.hash === "#request-vacation") {
+        openEvent(null, new Date(`${root.dataset.today}T12:00:00`), "VACATION");
+    }
+    if (window.location.hash === "#create-event") openCreate(cursor);
 }

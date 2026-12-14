@@ -22,6 +22,8 @@ enum Currency {
 }
 
 model Company {
+  invoiceSeller Json? @map("invoice_seller")
+  invoices Invoice[]
   id   String @id @default(dbgenerated("gen_random_uuid()"))
   name String @unique
 
@@ -892,6 +894,7 @@ model EmployeeProject {
 }
 
 model Project {
+  invoices Invoice[]
   id          String    @id @default(dbgenerated("gen_random_uuid()"))
   title       String
   description String
@@ -914,6 +917,29 @@ model Project {
   @@index([companyId])
   @@index([ownerId])
   @@map("projects")
+}
+
+enum InvoiceStatus {
+  Draft
+  Issued
+  Paid
+  Cancelled
+}
+
+model Invoice {
+  id String @id @default(dbgenerated("gen_random_uuid()"))
+  companyId String @map("company_id")
+  projectId String? @map("project_id")
+  number String
+  status InvoiceStatus @default(Draft)
+  issueDate DateTime @db.Date @map("issue_date")
+  dueDate DateTime @db.Date @map("due_date")
+  details Json
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project Project? @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  @@unique([companyId, number])
+  @@index([companyId, issueDate, id])
+  @@map("invoices")
 }
 
 model ProjectLink {
