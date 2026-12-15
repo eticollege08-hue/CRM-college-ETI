@@ -12,6 +12,33 @@ export const SALARY_TRANSACTION_TYPES = {
     FINE: { key: "fine", label: "Fine", isWithdrawal: true },
 } as const;
 
-// Mock history spans this many months back so a custom range can produce several pages.
+export const SALARY_VIEWS = {
+    CHANGES: "changes",
+    HISTORY: "history",
+    YEARLY: "yearly",
+} as const;
+
+export const SALARY_VIEW_OPTIONS = [
+    { key: SALARY_VIEWS.CHANGES, label: "Salary changes list" },
+    { key: SALARY_VIEWS.HISTORY, label: "Salary history" },
+    { key: SALARY_VIEWS.YEARLY, label: "Yearly table" },
+];
+
+// The chosen view is a display preference only, so a browser cookie is enough (no account setting).
+export const SALARY_VIEW_COOKIE = {
+    NAME: "salary_view",
+    PATH: "/salary",
+    MAX_AGE_MS: 365 * 24 * 60 * 60 * 1000,
+};
+
+export const SALARY_PAYOUT_STATUSES = {
+    PAID: { key: "paid", label: "Paid" },
+    UPCOMING: { key: "upcoming", label: "Upcoming" },
+} as const;
+
+// Mock payroll rules until the payroll API exists.
 export const SALARY_MOCK_HISTORY_MONTHS = 24;
 export const SALARY_MOCK_CURRENCY = "USD";
+export const SALARY_MOCK_PAY_DAY = 5;
+export const SALARY_MOCK_WORKDAY_HOURS = 8;
+export const SALARY_MOCK_OVERTIME_MULTIPLIER = 1.5;
