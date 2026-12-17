@@ -5,8 +5,16 @@ import {
     employeePersonalDataService,
     salaryScopeWhere,
 } from "#modules/employees/employee-personal-data.service.js";
+import { userAccountService } from "#modules/user-accounts/user-account.service.js";
 import { ApiError } from "#utils/error.util.js";
-import { dateFromDb, dateToDb, maxDate, minDate, workingDays } from "#utils/leave-accrual.util.js";
+import {
+    dateFromDb,
+    dateToDb,
+    localDate,
+    maxDate,
+    minDate,
+    workingDays,
+} from "#utils/leave-accrual.util.js";
 import {
     payrollMonthInstants,
     payrollMonthOfDate,
@@ -25,6 +33,7 @@ import { payrollEntryRepository } from "./payroll-entry.repository.js";
 
 import type { Currency, PayrollStatus } from "@prisma/client";
 import type { EmployeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
+import type { UserAccountService } from "#modules/user-accounts/user-account.service.js";
 import type { JWT } from "#types/common.types.js";
 import type { ApprovedTimeRow, PayrollEntryRepository } from "./payroll-entry.repository.js";
 import type {
@@ -254,9 +263,50 @@ export class PayrollEntryService {
     constructor(
         private readonly repository: PayrollEntryRepository = payrollEntryRepository,
         private readonly personalData: EmployeePersonalDataService = employeePersonalDataService,
+        private readonly userAccounts: UserAccountService = userAccountService,
     ) {}
 
     /* READ API */
+
+    // The signed-in employee's own months, oldest first, for the salary pages. Every employee may
+    // view their own salary, so no scope check is needed; an account without an employee sees none.
+    async getOwnHistory(actor: Actor) {
+        const employee = await this.userAccounts.getEmployeeByAccountId(actor.userId);
+        if (!employee || employee.companyId !== actor.companyId) return [];
+
+        const entries = await this.repository.listOwnHistory(actor.companyId, employee.id);
+
+        return entries.map((entry) => ({
+            periodStart: dateFromDb(entry.payroll.periodStart).toString(),
+            workingHours: entry.payroll.workingHours,
+            payrollStatus: entry.payroll.status,
+            currency: entry.currency,
+            totalAmount: toNumber(entry.totalAmount),
+            // Counted time and paid leave days are priced alike: minutes × multiplier × rate.
+            rows: [
+                ...entry.times.map((row) => ({
+                    minutes: row.minutes,
+                    multiplier: toNumber(row.multiplier),
+                    hourlyRate: toNumber(row.hourlyRate),
+                    amount: toNumber(row.amount),
+                })),
+                ...entry.leaves.map((row) => ({
+                    minutes: row.minutes,
+                    multiplier: toNumber(row.payMultiplier),
+                    hourlyRate: toNumber(row.hourlyRate),
+                    amount: toNumber(row.amount),
+                })),
+            ],
+            adjustments: entry.adjustments.map(({ adjustment }) => ({
+                type: adjustment.type,
+                amount: toNumber(adjustment.amount),
+                date: localDate(adjustment.effectiveAt).toString(),
+            })),
+            payments: entry.payments.flatMap(({ amount, paidAt }) =>
+                paidAt ? [{ amount: toNumber(amount), date: localDate(paidAt).toString() }] : [],
+            ),
+        }));
+    }
 
     // Entries reveal pay, so reading follows the salary view rule of employeePersonalDataService.
     async listByPayroll(actor: Actor, payrollId: string) {

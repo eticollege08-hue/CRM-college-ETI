@@ -82,10 +82,22 @@
     background: var(--color-primary-100);
 }
 
+/* Secondary action next to Apply: same pill and height, outlined instead of filled. */
 .salary-link {
-    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 18px;
+    border: 1px solid #fff;
+    border-radius: var(--radius-pill);
     color: #fff;
-    font-weight: var(--font-weight-medium);
+    font-weight: var(--font-weight-semibold);
+    text-decoration: none;
+    transition: background var(--transition-fast);
+}
+
+.salary-link:hover {
+    background: rgba(255, 255, 255, 0.16);
 }
 
 .salary-summary :focus-visible {

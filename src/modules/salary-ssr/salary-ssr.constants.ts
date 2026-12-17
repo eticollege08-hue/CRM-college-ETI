@@ -36,9 +36,5 @@ export const SALARY_PAYOUT_STATUSES = {
     UPCOMING: { key: "upcoming", label: "Upcoming" },
 } as const;
 
-// Mock payroll rules until the payroll API exists.
-export const SALARY_MOCK_HISTORY_MONTHS = 24;
-export const SALARY_MOCK_CURRENCY = "USD";
-export const SALARY_MOCK_PAY_DAY = 5;
-export const SALARY_MOCK_WORKDAY_HOURS = 8;
-export const SALARY_MOCK_OVERTIME_MULTIPLIER = 1.5;
+// Shown when the employee has no payroll months yet.
+export const SALARY_DEFAULT_CURRENCY = "USD";

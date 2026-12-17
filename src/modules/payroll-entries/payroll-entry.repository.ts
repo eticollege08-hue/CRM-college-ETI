@@ -75,6 +75,27 @@ const payrollPeriodSelect = {
     workingHours: true,
 } satisfies Prisma.EmployeePayrollSelect;
 
+// Everything the own-salary pages show for one employee: counted rows, active adjustments with
+// their moment, and payments. Adjustments are read through the link, so only counted ones appear.
+const ownHistorySelect = {
+    id: true,
+    totalAmount: true,
+    currency: true,
+    payroll: { select: { periodStart: true, workingHours: true, status: true } },
+    times: { select: { minutes: true, multiplier: true, hourlyRate: true, amount: true } },
+    leaves: { select: { minutes: true, payMultiplier: true, hourlyRate: true, amount: true } },
+    adjustments: {
+        where: { adjustment: { isActive: true } },
+        select: {
+            adjustment: { select: { type: true, amount: true, effectiveAt: true } },
+        },
+    },
+    payments: {
+        where: { status: "PAID" },
+        select: { amount: true, paidAt: true },
+    },
+} satisfies Prisma.EmployeePayrollEntrySelect;
+
 function sqlDate(value: Date) {
     return value.toISOString().slice(0, 10);
 }
@@ -91,6 +112,14 @@ export class PayrollEntryRepository {
             where: { companyId, payrollId, employee: employeeScope },
             select: entrySelect,
             orderBy: [{ employeeId: "asc" }],
+        });
+    }
+
+    async listOwnHistory(companyId: string, employeeId: string) {
+        return await this.db.employeePayrollEntry.findMany({
+            where: { companyId, employeeId },
+            select: ownHistorySelect,
+            orderBy: [{ payroll: { periodStart: "asc" } }],
         });
     }
 

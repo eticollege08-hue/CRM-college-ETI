@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { getAuthCookieSecure } from "#config/auth.config.js";
+import { getAuthUser } from "#utils/auth-user.util.js";
 import { authPageService } from "#modules/auth-ssr/auth-ssr.service.js";
 
 import {
@@ -27,12 +28,12 @@ const salaryQuerySchema = z.object({
 
 type SalaryQuery = z.infer<typeof salaryQuerySchema>;
 type SalaryView = z.infer<typeof salaryViewSchema>;
+type Actor = ReturnType<typeof getAuthUser>;
 
-const getViewData = (view: SalaryView, accountId: string, query: SalaryQuery) => {
-    if (view === SALARY_VIEWS.HISTORY) return salaryPageService.getHistory(accountId, query.page);
-    if (view === SALARY_VIEWS.YEARLY)
-        return salaryPageService.getYearlyTable(accountId, query.year);
-    return salaryPageService.getChangesList(accountId, query);
+const getViewData = (view: SalaryView, actor: Actor, query: SalaryQuery) => {
+    if (view === SALARY_VIEWS.HISTORY) return salaryPageService.getHistory(actor, query.page);
+    if (view === SALARY_VIEWS.YEARLY) return salaryPageService.getYearlyTable(actor, query.year);
+    return salaryPageService.getChangesList(actor, query);
 };
 
 export const salaryPageController = {
@@ -56,7 +57,7 @@ export const salaryPageController = {
         const savedView = salaryViewSchema.safeParse(req.cookies?.[SALARY_VIEW_COOKIE.NAME]);
         const view = savedView.success ? savedView.data : SALARY_VIEWS.CHANGES;
         const profileData = await authPageService.getProfilePageData(accountId);
-        const salaryData = getViewData(view, accountId, query);
+        const salaryData = await getViewData(view, getAuthUser(req), query);
 
         res.setHeader("Cache-Control", "no-store");
         res.render(PAGE_PATH.SALARY, {

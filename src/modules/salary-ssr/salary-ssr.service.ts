@@ -1,13 +1,13 @@
+import { payrollEntryService } from "#modules/payroll-entries/payroll-entry.service.js";
+
 import {
-    SALARY_MOCK_CURRENCY,
-    SALARY_MOCK_HISTORY_MONTHS,
-    SALARY_MOCK_OVERTIME_MULTIPLIER,
-    SALARY_MOCK_PAY_DAY,
-    SALARY_MOCK_WORKDAY_HOURS,
+    SALARY_DEFAULT_CURRENCY,
     SALARY_PAGE_SIZE,
     SALARY_PAYOUT_STATUSES,
     SALARY_TRANSACTION_TYPES,
 } from "./salary-ssr.constants.js";
+
+import type { JWT } from "#types/common.types.js";
 
 type SalaryTransactionType =
     (typeof SALARY_TRANSACTION_TYPES)[keyof typeof SALARY_TRANSACTION_TYPES];
@@ -26,7 +26,8 @@ type PayrollAdjustment = { date: string; amountCents: number };
 
 type PayrollPeriod = {
     periodStart: string;
-    payDate: string;
+    // Date of the last payment once the month is fully paid; null while it is still unpaid.
+    payDate: string | null;
     // The current month is still being worked: its figures are accrued to date, not final.
     isOngoing: boolean;
     hourlyRateCents: number;
@@ -63,8 +64,6 @@ const monthFormatter = new Intl.DateTimeFormat("en-GB", {
     timeZone: "UTC",
 });
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 const pad = (value: number) => String(value).padStart(2, "0");
 const toIsoDate = (year: number, monthIndex: number, day: number) =>
     `${year}-${pad(monthIndex + 1)}-${pad(day)}`;
@@ -84,91 +83,71 @@ const formatAmount = (cents: number, currency: string) =>
 const sumCents = (items: PayrollAdjustment[]) =>
     items.reduce((sum, { amountCents }) => sum + amountCents, 0);
 
-const countWorkdays = (year: number, monthIndex: number, lastDay: number) => {
-    let workdays = 0;
-    for (let day = 1; day <= lastDay; day += 1) {
-        const weekDay = new Date(Date.UTC(year, monthIndex, day)).getUTCDay();
-        if (weekDay !== 0 && weekDay !== 6) workdays += 1;
-    }
-    return workdays;
-};
+type OwnHistory = Awaited<ReturnType<typeof payrollEntryService.getOwnHistory>>;
+type Actor = Pick<JWT, "userId" | "role" | "companyId">;
 
-// Deterministic PRNG: the same account always sees the same mock history between reloads.
-const createRandom = (seedText: string) => {
-    let seed = 0;
-    for (const char of seedText) seed = (Math.imul(seed, 31) + char.charCodeAt(0)) | 0;
-    return () => {
-        seed = (seed + 0x6d2b79f5) | 0;
-        let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-        value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-        return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-    };
-};
+const toCents = (amount: number) => Math.round(amount * 100);
+const toHours = (minutes: number) => Math.round((minutes / 60) * 100) / 100;
 
-/**
- * Mock payroll until the payroll API exists: hourly rate (raised once a year), hours against the
- * workday norm, overtime above the norm, bonuses and fines. Each month is paid on the 5th of the
- * next month; nothing dated after today is generated.
- */
-const generateMockPayroll = (accountId: string, today: string): PayrollPeriod[] => {
-    const random = createRandom(accountId);
-    const randomInt = (min: number, max: number) => min + Math.floor(random() * (max - min + 1));
-    const [todayYear, todayMonth, todayDay] = today.split("-").map(Number);
-    const startRateCents = randomInt(15, 40) * 100;
-    const periods: PayrollPeriod[] = [];
+// Maps stored payroll entries onto the page's model. Rows with a multiplier above 1 are overtime
+// (that is how work time types mark it), everything else — time and paid leave — is base pay.
+const toPayrollPeriods = (history: OwnHistory, today: string): PayrollPeriod[] => {
+    const currentMonthStart = `${today.slice(0, 7)}-01`;
 
-    for (let offset = SALARY_MOCK_HISTORY_MONTHS - 1; offset >= 0; offset -= 1) {
-        const monthStart = new Date(Date.UTC(todayYear, todayMonth - 1 - offset, 1));
-        const year = monthStart.getUTCFullYear();
-        const monthIndex = monthStart.getUTCMonth();
-        const isOngoing = offset === 0;
-        const lastDay = daysInMonth(year, monthIndex);
-        const lastCountedDay = isOngoing ? todayDay : lastDay;
-        const hourlyRateCents =
-            startRateCents + Math.floor((SALARY_MOCK_HISTORY_MONTHS - 1 - offset) / 12) * 200;
-        const normHours =
-            countWorkdays(year, monthIndex, lastCountedDay) * SALARY_MOCK_WORKDAY_HOURS;
-        const hoursWorked = Math.max(0, normHours + randomInt(-8, 12));
-        const overtimeHours = Math.max(0, hoursWorked - normHours);
-        const overtimeRateCents = Math.round(hourlyRateCents * SALARY_MOCK_OVERTIME_MULTIPLIER);
-        const adjustments = (count: number, min: number, max: number) =>
-            Array.from({ length: count }, () => ({
-                date: toIsoDate(year, monthIndex, randomInt(1, lastDay)),
-                amountCents: randomInt(min, max) * 1_000,
-            }))
-                .filter(({ date }) => date <= today)
+    return history.map((entry) => {
+        const base = entry.rows.filter((row) => row.multiplier <= 1);
+        const overtime = entry.rows.filter((row) => row.multiplier > 1);
+        const sumMinutes = (rows: typeof base) => rows.reduce((sum, row) => sum + row.minutes, 0);
+        const sumCentsOf = (rows: typeof base) =>
+            rows.reduce((sum, row) => sum + toCents(row.amount), 0);
+        const baseMinutes = sumMinutes(base);
+        const overtimeMinutes = sumMinutes(overtime);
+        const overtimeCents = sumCentsOf(overtime);
+        const adjustments = (type: "BONUS" | "DEDUCTION") =>
+            entry.adjustments
+                .filter((item) => item.type === type)
+                .map(({ date, amount }) => ({ date, amountCents: toCents(amount) }))
                 .sort((a, b) => a.date.localeCompare(b.date));
-        const payDateValue = new Date(Date.UTC(year, monthIndex + 1, SALARY_MOCK_PAY_DAY));
+        const paidCents = entry.payments.reduce((sum, { amount }) => sum + toCents(amount), 0);
+        const isPaid = entry.payments.length > 0 && paidCents >= toCents(entry.totalAmount);
+        const lastRate = entry.rows.at(-1)?.hourlyRate ?? 0;
 
-        periods.push({
-            periodStart: toIsoDate(year, monthIndex, 1),
-            payDate: toIsoDate(
-                payDateValue.getUTCFullYear(),
-                payDateValue.getUTCMonth(),
-                payDateValue.getUTCDate(),
-            ),
-            isOngoing,
-            hourlyRateCents,
-            normHours,
-            hoursWorked,
-            overtimeHours,
-            baseCents: (hoursWorked - overtimeHours) * hourlyRateCents,
-            overtimeRateCents,
-            overtimeCents: overtimeHours * overtimeRateCents,
-            bonuses: adjustments(randomInt(0, 2), 5, 60),
-            fines: adjustments(randomInt(0, 2), 1, 15),
-            currency: SALARY_MOCK_CURRENCY,
-        });
-    }
-
-    return periods;
+        return {
+            periodStart: entry.periodStart,
+            payDate: isPaid
+                ? (entry.payments
+                      .map(({ date }) => date)
+                      .sort()
+                      .at(-1) ?? null)
+                : null,
+            isOngoing: entry.periodStart === currentMonthStart,
+            hourlyRateCents: toCents(lastRate),
+            normHours: entry.workingHours,
+            hoursWorked: toHours(baseMinutes + overtimeMinutes),
+            overtimeHours: toHours(overtimeMinutes),
+            baseCents: sumCentsOf(base),
+            overtimeRateCents:
+                overtimeMinutes > 0 ? Math.round(overtimeCents / (overtimeMinutes / 60)) : 0,
+            overtimeCents,
+            bonuses: adjustments("BONUS"),
+            fines: adjustments("DEDUCTION"),
+            currency: entry.currency,
+        };
+    });
 };
+
+const loadPeriods = async (actor: Actor, today: string) =>
+    toPayrollPeriods(await payrollEntryService.getOwnHistory(actor), today);
+
+// Totals sum amounts across months, so they are shown in the currency of the latest month.
+const currencyOf = (periods: PayrollPeriod[]) =>
+    periods.at(-1)?.currency ?? SALARY_DEFAULT_CURRENCY;
 
 // The changes list shows each salary when it is paid and each bonus/fine on the day it happened.
-const toTransactions = (periods: PayrollPeriod[], today: string): SalaryTransaction[] =>
+const toTransactions = (periods: PayrollPeriod[]): SalaryTransaction[] =>
     periods.flatMap((period) => {
         const transactions: SalaryTransaction[] = [];
-        if (period.payDate <= today) {
+        if (period.payDate) {
             transactions.push({
                 id: `${period.payDate}-salary`,
                 date: period.payDate,
@@ -247,15 +226,12 @@ const paginate = <T>(items: T[], page: number, params: Record<string, string>) =
 // Server-local calendar day decides what "today" and "current month" are.
 const toToday = (now: Date) => toIsoDate(now.getFullYear(), now.getMonth(), now.getDate());
 
-const toPayout = (period: PayrollPeriod, today: string) => {
+const toPayout = (period: PayrollPeriod) => {
     const { currency } = period;
     const bonusesCents = sumCents(period.bonuses);
     const finesCents = sumCents(period.fines);
     const totalCents = period.baseCents + period.overtimeCents + bonusesCents - finesCents;
-    const isPaid = period.payDate <= today;
-    const daysUntilPay = Math.round(
-        (toUtcDate(period.payDate).getTime() - toUtcDate(today).getTime()) / DAY_MS,
-    );
+    const { payDate } = period;
     const adjustment = (sign: 1 | -1) => (item: PayrollAdjustment) => ({
         dateLabel: formatDate(item.date),
         amount: formatAmount(sign * item.amountCents, currency),
@@ -263,13 +239,12 @@ const toPayout = (period: PayrollPeriod, today: string) => {
 
     return {
         id: period.periodStart,
-        payDate: period.payDate,
-        payDateLabel: formatDate(period.payDate),
+        payDate,
+        payDateLabel: payDate ? formatDate(payDate) : "Not paid yet",
         periodLabel: formatMonth(period.periodStart),
         amount: formatMoney(totalCents, currency),
         isNegative: totalCents < 0,
-        status: isPaid ? SALARY_PAYOUT_STATUSES.PAID : SALARY_PAYOUT_STATUSES.UPCOMING,
-        daysUntilPay: isPaid ? null : daysUntilPay,
+        status: payDate ? SALARY_PAYOUT_STATUSES.PAID : SALARY_PAYOUT_STATUSES.UPCOMING,
         isOngoing: period.isOngoing,
         details: {
             hourlyRate: `${formatMoney(period.hourlyRateCents, currency)} / h`,
@@ -290,10 +265,11 @@ const toPayout = (period: PayrollPeriod, today: string) => {
 };
 
 export const salaryPageService = {
-    getChangesList(accountId: string, query: SalaryPageQuery, now: Date = new Date()) {
+    async getChangesList(actor: Actor, query: SalaryPageQuery, now: Date = new Date()) {
         const today = toToday(now);
         const range = resolveRange(query, today);
-        const transactions = toTransactions(generateMockPayroll(accountId, today), today)
+        const periods = await loadPeriods(actor, today);
+        const transactions = toTransactions(periods)
             .filter((transaction) => transaction.date >= range.from && transaction.date <= range.to)
             .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
         const totalCents = transactions.reduce(
@@ -308,7 +284,7 @@ export const salaryPageService = {
         return {
             range,
             total: {
-                amount: formatAmount(totalCents, SALARY_MOCK_CURRENCY),
+                amount: formatAmount(totalCents, currencyOf(periods)),
                 isNegative: totalCents < 0,
             },
             transactionsCount: transactions.length,
@@ -331,19 +307,18 @@ export const salaryPageService = {
         };
     },
 
-    getHistory(accountId: string, page: number, now: Date = new Date()) {
-        const today = toToday(now);
-        const payouts = generateMockPayroll(accountId, today)
+    async getHistory(actor: Actor, page: number, now: Date = new Date()) {
+        const payouts = (await loadPeriods(actor, toToday(now)))
             .reverse()
-            .map((period) => toPayout(period, today));
+            .map((period) => toPayout(period));
         const { items, pagination } = paginate(payouts, page, {});
 
         return { payoutsCount: payouts.length, payouts: items, pagination };
     },
 
-    getYearlyTable(accountId: string, requestedYear?: number, now: Date = new Date()) {
-        const today = toToday(now);
-        const periods = generateMockPayroll(accountId, today);
+    async getYearlyTable(actor: Actor, requestedYear?: number, now: Date = new Date()) {
+        const periods = await loadPeriods(actor, toToday(now));
+        const currency = currencyOf(periods);
         const yearOf = (period: PayrollPeriod) => Number(period.periodStart.slice(0, 4));
         const years = [...new Set(periods.map(yearOf))];
         // An unknown or missing year shows the latest one, like the other views default to "now".
@@ -367,7 +342,6 @@ export const salaryPageService = {
             prevYearQuery: yearQuery(year - 1),
             nextYearQuery: yearQuery(year + 1),
             rows: yearPeriods.map((period) => {
-                const isPaid = period.payDate <= today;
                 const totalCents = totalOf(period);
                 return {
                     id: period.periodStart,
@@ -385,7 +359,9 @@ export const salaryPageService = {
                     hasFines: period.fines.length > 0,
                     total: formatMoney(totalCents, period.currency),
                     isNegative: totalCents < 0,
-                    status: isPaid ? SALARY_PAYOUT_STATUSES.PAID : SALARY_PAYOUT_STATUSES.UPCOMING,
+                    status: period.payDate
+                        ? SALARY_PAYOUT_STATUSES.PAID
+                        : SALARY_PAYOUT_STATUSES.UPCOMING,
                 };
             }),
             totals: {
@@ -394,23 +370,23 @@ export const salaryPageService = {
                 overtimeHours: sum((period) => period.overtimeHours),
                 base: formatMoney(
                     sum((period) => period.baseCents),
-                    SALARY_MOCK_CURRENCY,
+                    currency,
                 ),
                 overtime: formatMoney(
                     sum((period) => period.overtimeCents),
-                    SALARY_MOCK_CURRENCY,
+                    currency,
                 ),
                 bonuses: formatAmount(
                     sum((period) => sumCents(period.bonuses)),
-                    SALARY_MOCK_CURRENCY,
+                    currency,
                 ),
-                fines: formatAmount(-sum((period) => sumCents(period.fines)), SALARY_MOCK_CURRENCY),
-                total: formatMoney(sum(totalOf), SALARY_MOCK_CURRENCY),
+                fines: formatAmount(-sum((period) => sumCents(period.fines)), currency),
+                total: formatMoney(sum(totalOf), currency),
                 paid: formatMoney(
-                    sum((period) => (period.payDate <= today ? totalOf(period) : 0)),
-                    SALARY_MOCK_CURRENCY,
+                    sum((period) => (period.payDate ? totalOf(period) : 0)),
+                    currency,
                 ),
-                hasUnpaid: yearPeriods.some((period) => period.payDate > today),
+                hasUnpaid: yearPeriods.some((period) => !period.payDate),
             },
         };
     },

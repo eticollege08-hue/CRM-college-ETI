@@ -105,11 +105,11 @@
       <li>
         <details class="salary-payout salary-payout-{{ payout.status.key }}">
           <summary class="salary-item">
-            <time class="salary-date" datetime="{{ payout.payDate }}">{{ payout.payDateLabel }}</time>
+            <time class="salary-date" datetime="{{ payout.payDate or "" }}">{{ payout.payDateLabel }}</time>
             <div class="salary-type">
               <span class="salary-period">for {{ payout.periodLabel }}</span>
               <span class="salary-status salary-status-{{ payout.status.key }}">
-                {{ payout.status.label }}{% if payout.daysUntilPay %} · in {{ payout.daysUntilPay }} {{ "day" if payout.daysUntilPay == 1 else "days" }}{% endif %}
+                {{ payout.status.label }}
               </span>
             </div>
             <strong class="salary-amount{{ ' is-negative' if payout.isNegative }}">{{ payout.amount }}</strong>

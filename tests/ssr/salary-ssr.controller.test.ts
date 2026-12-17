@@ -16,25 +16,29 @@ vi.mock("../../src/modules/salary-ssr/salary-ssr.service.js", () => ({
 const profileData = { css: "profile", js: "profile", activePage: "profile" } as unknown as Awaited<
     ReturnType<typeof authPageService.getProfilePageData>
 >;
-const changesData = { transactions: [] } as unknown as ReturnType<
-    typeof salaryPageService.getChangesList
+const changesData = { transactions: [] } as unknown as Awaited<
+    ReturnType<typeof salaryPageService.getChangesList>
 >;
-const historyData = { payouts: [] } as unknown as ReturnType<typeof salaryPageService.getHistory>;
+const historyData = { payouts: [] } as unknown as Awaited<
+    ReturnType<typeof salaryPageService.getHistory>
+>;
 const viewOptions = [
     { key: "changes", label: "Salary changes list" },
     { key: "history", label: "Salary history" },
     { key: "yearly", label: "Yearly table" },
 ];
-const yearlyData = { year: 2025, rows: [] } as unknown as ReturnType<
-    typeof salaryPageService.getYearlyTable
+const yearlyData = { year: 2025, rows: [] } as unknown as Awaited<
+    ReturnType<typeof salaryPageService.getYearlyTable>
 >;
+
+const actor = { userId: "account", role: "WORKER", companyId: "company" };
 
 const run = async (query: Record<string, unknown>, cookies: Record<string, unknown> = {}) => {
     vi.mocked(authPageService.getProfilePageData).mockResolvedValue(profileData);
-    vi.mocked(salaryPageService.getChangesList).mockReturnValue(changesData);
-    vi.mocked(salaryPageService.getYearlyTable).mockReturnValue(yearlyData);
-    vi.mocked(salaryPageService.getHistory).mockReturnValue(historyData);
-    const req = { user: { userId: "account" }, query, cookies } as unknown as Request;
+    vi.mocked(salaryPageService.getChangesList).mockResolvedValue(changesData);
+    vi.mocked(salaryPageService.getYearlyTable).mockResolvedValue(yearlyData);
+    vi.mocked(salaryPageService.getHistory).mockResolvedValue(historyData);
+    const req = { user: actor, query, cookies } as unknown as Request;
     const res = { setHeader: vi.fn(), render: vi.fn(), redirect: vi.fn(), cookie: vi.fn() };
     await salaryPageController.salary(req, res as unknown as Response);
     return res;
@@ -48,7 +52,7 @@ describe("salaryPageController", () => {
     it("renders the changes list with a validated range and page by default", async () => {
         const res = await run({ from: "2026-01-01", to: "2026-03-31", page: "2" });
 
-        expect(salaryPageService.getChangesList).toHaveBeenCalledExactlyOnceWith("account", {
+        expect(salaryPageService.getChangesList).toHaveBeenCalledExactlyOnceWith(actor, {
             from: "2026-01-01",
             to: "2026-03-31",
             page: 2,
@@ -72,7 +76,7 @@ describe("salaryPageController", () => {
     it("renders the history when the saved view cookie asks for it", async () => {
         const res = await run({ page: "2" }, { salary_view: "history" });
 
-        expect(salaryPageService.getHistory).toHaveBeenCalledExactlyOnceWith("account", 2);
+        expect(salaryPageService.getHistory).toHaveBeenCalledExactlyOnceWith(actor, 2);
         expect(salaryPageService.getChangesList).not.toHaveBeenCalled();
         expect(res.render).toHaveBeenCalledWith(
             "pages/salary",
@@ -83,7 +87,7 @@ describe("salaryPageController", () => {
     it("renders the yearly table for the requested year", async () => {
         const res = await run({ year: "2025" }, { salary_view: "yearly" });
 
-        expect(salaryPageService.getYearlyTable).toHaveBeenCalledExactlyOnceWith("account", 2025);
+        expect(salaryPageService.getYearlyTable).toHaveBeenCalledExactlyOnceWith(actor, 2025);
         expect(res.render).toHaveBeenCalledWith(
             "pages/salary",
             expect.objectContaining({ ...yearlyData, view: "yearly" }),
@@ -93,10 +97,7 @@ describe("salaryPageController", () => {
     it("passes no year to the yearly table when the year is malformed", async () => {
         await run({ year: "twenty" }, { salary_view: "yearly" });
 
-        expect(salaryPageService.getYearlyTable).toHaveBeenCalledExactlyOnceWith(
-            "account",
-            undefined,
-        );
+        expect(salaryPageService.getYearlyTable).toHaveBeenCalledExactlyOnceWith(actor, undefined);
     });
 
     it("ignores an unknown saved view", async () => {
@@ -127,7 +128,7 @@ describe("salaryPageController", () => {
         const res = await run({ from: "yesterday", to: "2026-02-30", page: "-3", view: "chart" });
 
         expect(res.cookie).not.toHaveBeenCalled();
-        expect(salaryPageService.getChangesList).toHaveBeenCalledExactlyOnceWith("account", {
+        expect(salaryPageService.getChangesList).toHaveBeenCalledExactlyOnceWith(actor, {
             from: undefined,
             to: undefined,
             page: 1,
