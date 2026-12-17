@@ -1,8 +1,40 @@
+{% set creatingEmployee = activePage == "employees" and js == "employee-create" %}
+{% set viewingEmployees = activePage == "hierarchy" or (activePage == "employees" and not creatingEmployee) %}
 <aside class="sidebar" aria-label="Main navigation">
   <nav class="primary-nav">
     <a href="/home"{% if activePage == "home" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-home" aria-hidden="true"></span><span>Home</span>
     </a>
+    {# Only OWNER and RECRUITER may create employees, so only they get the submenu. #}
+    {% if profile and profile.roleKey in ["OWNER", "RECRUITER"] %}
+    <div class="sidebar-group">
+      <div class="sidebar-parent">
+        <a href="/hierarchy"{% if viewingEmployees %} class="is-active" aria-current="page"{% endif %}>
+          <span class="nav-icon nav-icon-employees" aria-hidden="true"></span><span>Employees</span>
+        </a>
+        <button type="button" class="sidebar-toggle" aria-expanded="true" aria-controls="employee-submenu" aria-label="Toggle employee menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        </button>
+      </div>
+      <div id="employee-submenu" class="sidebar-submenu">
+        <a href="/employees/create"{% if creatingEmployee %} class="is-active" aria-current="page"{% endif %}>
+          <span class="nav-icon nav-icon-create-employee" aria-hidden="true"></span><span>Create employee</span>
+        </a>
+      </div>
+    </div>
+    {% else %}
+    <a href="/hierarchy"{% if viewingEmployees %} class="is-active" aria-current="page"{% endif %}>
+      <span class="nav-icon nav-icon-employees" aria-hidden="true"></span><span>Employees</span>
+    </a>
+    {% endif %}
+    <a href="/projects"{% if activePage == "projects" %} class="is-active" aria-current="page"{% endif %}>
+      <span class="nav-icon nav-icon-projects" aria-hidden="true"></span><span>Projects</span>
+    </a>
+    {% if profile.roleKey in ["OWNER", "MANAGER"] %}
+    <a href="/invoices"{% if activePage == "invoices" %} class="is-active" aria-current="page"{% endif %}>
+      <span class="nav-icon nav-icon-documents" aria-hidden="true"></span><span>Invoices</span>
+    </a>
+    {% endif %}
     <a href="/calendar"{% if activePage == "calendar" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-calendar" aria-hidden="true"></span><span>Calendar</span>
     </a>
@@ -18,36 +50,14 @@
     <a href="/salary"{% if activePage == "salary" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-salary" aria-hidden="true"></span><span>Salary</span>
     </a>
-    <a href="/projects"{% if activePage == "projects" %} class="is-active" aria-current="page"{% endif %}>
-      <span class="nav-icon nav-icon-projects" aria-hidden="true"></span><span>Projects</span>
-    </a>
-    {# Only OWNER and RECRUITER may create employees, so only they get the submenu. #}
-    {% if profile and profile.roleKey in ["OWNER", "RECRUITER"] %}
-    <div class="sidebar-group{% if activePage == 'hierarchy' or activePage == 'employees' %} is-open{% endif %}">
-      <div class="sidebar-parent">
-        <a href="/hierarchy"{% if activePage == "hierarchy" %} class="is-active" aria-current="page"{% endif %}>
-          <span class="nav-icon nav-icon-employees" aria-hidden="true"></span><span>Employees</span>
-        </a>
-        <button type="button" class="sidebar-toggle" aria-expanded="{% if activePage == 'hierarchy' or activePage == 'employees' %}true{% else %}false{% endif %}" aria-controls="employee-submenu" aria-label="Toggle employee menu">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
-        </button>
-      </div>
-      <div id="employee-submenu" class="sidebar-submenu"{% if activePage != "hierarchy" and activePage != "employees" %} hidden{% endif %}>
-        <a href="/employees/create"{% if activePage == "employees" %} class="is-active" aria-current="page"{% endif %}>
-          <span class="nav-icon nav-icon-create-employee" aria-hidden="true"></span><span>Create employee</span>
-        </a>
-      </div>
-    </div>
-    {% else %}
-    <a href="/hierarchy"{% if activePage == "hierarchy" %} class="is-active" aria-current="page"{% endif %}>
-      <span class="nav-icon nav-icon-employees" aria-hidden="true"></span><span>Employees</span>
-    </a>
-    {% endif %}
     <a href="/profile"{% if activePage == "profile" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-profile" aria-hidden="true"></span><span>Profile</span>
     </a>
+    {# /settings answers 404 to other roles, so only OWNER and MANAGER see the link. #}
+    {% if profile and profile.roleKey in ["OWNER", "MANAGER"] %}
     <a href="/settings"{% if activePage == "settings" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-settings" aria-hidden="true"></span><span>Settings</span>
     </a>
+    {% endif %}
   </nav>
 </aside>

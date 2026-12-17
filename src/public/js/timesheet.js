@@ -6,9 +6,8 @@ if (root) {
     const CATEGORIES = ["Employee", "Client", "Project", "Ticket"];
 
     const table = document.querySelector("#timesheet-table");
-    const periodLabel = document.querySelector("#period-label");
+    const bootstrap = JSON.parse(document.querySelector("#timesheet-bootstrap").textContent);
     const periodInput = document.querySelector("#period-input");
-    const plannedHours = document.querySelector("#planned-hours");
     const filtersDialog = document.querySelector("#filters-dialog");
     const hoursDialog = document.querySelector("#hours-dialog");
     const logDialog = document.querySelector("#log-dialog");
@@ -19,14 +18,11 @@ if (root) {
     const optionsList = document.querySelector("#filters-options");
 
     const pad = (value) => String(value).padStart(2, "0");
-    const toKey = (date) =>
-        `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
     const fromKey = (key) => new Date(`${key}T12:00:00`);
     const formatDate = (date) =>
         new Intl.DateTimeFormat(LOCALE, { day: "2-digit", month: "short", year: "numeric" }).format(
             date,
         );
-    const formatHours = (hours) => `${Number.isInteger(hours) ? hours : hours.toFixed(1)}h`;
     const add = (parent, tag, className, text) => {
         const node = document.createElement(tag);
         if (className) node.className = className;
@@ -51,14 +47,9 @@ if (root) {
         input.focus();
     };
 
-    const today = new Date();
-    const todayKey = toKey(today);
-    let period = { year: today.getFullYear(), month: today.getMonth() };
-    // Today is selected on load; clicking a day header moves the selection.
-    let selectedKey = todayKey;
+    const { month, defaultDate } = root.dataset;
 
     const selectDay = (key) => {
-        selectedKey = key;
         table
             .querySelectorAll("[data-select-day]")
             .forEach((button) =>
@@ -66,93 +57,13 @@ if (root) {
             );
     };
 
-    // Planned hours live only in page memory per month until a backend exists; the default is 0.
-    const plannedByMonth = new Map();
-    const periodKey = () => `${period.year}-${pad(period.month + 1)}`;
-    const renderPlanned = () => {
-        const hours = plannedByMonth.get(periodKey()) || 0;
-        plannedHours.textContent = `${Number.isInteger(hours) ? hours : hours.toFixed(1)} hrs`;
-    };
-
-    const daysOfPeriod = () => {
-        const count = new Date(period.year, period.month + 1, 0).getDate();
-        return Array.from({ length: count }, (_, index) => {
-            const date = new Date(period.year, period.month, index + 1, 12);
-            return { date, key: toKey(date), weekend: date.getDay() === 0 || date.getDay() === 6 };
-        });
-    };
-
-    // Weeks run Monday–Sunday and are cut at the month edges, as in the design's weekly row.
-    const weeksOf = (days) =>
-        days.reduce((weeks, day) => {
-            if (!weeks.length || day.date.getDay() === 1) weeks.push([]);
-            weeks[weeks.length - 1].push(day);
-            return weeks;
-        }, []);
-
-    const renderTable = () => {
-        const days = daysOfPeriod();
-        const first = days[0].date;
-        const last = days[days.length - 1].date;
-        periodLabel.textContent = `${formatDate(first)} – ${formatDate(last)}`;
-        periodInput.value = `${period.year}-${pad(period.month + 1)}`;
-        renderPlanned();
-
-        table.replaceChildren();
-        const colgroup = add(table, "colgroup");
-        add(colgroup, "col", "ts-col-name");
-        days.forEach((day) =>
-            add(colgroup, "col", day.weekend ? "ts-col-day is-weekend" : "ts-col-day"),
+    // The server renders the grid, so a new period or filter is a new page.
+    const reload = (changes) => {
+        const params = new URLSearchParams(window.location.search);
+        Object.entries({ month, ...changes }).forEach(([name, value]) =>
+            value ? params.set(name, value) : params.delete(name),
         );
-        add(colgroup, "col", "ts-col-total");
-
-        const headRow = add(add(table, "thead"), "tr");
-        add(headRow, "th", "ts-name-cell", "Employee / Project").scope = "col";
-        days.forEach((day) => {
-            const cell = add(headRow, "th", "ts-day-head");
-            cell.scope = "col";
-            cell.dataset.date = day.key;
-            if (day.weekend) cell.classList.add("is-weekend");
-            if (day.key === todayKey) cell.setAttribute("aria-current", "date");
-            const button = add(cell, "button", "ts-day-button");
-            button.type = "button";
-            button.dataset.selectDay = day.key;
-            button.setAttribute("aria-pressed", String(day.key === selectedKey));
-            button.setAttribute("aria-label", formatDate(day.date));
-            add(button, "span", "ts-day-number", pad(day.date.getDate()));
-            add(
-                button,
-                "small",
-                "ts-day-name",
-                new Intl.DateTimeFormat(LOCALE, { weekday: "short" }).format(day.date),
-            );
-        });
-        add(headRow, "th", "ts-total-cell", "Total").scope = "col";
-
-        const body = add(table, "tbody");
-        const emptyCell = add(add(body, "tr", "ts-empty-row"), "td", "ts-empty-cell");
-        emptyCell.colSpan = days.length + 2;
-        // The copy sticks to the visible part of the scrollable grid.
-        const emptyCopy = add(emptyCell, "div", "ts-empty-copy");
-        add(emptyCopy, "strong", "", "No logged hours for this period");
-        add(emptyCopy, "span", "", "Logged hours of your team will appear here.");
-
-        const dailyRow = add(body, "tr", "ts-total-row");
-        add(dailyRow, "th", "ts-name-cell", "Daily total").scope = "row";
-        days.forEach((day) => add(dailyRow, "td", day.weekend ? "is-weekend" : ""));
-        add(dailyRow, "td", "ts-total-cell", formatHours(0));
-
-        const weeklyRow = add(body, "tr", "ts-total-row ts-weekly-row");
-        add(weeklyRow, "th", "ts-name-cell", "Weekly total").scope = "row";
-        weeksOf(days).forEach((week) => {
-            add(weeklyRow, "td", "ts-week-cell", formatHours(0)).colSpan = week.length;
-        });
-        add(weeklyRow, "td", "ts-total-cell", formatHours(0));
-
-        const monthlyRow = add(add(table, "tfoot"), "tr", "ts-monthly-row");
-        add(monthlyRow, "th", "ts-name-cell", "Monthly total").scope = "row";
-        add(monthlyRow, "td").colSpan = days.length;
-        add(monthlyRow, "td", "ts-total-cell", formatHours(0));
+        window.location.assign(`/timesheet?${params}`);
     };
 
     periodInput.addEventListener("click", (event) => event.stopPropagation());
@@ -161,49 +72,19 @@ if (root) {
         openPicker(periodInput);
     });
     periodInput.addEventListener("change", () => {
-        const [year, month] = periodInput.value.split("-").map(Number);
-        if (!year || !month) return;
-        period = { year, month: month - 1 };
-        renderTable();
+        if (periodInput.value) reload({ month: periodInput.value });
     });
 
-    // Planned working hours dialog
-    const plannedDialog = document.querySelector("#planned-dialog");
-    const plannedForm = document.querySelector("#planned-form");
-    const plannedInput = plannedForm.elements.namedItem("planned");
-    const plannedField = plannedForm.querySelector('[data-field="planned"]');
-    const plannedError = plannedForm.querySelector('[data-error-for="planned"]');
-    const setPlannedError = (message) => {
-        plannedField.classList.toggle("is-invalid", !!message);
-        plannedError.textContent = message;
-    };
-    document.querySelector("#edit-planned").addEventListener("click", () => {
-        setPlannedError("");
-        plannedInput.value = String(plannedByMonth.get(periodKey()) || 0);
-        document.querySelector("#planned-period").textContent = periodLabel.textContent;
-        plannedDialog.showModal();
-        plannedInput.select();
-    });
-    plannedForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-        const raw = plannedInput.value.trim().replace(",", ".");
-        const value = Number(raw);
-        const maxHours = daysOfPeriod().length * 24;
-        if (!raw || !Number.isFinite(value)) return setPlannedError("Enter the number of hours");
-        if (value < 0) return setPlannedError("Hours cannot be negative");
-        if (value > maxHours) return setPlannedError(`This month has at most ${maxHours} hours`);
-        plannedByMonth.set(periodKey(), Math.round(value * 10) / 10);
-        renderPlanned();
-        plannedDialog.close();
-    });
-    closeOnBackdrop(plannedDialog);
-
-    // Status chips
-    const statusChips = document.querySelectorAll("[data-status]");
+    // Status chips: a switched off status is left out of the grid and its totals.
+    const statusChips = [...root.querySelectorAll(".ts-status-chip")];
     statusChips.forEach((chip) =>
-        chip.addEventListener("click", () =>
-            chip.setAttribute("aria-pressed", String(chip.getAttribute("aria-pressed") !== "true")),
-        ),
+        chip.addEventListener("click", () => {
+            chip.setAttribute("aria-pressed", String(chip.getAttribute("aria-pressed") !== "true"));
+            const hide = statusChips
+                .filter((item) => item.getAttribute("aria-pressed") !== "true")
+                .map((item) => item.dataset.status);
+            reload({ hide: hide.join(",") });
+        }),
     );
 
     // Filters dialog: the right pane builds the grouping chain (Employee → Project → …).
@@ -246,50 +127,123 @@ if (root) {
         });
     };
 
+    // People and project filters: a list with nothing ticked means all of them.
+    const createPicker = (category, param) => {
+        const panel = filtersDialog.querySelector(`[data-picker="${category}"]`);
+        const boxes = [...panel.querySelectorAll(".filters-values input")];
+        const search = panel.querySelector(".filters-search");
+        const count = filtersDialog.querySelector(`[data-filter="${category}"] .filters-count`);
+        const clear = filtersDialog.querySelector(`[data-clear-filter="${category}"]`);
+        const chosen = () => boxes.filter((box) => box.checked).map((box) => box.value);
+        const sync = () => {
+            const total = chosen().length;
+            count.textContent = String(total);
+            count.hidden = total === 0;
+            clear.hidden = total === 0;
+        };
+        const filter = () => {
+            let visible = 0;
+            panel.querySelectorAll(".filters-values li").forEach((item) => {
+                item.hidden = matchScore(search.value, wordsOf(item.dataset.search)) === null;
+                if (!item.hidden) visible += 1;
+            });
+            panel.querySelector("[data-pick-empty]").hidden = visible > 0;
+        };
+        const choose = (ids) => {
+            boxes.forEach((box) => (box.checked = ids.includes(box.value)));
+            sync();
+        };
+        search.addEventListener("input", filter);
+        boxes.forEach((box) => box.addEventListener("change", sync));
+        clear.addEventListener("click", () => choose([]));
+        panel.querySelector("[data-pick-none]").addEventListener("click", () => choose([]));
+        return {
+            category,
+            panel,
+            param,
+            choose,
+            value: () => chosen().join(","),
+            changed: () => boxes.some((box) => box.checked !== box.defaultChecked),
+            // Choices that were not applied are forgotten.
+            reset: () => {
+                boxes.forEach((box) => (box.checked = box.defaultChecked));
+                sync();
+                search.value = "";
+                filter();
+            },
+        };
+    };
+    const pickers = [createPicker("Employee", "people"), createPicker("Project", "projects")];
+    const onlyMe = filtersDialog.querySelector("#filters-only-me");
+    onlyMe?.addEventListener("click", () => pickers[0].choose([onlyMe.dataset.person]));
+
     document.querySelector("#open-filters").addEventListener("click", () => {
+        pickers.forEach((picker) => picker.reset());
         draftGrouping = [...appliedGrouping];
         renderFilters();
         filtersDialog.showModal();
     });
-    document
-        .querySelectorAll("[data-filter]")
-        .forEach((button, _index, all) =>
-            button.addEventListener("click", () =>
-                all.forEach((item) => item.setAttribute("aria-pressed", String(item === button))),
-            ),
-        );
+    document.querySelectorAll("[data-filter]").forEach((button, _index, all) =>
+        button.addEventListener("click", () => {
+            all.forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+            const { filter } = button.dataset;
+            pickers.forEach(({ category, panel }) => (panel.hidden = category !== filter));
+            filtersDialog.querySelector("#filters-grouping").hidden = pickers.some(
+                ({ category }) => category === filter,
+            );
+        }),
+    );
     document.querySelector("#filters-default").addEventListener("click", () => {
         draftGrouping = [...DEFAULT_GROUPING];
+        pickers.forEach((picker) => picker.choose([]));
         renderFilters();
     });
     document.querySelector("#filters-apply").addEventListener("click", () => {
         appliedGrouping = [...draftGrouping];
         filtersDialog.close();
+        if (pickers.some((picker) => picker.changed())) {
+            reload(Object.fromEntries(pickers.map(({ param, value }) => [param, value()])));
+        }
     });
     closeOnBackdrop(filtersDialog);
 
-    document.querySelector("#clear-filters").addEventListener("click", () => {
-        statusChips.forEach((chip) => chip.setAttribute("aria-pressed", "false"));
-        appliedGrouping = [...DEFAULT_GROUPING];
-    });
+    document
+        .querySelector("#clear-filters")
+        .addEventListener("click", () => reload({ hide: "", people: "", projects: "" }));
 
-    // Logged hours dialog opens from an employee's day cell once rows with data exist.
-    let hoursDate = todayKey;
-    const openHours = (employeeName, dateKey) => {
-        hoursDate = dateKey;
-        const label = formatDate(fromKey(dateKey));
-        document.querySelector("#hours-title").textContent = employeeName
-            ? `${employeeName} · ${label} — Logged Hours`
-            : `${label} — Logged Hours`;
-        document.querySelector("#hours-total").textContent = `${formatHours(0)} total`;
+    // Logged hours dialog opens from a day cell with hours.
+    let hoursDate = defaultDate;
+    const hoursRows = document.querySelector("#hours-rows");
+    const openHours = ({ employeeId, employeeName, date }) => {
+        hoursDate = date;
+        const entries = bootstrap.details[`${employeeId}|${date}`] || [];
+        document.querySelector("#hours-title").textContent =
+            `${employeeName} · ${formatDate(fromKey(date))} — Logged Hours`;
+        const cell = table.querySelector(
+            `[data-entry-cell][data-employee-id="${employeeId}"][data-date="${date}"]`,
+        );
+        document.querySelector("#hours-total").textContent = `${cell.dataset.text} total`;
+        hoursRows.replaceChildren();
+        entries.forEach((entry) => {
+            const row = add(hoursRows, "tr");
+            [
+                entry.project,
+                entry.comment || "—",
+                "—",
+                entry.time,
+                entry.type,
+                entry.reviewedBy || "—",
+                entry.reviewedAt ? formatDate(new Date(entry.reviewedAt)) : "—",
+                "",
+            ].forEach((value) => add(row, "td", "", value));
+        });
         hoursDialog.showModal();
     };
     table.addEventListener("click", (event) => {
-        const cell =
-            event.target instanceof Element ? event.target.closest("[data-entry-cell]") : null;
-        if (cell) openHours(cell.dataset.employeeName || "", cell.dataset.date || todayKey);
-        const day =
-            event.target instanceof Element ? event.target.closest("[data-select-day]") : null;
+        if (!(event.target instanceof Element)) return;
+        const cell = event.target.closest("[data-entry-cell]");
+        if (cell) openHours(cell.dataset);
+        const day = event.target.closest("[data-select-day]");
         if (day) selectDay(day.dataset.selectDay);
     });
     document.querySelector("#hours-log-time").addEventListener("click", () => {
@@ -447,6 +401,7 @@ if (root) {
         };
         const choose = (value) => {
             select.value = value;
+            select.dispatchEvent(new window.Event("change"));
             sync();
             setError(select.name, "");
             close();
@@ -537,14 +492,33 @@ if (root) {
         if (error) error.textContent = message;
     };
     const resetErrors = () => {
-        ["employee", "project", "date", "time", "overtime"].forEach((field) => setError(field, ""));
+        ["employee", "project", "type", "date", "time", "overtime"].forEach((field) =>
+            setError(field, ""),
+        );
         logMessage.hidden = true;
         logMessage.textContent = "";
     };
 
     const combos = [...logForm.querySelectorAll("select[data-combo]")].map(createCombo);
 
-    function openLog(dateKey = todayKey) {
+    // Time types belong to a project, so the list follows the chosen one.
+    const projectSelect = logForm.elements.namedItem("project");
+    const typeSelect = logForm.elements.namedItem("type");
+    const syncTypes = () => {
+        const types = bootstrap.projectTypes[projectSelect.value] || [];
+        typeSelect.replaceChildren();
+        const placeholder = !projectSelect.value
+            ? "Select project first"
+            : types.length
+              ? "Select time type"
+              : "This project has no time types";
+        add(typeSelect, "option", "", placeholder).value = "";
+        types.forEach((type) => (add(typeSelect, "option", "", type.name).value = type.id));
+        typeSelect.disabled = types.length === 0;
+        setError("type", "");
+    };
+
+    function openLog(dateKey = defaultDate) {
         logForm.reset();
         combos.forEach((combo) => {
             combo.close();
@@ -553,11 +527,13 @@ if (root) {
         resetErrors();
         dateInput.value = dateKey;
         syncDateText();
+        syncTypes();
         setMinutes("time", 0);
         setMinutes("overtime", 0);
         logDialog.showModal();
     }
 
+    projectSelect.addEventListener("change", syncTypes);
     document.querySelector("#log-time").addEventListener("click", () => openLog());
     logForm.addEventListener("submit", (event) => {
         event.preventDefault();
@@ -566,6 +542,7 @@ if (root) {
         const errors = {
             employee: data.get("employee") ? "" : "Select an employee",
             project: data.get("project") ? "" : "Select a project",
+            type: data.get("type") ? "" : "Select a time type",
             date: data.get("date") ? "" : "Select a date",
             time: (minutesByStepper.get("time") || 0) > 0 ? "" : "Add the time you worked",
         };
@@ -582,6 +559,4 @@ if (root) {
         .forEach((button) =>
             button.addEventListener("click", () => button.closest("dialog").close()),
         );
-
-    renderTable();
 }

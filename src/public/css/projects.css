@@ -619,3 +619,41 @@
         display: none;
     }
 }
+
+/* Project settings on the list: lifecycle status, privacy and client. */
+.project-status.project-status-planned {
+    background: #e7eefc;
+    color: #3b5bdb;
+}
+
+.project-status.project-status-on_hold {
+    background: #fff1d6;
+    color: #a86400;
+}
+
+.project-status.project-status-completed {
+    background: #e2f0ff;
+    color: #0b62b5;
+}
+
+.project-private {
+    display: inline-grid;
+    margin-left: 6px;
+    color: #8292a2;
+    vertical-align: -2px;
+}
+
+.project-private svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+}
+
+.project-client {
+    color: var(--color-primary-700);
+    font-weight: 500;
+}

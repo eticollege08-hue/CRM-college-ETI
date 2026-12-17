@@ -60,7 +60,7 @@
         notifications.append(item);
         window.setTimeout(() => {
             item.remove();
-            if (!notifications.childElementCount) notifications.hidden = true;
+            if (!notifications.querySelector(".project-notification")) notifications.hidden = true;
         }, 6000);
     };
 
@@ -82,16 +82,11 @@
                 throw new Error(payload.message || "Unable to update project status.");
 
             page.dataset.projectActive = String(nextActive);
-            const status = page.querySelector(".project-detail-status");
-            if (status instanceof HTMLElement) {
-                status.textContent = nextActive ? "Active" : "Disabled";
-                status.classList.toggle("is-inactive", !nextActive);
-            }
-            toggleProject.textContent = nextActive ? "Disable" : "Enable";
+            toggleProject.textContent = nextActive ? "Put on hold" : "Activate";
             showFeedback(
                 "success",
                 "Project status updated",
-                payload.message || `Project has been ${nextActive ? "enabled" : "disabled"}.`,
+                `Project is now ${nextActive ? "active" : "on hold"}.`,
                 "reload",
             );
         } catch (requestError) {
@@ -183,6 +178,14 @@
         const teamIds = [
             ...editForm.querySelectorAll("[data-edit-team-list] input[type='checkbox']:checked"),
         ].map((input) => input.value);
+        const field = (name) => editForm.elements.namedItem(name);
+        const text = (name) => {
+            const input = field(name);
+            return input instanceof HTMLInputElement || input instanceof HTMLSelectElement
+                ? input.value.trim()
+                : "";
+        };
+        const isPrivate = field("isPrivate");
         return {
             title: title.value.trim(),
             description: description.value.trim(),
@@ -191,8 +194,32 @@
             deadline,
             links,
             teamIds,
+            status: text("status"),
+            billingType: text("billingType"),
+            currency: text("currency"),
+            clientName: text("clientName") || null,
+            clientContact: text("clientContact") || null,
+            isPrivate: isPrivate instanceof HTMLInputElement && isPrivate.checked,
         };
     };
+
+    // The budget means something different for each billing type.
+    const billingType = editForm.querySelector("[data-billing-type]");
+    const budgetLabel = editForm.querySelector("[data-budget-title]");
+    billingType?.addEventListener("change", () => {
+        if (!(billingType instanceof HTMLSelectElement) || !(budgetLabel instanceof HTMLElement))
+            return;
+        budgetLabel.textContent =
+            billingType.selectedOptions[0]?.dataset.budgetLabel || budgetLabel.textContent;
+    });
+
+    const teamMore = document.querySelector("[data-team-more]");
+    teamMore?.addEventListener("click", () => {
+        document.querySelectorAll(".project-team-list .is-extra").forEach((item) => {
+            if (item instanceof HTMLElement) item.hidden = false;
+        });
+        teamMore.remove();
+    });
 
     editForm.addEventListener("submit", async (event) => {
         event.preventDefault();

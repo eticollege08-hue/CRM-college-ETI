@@ -7,6 +7,8 @@ import {
 } from "../../src/modules/employees/employee.schema.js";
 import type { Request, Response } from "express";
 import type { EmployeeRepository } from "../../src/modules/employees/employee.repository.js";
+import type { HierarchyService } from "../../src/modules/hierarchy/hierarchy.service.js";
+import type { UserAccountService } from "../../src/modules/user-accounts/user-account.service.js";
 
 const actor = { userId: "account", companyId: "company", role: "RECRUITER" } as const;
 const input = employeeCreateSchema.parse({ email: "New@Example.com", password: "StrongPass123!" });
@@ -16,6 +18,7 @@ describe("employee management", () => {
             email: "new@example.com",
             password: "StrongPass123!",
             role: "WORKER",
+            currency: "USD",
         });
         expect(employeeCreateSchema.safeParse({}).success).toBe(false);
         expect(employeeCreateSchema.safeParse({ ...input, companyId: "other" }).success).toBe(
@@ -30,8 +33,17 @@ describe("employee management", () => {
     });
     it("maps a unique email collision to a generic conflict", async () => {
         const repository = { create: vi.fn().mockRejectedValue({ code: "P2002" }) };
+        const userAccounts = {
+            getEmployeeByAccountId: vi
+                .fn()
+                .mockResolvedValue({ id: "author", companyId: "company" }),
+        };
         await expect(
-            new EmployeeService(repository as unknown as EmployeeRepository).create(actor, input),
+            new EmployeeService(
+                repository as unknown as EmployeeRepository,
+                {} as HierarchyService,
+                userAccounts as unknown as UserAccountService,
+            ).create(actor, input),
         ).rejects.toThrow("Email is unavailable.");
     });
     it("returns the created employee ID for the profile redirect", async () => {

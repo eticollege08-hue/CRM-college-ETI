@@ -73,9 +73,10 @@ export class EventRepository {
         });
     }
 
-    async getParticipantRange(employeeId: string, from: Date, to: Date) {
+    async getParticipantRange(employeeId: string, companyId: string, from: Date, to: Date) {
         return await this.db.event.findMany({
             where: {
+                companyId,
                 startsAt: { lt: to },
                 endsAt: { gt: from },
                 participants: { some: { employeeId } },
@@ -185,6 +186,17 @@ export class EventRepository {
                 ...data,
                 participants: { deleteMany: {}, create: ids.map((employeeId) => ({ employeeId })) },
             },
+            include: eventInclude,
+        });
+    }
+
+    async getByLeaveRequest(
+        leaveRequestId: string,
+        companyId: string,
+        tx: Prisma.TransactionClient,
+    ) {
+        return await tx.event.findFirst({
+            where: { leaveRequestId, companyId },
             include: eventInclude,
         });
     }

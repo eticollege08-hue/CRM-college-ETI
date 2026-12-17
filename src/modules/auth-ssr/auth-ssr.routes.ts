@@ -22,11 +22,5 @@ router.get(
     accessFor(ALL_ROLES),
     asyncCatch((req, res) => authPageController.comingSoon(req, res, "Allowance", "allowance")),
 );
-router.get(
-    "/settings",
-    isAuth,
-    accessFor(ALL_ROLES),
-    asyncCatch((req, res) => authPageController.comingSoon(req, res, "Settings", "settings")),
-);
 router.get("/design-preview", accessFor("PUBLIC"), asyncCatch(authPageController.home));
 export default router;

@@ -35,4 +35,21 @@ function notificationType<T extends string, P extends z.ZodType>(type: T, payloa
 // Add a producer's type here with the payload its drivers need.
 export const notificationInputSchema = z.discriminatedUnion("type", [
     notificationType("system.message", z.strictObject({}).default({})),
+    notificationType("project.member_added", z.strictObject({ projectId: z.uuid() })),
+    notificationType("project.owner_assigned", z.strictObject({ projectId: z.uuid() })),
+    notificationType(
+        "project.status_changed",
+        z.strictObject({
+            projectId: z.uuid(),
+            status: z.enum(["PLANNED", "ACTIVE", "ON_HOLD", "COMPLETED", "ARCHIVED"]),
+        }),
+    ),
+    notificationType(
+        "project.deadline_approaching",
+        z.strictObject({
+            projectId: z.uuid(),
+            deadline: z.iso.date(),
+            daysLeft: z.number().int().min(0),
+        }),
+    ),
 ]);

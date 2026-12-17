@@ -1,5 +1,6 @@
 {% extends "base/base.njk" %}
-{% block title %}Create project · CRM{% endblock %}
+{% block title %}Create project · Nexora{% endblock %}
+{% block head %}<link rel="stylesheet" href="/css/custom-select.css"><script src="/js/custom-select.js" defer></script>{% endblock %}
 {% block content %}
 {% include "partials/header.njk" %}
 <div class="app-shell project-create-shell">
@@ -10,9 +11,15 @@
       <header class="project-create-heading"><h1>Create project</h1><p>Add new project to the company</p></header>
       <div class="project-create-fields">
         <label class="project-create-field" data-field="title"><span>Title <b>*</b></span><input name="title" required maxlength="120" placeholder="Enter project name"><small data-field-error>Title is required</small></label>
-        <label class="project-create-field" data-field="owner"><span>Owner <b>*</b></span><select name="ownerId" required><option value="" disabled>Select owner</option>{% for employee in employees %}<option value="{{ employee.id }}"{% if profile and profile.employee.id == employee.id %} selected{% endif %}>{{ employee.fullName or "Employee" }}{% if employee.position %} · {{ employee.position }}{% endif %}</option>{% endfor %}</select><small data-field-error>Select a project owner</small></label>
-        <label class="project-create-field" data-field="budget"><span>Price <em>(optional)</em></span><span class="project-price-input"><input name="budget" type="text" inputmode="decimal" maxlength="13" pattern="^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$" placeholder="Enter amount"><span aria-hidden="true">$</span></span><small data-field-error>Enter a valid price</small></label>
+        <label class="project-create-field" data-field="owner"><span>Owner <b>*</b></span><select name="ownerId" required data-custom-select><option value="" disabled>Select owner</option>{% for employee in employees %}<option value="{{ employee.id }}"{% if profile and profile.employee.id == employee.id %} selected{% endif %}>{{ employee.fullName or "Employee" }}{% if employee.position %} · {{ employee.position }}{% endif %}</option>{% endfor %}</select><small data-field-error>Select a project owner</small></label>
+        <label class="project-create-field" data-field="billingType"><span>Billing type</span><select name="billingType" data-billing-type data-custom-select>{% for option in formOptions.billingTypes %}<option value="{{ option.value }}" data-budget-label="{{ option.budgetLabel }}">{{ option.label }}</option>{% endfor %}</select></label>
+        <label class="project-create-field" data-field="currency"><span>Currency</span><select name="currency" data-currency data-custom-select>{% for option in formOptions.currencies %}<option value="{{ option.value }}" data-symbol="{{ option.symbol }}">{{ option.value }} · {{ option.symbol }}</option>{% endfor %}</select></label>
+        <label class="project-create-field" data-field="budget"><span><span data-budget-title>Budget</span> <em>(optional)</em></span><span class="project-price-input"><input name="budget" type="text" inputmode="decimal" maxlength="13" pattern="^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$" placeholder="Enter amount"><span aria-hidden="true" data-currency-symbol>$</span></span><small data-field-error>Enter a valid price</small></label>
         <label class="project-create-field" data-field="deadline"><span>Deadline <em>(optional)</em></span><span class="project-date-input"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01"/></svg><input name="deadline" type="date" aria-label="Deadline"></span></label>
+        <label class="project-create-field" data-field="status"><span>Status</span><select name="status" data-custom-select>{% for option in formOptions.statuses %}<option value="{{ option.value }}"{% if option.value == "ACTIVE" %} selected{% endif %}>{{ option.label }}</option>{% endfor %}</select></label>
+        <label class="project-create-field" data-field="clientName"><span>Client <em>(optional)</em></span><input name="clientName" maxlength="120" placeholder="Company or person"></label>
+        <label class="project-create-field" data-field="clientContact"><span>Client contact <em>(optional)</em></span><input name="clientContact" maxlength="200" placeholder="Email, phone or name"></label>
+        <label class="project-create-field project-create-check"><input type="checkbox" name="isPrivate"><span><strong>Private project</strong><small>Only the owner, the team, OWNER and HR can see it.</small></span></label>
         <label class="project-create-field project-create-full" data-field="description"><span>Description <b>*</b></span><textarea name="description" rows="4" required maxlength="1000" placeholder="Describe the project"></textarea><small class="project-description-count"><span data-description-count>0</span>/1000</small><small data-field-error>Description is required</small></label>
       </div>
 
