@@ -791,6 +791,188 @@ paths:
                     $ref: "#/components/responses/EmployeeUnauthorized"
                 "422":
                     $ref: "#/components/responses/ValidationError"
+    /email-notifications:
+        get:
+            operationId: getEmailNotificationSettings
+            tags:
+                - Notifications
+            summary: Get the email notification settings of the signed-in account
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Settings; enabled is false when SMTP is not configured
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [success, emailNotifications]
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum: [true]
+                                    emailNotifications:
+                                        type: object
+                                        required: [enabled, subscribed, email]
+                                        properties:
+                                            enabled:
+                                                type: boolean
+                                            subscribed:
+                                                type: boolean
+                                            email:
+                                                type: string
+                                                format: email
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+        patch:
+            operationId: updateEmailNotificationSettings
+            tags:
+                - Notifications
+            summary: Turn notifications to the own login email on or off
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required: [subscribed]
+                            properties:
+                                subscribed:
+                                    type: boolean
+            responses:
+                "200":
+                    description: Updated settings
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [success, emailNotifications]
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum: [true]
+                                    message:
+                                        type: string
+                                    emailNotifications:
+                                        type: object
+                                        required: [enabled, subscribed, email]
+                                        properties:
+                                            enabled:
+                                                type: boolean
+                                            subscribed:
+                                                type: boolean
+                                            email:
+                                                type: string
+                                                format: email
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "403":
+                    description: Missing or disallowed Origin
+                "409":
+                    description: Email notifications are not configured
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /telegram:
+        get:
+            operationId: getTelegramConnection
+            tags:
+                - Notifications
+            summary: Get the Telegram connection of the signed-in account
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Connection status; enabled is false when the bot is not configured
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [success, telegram]
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum: [true]
+                                    telegram:
+                                        type: object
+                                        required: [enabled, connected, connectedAt]
+                                        properties:
+                                            enabled:
+                                                type: boolean
+                                            connected:
+                                                type: boolean
+                                            connectedAt:
+                                                type: string
+                                                nullable: true
+                                                format: date-time
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+        delete:
+            operationId: disconnectTelegram
+            tags:
+                - Notifications
+            summary: Disconnect Telegram and revoke any pending link; idempotent
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Telegram is disconnected
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [success, message]
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum: [true]
+                                    message:
+                                        type: string
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "403":
+                    description: Missing or disallowed Origin
+    /telegram/link:
+        post:
+            operationId: createTelegramLink
+            tags:
+                - Notifications
+            summary: Create a one-time deep link that connects Telegram to the signed-in account
+            description: The link expires in 15 minutes; a new link replaces the previous one.
+            security:
+                - cookieAuth: []
+            responses:
+                "201":
+                    description: Link created
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [success, message, link]
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum: [true]
+                                    message:
+                                        type: string
+                                    link:
+                                        type: object
+                                        required: [url, expiresAt]
+                                        properties:
+                                            url:
+                                                type: string
+                                                format: uri
+                                            expiresAt:
+                                                type: string
+                                                format: date-time
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "403":
+                    description: Missing or disallowed Origin
+                "409":
+                    description: Telegram notifications are not configured
     /notifications/unread-count:
         get:
             operationId: countUnreadNotifications

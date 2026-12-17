@@ -807,3 +807,30 @@ body {
     line-height: 16px !important;
     font-weight: 500;
 }
+
+.telegram-card[hidden],
+.telegram-card [hidden] {
+    display: none !important;
+}
+
+.telegram-card {
+    margin-top: 16px;
+}
+
+.telegram-card-status {
+    margin: 0 0 16px;
+    color: var(--text-secondary, #667085);
+    font-size: 14px;
+}
+
+.telegram-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.telegram-card-actions a {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+}

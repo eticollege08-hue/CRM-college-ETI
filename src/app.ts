@@ -7,6 +7,12 @@ import nunjucks from "nunjucks";
 import { getAuthAllowedOrigins, getAuthCookieSecure, getBcryptCost } from "#config/auth.config.js";
 import { getGoogleCalendarConfig } from "#config/google-calendar.config.js";
 import { getJwtConfig } from "#config/jwt.config.js";
+import { getEmailConfig } from "#config/email.config.js";
+import { emailNotificationsService } from "#modules/email-notifications/email-notifications.service.js";
+import { startEmailWorker } from "#modules/email-notifications/email-notifications.worker.js";
+import { getTelegramConfig } from "#config/telegram.config.js";
+import { telegramService } from "#modules/telegram/telegram.service.js";
+import { startTelegramWorker } from "#modules/telegram/telegram.worker.js";
 import { errorHandler } from "#middlewares/error.middleware.js";
 import { HttpStatus } from "#constants/http-status.constants.js";
 import apiRoutes from "#routes/api/index.js";
@@ -21,6 +27,10 @@ getAuthAllowedOrigins();
 getAuthCookieSecure();
 getBcryptCost();
 getGoogleCalendarConfig();
+getTelegramConfig();
+telegramService.registerChannel();
+getEmailConfig();
+emailNotificationsService.registerChannel();
 
 const app = express();
 app.set("trust proxy", false);
@@ -46,6 +56,8 @@ async function start() {
     if (process.env.NODE_ENV === "development") await seedMockAccounts();
     app.listen(port, () => {
         console.log("Server is started on port " + port);
+        startTelegramWorker();
+        startEmailWorker();
     });
 }
 
