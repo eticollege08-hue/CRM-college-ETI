@@ -78,4 +78,31 @@ describe("calendarPageService", () => {
             { id: "employee", fullName: "Employee", imageId: null, position: "HR" },
         ]);
     });
+
+    it("forwards JWT accountId to eventService.getRange and defaults month when omitted", async () => {
+        const actor = {
+            userId: "550e8400-e29b-41d4-a716-446655440000",
+            role: "WORKER" as const,
+            companyId,
+            exp: 2000000000,
+        };
+        vi.mocked(employeeService.getAll).mockResolvedValue([]);
+        vi.mocked(eventService.getRange).mockResolvedValue([]);
+        vi.mocked(roomsService.getAll).mockResolvedValue([]);
+        vi.mocked(roomsService.getTagCatalog).mockResolvedValue({
+            predefined: [],
+            custom: [],
+            all: [],
+        });
+
+        const data = await calendarPageService.getPageData({ timeZone: "Europe/Kyiv" }, actor);
+
+        expect(data.month).toMatch(/^\d{4}-\d{2}$/);
+        expect(eventService.getRange).toHaveBeenCalledWith(
+            expect.objectContaining({ timeZone: "Europe/Kyiv", scope: "mine" }),
+            companyId,
+            { accountId: actor.userId, companyId },
+        );
+        expect(employeeService.getAll).toHaveBeenCalledWith(actor);
+    });
 });
