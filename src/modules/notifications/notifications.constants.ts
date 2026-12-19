@@ -27,6 +27,9 @@ const NOTIFICATION_EXTERNAL_CONTENT: Record<NotificationType, "full" | "generic"
     "project.owner_assigned": "full",
     "project.status_changed": "full",
     "project.deadline_approaching": "full",
+    "payment.submitted": "generic",
+    "payment.rejected": "generic",
+    "payment.paid": "generic",
 };
 
 export function isExternalContentAllowed(type: string) {

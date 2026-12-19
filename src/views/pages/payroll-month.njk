@@ -1,0 +1,121 @@
+{% extends "base/base.njk" %}
+{% block title %}{{ payroll.label }} · Payroll · CRM{% endblock %}
+{% block content %}
+{% include "partials/header.njk" %}
+<div class="app-shell">
+  {% include "partials/sidebar.njk" %}
+  <main class="workspace payroll-workspace" data-payroll-page>
+    <a class="payroll-back" href="/payroll">‹ All months</a>
+    <header class="payroll-head">
+      <div>
+        <h1>{{ payroll.label }} <span class="payroll-badge payroll-badge-{{ payroll.status | lower }}">{{ payroll.statusLabel }}</span></h1>
+        <p>{{ payroll.periodStart }} – {{ payroll.periodEnd }} · {{ payroll.workingHours }} working hours</p>
+      </div>
+      <div class="payroll-head-actions">
+        <a class="payroll-btn payroll-btn-secondary" href="/payments?status=DRAFT&amp;payrollId={{ payroll.id }}">Payments of this month</a>
+        {% if canClose %}<button type="button" class="payroll-btn" data-payroll-action="close" data-id="{{ payroll.id }}" data-label="{{ payroll.label }}">Close month</button>{% endif %}
+        {% if canReopen %}<button type="button" class="payroll-btn payroll-btn-secondary" data-payroll-action="reopen" data-id="{{ payroll.id }}" data-label="{{ payroll.label }}">Reopen</button>{% endif %}
+      </div>
+    </header>
+
+    {% if totals.length %}
+    <section class="payroll-totals" aria-label="Month totals">
+      {% for total in totals %}
+      <div class="payroll-total-card">
+        <span class="payroll-total-currency">{{ total.currency }}</span>
+        <dl>
+          <div><dt>Accrued</dt><dd>{{ money(total.totalAmount, total.currency) }}</dd></div>
+          <div><dt>Paid</dt><dd class="is-paid">{{ money(total.paidAmount, total.currency) }}</dd></div>
+          <div><dt>In progress</dt><dd>{{ money(total.reservedAmount, total.currency) }}</dd></div>
+          <div><dt>Left to pay</dt><dd class="is-strong">{{ money(total.remainingAmount, total.currency) }}</dd></div>
+        </dl>
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if payroll.status == "OPEN" %}
+    <p class="payroll-note">The month is open: hours, leave and bonuses can still change. Close it to freeze the amounts and create payments.</p>
+    {% endif %}
+
+    {% if entries.length %}
+    {% if canCreatePayments %}
+    <div class="payroll-toolbar" data-bulk-toolbar hidden>
+      <span data-bulk-count>0 selected</span>
+      <button type="button" class="payroll-btn payroll-btn-small" data-bulk-drafts>Create drafts for what is left</button>
+    </div>
+    {% endif %}
+    <div class="payroll-table-wrap">
+      <table class="payroll-table">
+        <thead>
+          <tr>
+            {% if canCreatePayments %}<th scope="col" class="payroll-check"><input type="checkbox" data-select-all aria-label="Select all employees with something left to pay"></th>{% endif %}
+            <th scope="col">Employee</th>
+            <th scope="col" class="is-numeric">Accrued</th>
+            <th scope="col" class="is-numeric">Paid</th>
+            <th scope="col" class="is-numeric">Left to pay</th>
+            <th scope="col">State</th>
+            <th scope="col"><span class="payroll-sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entry in entries %}
+          {% set payable = canCreatePayments and entry.canAct and entry.remainingAmount > 0 %}
+          <tr>
+            {% if canCreatePayments %}
+            <td class="payroll-check">{% if payable %}<input type="checkbox" data-select-entry value="{{ entry.id }}" data-remaining="{{ entry.remainingAmount }}" aria-label="Select {{ entry.employeeName or 'employee' }}">{% endif %}</td>
+            {% endif %}
+            <th scope="row">
+              <button type="button" class="payroll-name" data-open-entry="{{ entry.id }}">{{ entry.employeeName or "Unnamed employee" }}</button>
+              {% if entry.employeePosition %}<small>{{ entry.employeePosition }}</small>{% endif %}
+            </th>
+            <td class="is-numeric{{ ' is-negative' if entry.totalAmount < 0 }}">{{ money(entry.totalAmount, entry.currency) }}</td>
+            <td class="is-numeric">
+              {{ money(entry.paidAmount, entry.currency) }}
+              {% if entry.reservedAmount > 0 %}<small class="payroll-sub"><span>+{{ money(entry.reservedAmount, entry.currency) }}</span> in progress</small>{% endif %}
+            </td>
+            <td class="is-numeric is-strong">{{ money(entry.remainingAmount, entry.currency) }}</td>
+            <td><span class="payroll-state payroll-state-{{ entry.state.key }}">{{ entry.state.label }}</span></td>
+            <td class="payroll-actions">
+              {% if payable %}<button type="button" class="payroll-btn payroll-btn-small" data-create-payment="{{ entry.id }}" data-remaining="{{ entry.remainingAmount }}" data-currency="{{ entry.currency }}" data-name="{{ entry.employeeName or 'employee' }}">Create payment</button>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="payroll-empty">No employees you can see in this month.</p>
+    {% endif %}
+  </main>
+</div>
+
+<aside class="payroll-drawer" data-entry-drawer hidden aria-labelledby="entry-drawer-title" role="dialog" aria-modal="false">
+  <div class="payroll-drawer-head">
+    <h2 id="entry-drawer-title" data-drawer-title>Employee</h2>
+    <button type="button" class="payroll-close" data-close-drawer aria-label="Close">×</button>
+  </div>
+  <div class="payroll-drawer-body" data-drawer-body aria-live="polite"></div>
+</aside>
+
+<dialog class="payroll-dialog" data-dialog="create" aria-labelledby="create-dialog-title">
+  <form method="dialog" data-form="create" novalidate>
+    <div class="payroll-dialog-head">
+      <h2 id="create-dialog-title">Create payment</h2>
+      <button type="button" class="payroll-close" data-close-dialog aria-label="Close">×</button>
+    </div>
+    <p class="payroll-dialog-text" data-create-text></p>
+    <label class="payroll-field">
+      <span>Amount <b data-create-currency></b></span>
+      <input name="amount" type="number" step="0.01" min="0.01" required inputmode="decimal">
+      <small class="payroll-field-error" data-field-error></small>
+    </label>
+    <p class="payroll-dialog-hint">The payment starts as a draft; submit it for approval from the payments queue.</p>
+    <div class="payroll-dialog-actions">
+      <button type="button" class="payroll-btn payroll-btn-secondary" data-close-dialog>Cancel</button>
+      <button type="submit" class="payroll-btn">Create draft</button>
+    </div>
+  </form>
+</dialog>
+{% include "partials/payroll-dialogs.njk" %}
+{% endblock %}

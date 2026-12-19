@@ -689,14 +689,14 @@ async function closeAndPay(owner: Person, month: Temporal.PlainDate) {
         const advanceDay = month.subtract({ months: offset }).with({ day: 20 });
         for (const [index, entry] of payable.entries()) {
             const pay = async (amount: number, paidOn: Temporal.PlainDate) => {
-                const { id } = await paymentService.create(companyId, {
+                const { id } = await paymentService.create(owner.actor, {
                     payrollEntryId: entry.id,
                     amount: money(amount),
                 });
                 count("payments");
-                await paymentService.submit(companyId, id);
-                await paymentService.approve(companyId, id);
-                await paymentService.pay(companyId, id);
+                await paymentService.submit(owner.actor, id);
+                await paymentService.approve(owner.actor, id);
+                await paymentService.pay(owner.actor, id);
                 await prisma.employeePayment.update({
                     where: { id },
                     data: { paidAt: new Date(`${paidOn.toString()}T12:00:00.000Z`) },

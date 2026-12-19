@@ -1102,6 +1102,12 @@ paths:
                   schema:
                       type: string
                       format: uuid
+                - name: payrollId
+                  in: query
+                  required: false
+                  schema:
+                      type: string
+                      format: uuid
                 - name: employeeId
                   in: query
                   required: false
@@ -1168,7 +1174,7 @@ paths:
             summary: Create a payment for a payroll entry
             tags:
                 - Payments
-            description: OWNER and HR. Created as DRAFT for an entry of an active CLOSED payroll in the JWT company (OPEN or PAID responds 409). All payments of the entry except rejected and cancelled ones may not exceed its totalAmount. A trusted Origin is required.
+            description: OWNER and HR for the whole company; a MANAGER only for direct subordinates (never their own payments; others respond 404). Created as DRAFT for an entry of an active CLOSED payroll in the JWT company (OPEN or PAID responds 409). All payments of the entry except rejected and cancelled ones may not exceed its totalAmount. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1275,7 +1281,7 @@ paths:
             summary: Change the amount of a draft payment
             tags:
                 - Payments
-            description: OWNER and HR. Only DRAFT payments of a CLOSED payroll; the amount plus all other payments of the entry that are not rejected or cancelled may not exceed its totalAmount. A trusted Origin is required.
+            description: OWNER and HR for the whole company; a MANAGER only for direct subordinates (never their own payments; others respond 404). Only DRAFT payments of a CLOSED payroll; the amount plus all other payments of the entry that are not rejected or cancelled may not exceed its totalAmount. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1344,7 +1350,7 @@ paths:
             summary: Delete a draft payment
             tags:
                 - Payments
-            description: OWNER and HR. Hard delete, only for DRAFT payments. A trusted Origin is required.
+            description: OWNER and HR for the whole company; a MANAGER only for direct subordinates (never their own payments; others respond 404). Hard delete, only for DRAFT payments. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1394,7 +1400,7 @@ paths:
             summary: Submit a payment for approval
             tags:
                 - Payments
-            description: OWNER and HR. Only from DRAFT; the target status is never taken from the body. A trusted Origin is required.
+            description: OWNER and HR for the whole company; a MANAGER only for direct subordinates (never their own payments; others respond 404). Only from DRAFT; the target status is never taken from the body. OWNER and HR accounts and the direct managers of the employee (except the actor) get a payment.submitted notification. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1447,7 +1453,7 @@ paths:
             summary: Approve a payment
             tags:
                 - Payments
-            description: OWNER and HR. Only from PENDING; the target status is never taken from the body. A trusted Origin is required.
+            description: OWNER and HR for the whole company; a MANAGER only for direct subordinates (never their own payments; others respond 404). Only from PENDING; the target status is never taken from the body. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1500,7 +1506,7 @@ paths:
             summary: Reject a payment
             tags:
                 - Payments
-            description: OWNER and HR. Only from PENDING; the target status is never taken from the body. A rejected payment no longer counts towards the entry total. A trusted Origin is required.
+            description: OWNER and HR for the whole company; a MANAGER only for direct subordinates (never their own payments; others respond 404). Only from PENDING; the target status is never taken from the body. The reason is required; rejectReason, rejectedById (the actor's employee) and rejectedAt (server clock) are recorded, and the other reviewers get a payment.rejected notification. A rejected payment no longer counts towards the entry total. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1515,6 +1521,18 @@ paths:
                   required: true
                   schema:
                       type: string
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required: [rejectReason]
+                            properties:
+                                rejectReason: { type: string, minLength: 1, maxLength: 1000 }
+                        example:
+                            rejectReason: Amount does not match the signed timesheet
             responses:
                 "200":
                     description: Reject a payment
@@ -1553,7 +1571,7 @@ paths:
             summary: Mark a payment as paid
             tags:
                 - Payments
-            description: OWNER and HR. Only from APPROVED; the target status is never taken from the body. paidAt is set from the server clock. When PAID payments now equal the total of every entry of the payroll, the payroll becomes PAID too. A trusted Origin is required.
+            description: OWNER and HR for the whole company; a MANAGER only for direct subordinates (never their own payments; others respond 404). Only from APPROVED; the target status is never taken from the body. paidAt is set from the server clock. When PAID payments now equal the total of every entry of the payroll, the payroll becomes PAID too. The employee gets a payment.paid notification (Telegram and email carry only a generic phrase). A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -1606,7 +1624,7 @@ paths:
             summary: Cancel an approved payment
             tags:
                 - Payments
-            description: OWNER and HR. Only from APPROVED, for a payment that will not be paid out; the reason is required. cancelledById (the actor's employee) and cancelledAt (server clock) are recorded. A CANCELLED payment no longer reserves the entry total and does not block reopening the payroll. If pay and cancel race, the one that commits second gets 409. A trusted Origin is required.
+            description: OWNER and HR for the whole company; a MANAGER only for direct subordinates (never their own payments; others respond 404). Only from APPROVED, for a payment that will not be paid out; the reason is required. cancelledById (the actor's employee) and cancelledAt (server clock) are recorded. A CANCELLED payment no longer reserves the entry total and does not block reopening the payroll. If pay and cancel race, the one that commits second gets 409. A trusted Origin is required.
             security:
                 - cookieAuth: []
             parameters:
@@ -6944,7 +6962,15 @@ components:
                 - cancelReason
                 - cancelledById
                 - cancelledAt
+                - rejectReason
+                - rejectedById
+                - rejectedAt
                 - createdAt
+                - entryTotalAmount
+                - employeeName
+                - employeePosition
+                - periodStart
+                - payrollStatus
             properties:
                 id:
                     type: string
@@ -6983,9 +7009,38 @@ components:
                     type: string
                     format: date-time
                     nullable: true
+                rejectReason:
+                    type: string
+                    nullable: true
+                    description: Set only for REJECTED (payments rejected before reasons were required have none).
+                rejectedById:
+                    type: string
+                    format: uuid
+                    nullable: true
+                    description: Employee who rejected; set only for REJECTED.
+                rejectedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
                 createdAt:
                     type: string
                     format: date-time
+                entryTotalAmount:
+                    type: number
+                    description: totalAmount of the payroll entry the payment belongs to.
+                employeeName:
+                    type: string
+                    nullable: true
+                employeePosition:
+                    type: string
+                    nullable: true
+                periodStart:
+                    type: string
+                    format: date
+                    description: First day of the payroll month.
+                payrollStatus:
+                    type: string
+                    enum: [OPEN, CLOSED, PAID]
             additionalProperties: false
         PayrollEntry:
             type: object
@@ -6997,6 +7052,11 @@ components:
                 - currency
                 - createdAt
                 - updatedAt
+                - employeeName
+                - employeePosition
+                - paidAmount
+                - reservedAmount
+                - remainingAmount
             properties:
                 id:
                     type: string
@@ -7009,17 +7069,30 @@ components:
                     format: uuid
                 totalAmount:
                     type: number
-                    description: Sum of counted time and paid leave amounts plus bonuses minus deductions.
                 currency:
                     type: string
                     enum: [UAH, USD, EUR]
-                    description: Currency of the salary version in force at the end of the month (versions change currency only from the 1st); UAH without salary.
                 createdAt:
                     type: string
                     format: date-time
                 updatedAt:
                     type: string
                     format: date-time
+                employeeName:
+                    type: string
+                    nullable: true
+                employeePosition:
+                    type: string
+                    nullable: true
+                paidAmount:
+                    type: number
+                    description: Sum of PAID payments.
+                reservedAmount:
+                    type: number
+                    description: Sum of DRAFT, PENDING and APPROVED payments.
+                remainingAmount:
+                    type: number
+                    description: max(totalAmount, 0) − paidAmount − reservedAmount, never below 0.
             additionalProperties: false
         PayrollEntryDetails:
             type: object

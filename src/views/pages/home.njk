@@ -120,6 +120,8 @@
         </div>
         {% if isEmployee or isRecruiter %}{{ shortcuts(isManager, isHr, isRecruiter, isEmployee) }}{% endif %}
         {% set approvals = leaveReviewCount if profile else "—" %}
+        {% set paymentApprovals = paymentReviewCount if profile else "—" %}
+        {% set paymentUnit = "payment" if paymentApprovals == 1 else "payments" %}
         <div class="metrics">
             {% if isEmployee %}
                 {% if vacation and vacation.selected %}
@@ -149,18 +151,18 @@
             {% elif isManager %}
                 {{ metric("Active projects", projects, "projects", dueThisMonth + " due this month", "case", "/projects", "clock") }}
                 {{ metric("Team workload", "—", "allocated", "No capacity data", "people") }}
-                {{ metric("Tasks completed", "—", "", "No sprint data", "check") }}
+                {{ metric("Payments to approve", paymentApprovals, paymentUnit, "Open payments queue", "wallet", "/payments?status=PENDING") }}
                 {{ metric("Pending approvals", approvals, "requests", "Leave requests to review", "document") }}
             {% else %}
             {{ metric("Total employees", employees, "people", "Employee directory", "people", "/hierarchy") }}
             {% if isHr %}
                 {{ metric("Open approvals", approvals, "requests", "Leave requests to review", "check") }}
                 {{ metric("Active projects", projects, "projects", dueThisMonth + " due this month", "date", "/projects", "clock") }}
-                {{ metric("New starters", "—", "this month", "No start dates available", "add") }}
+                {{ metric("Payments to approve", paymentApprovals, paymentUnit, "Open payments queue", "wallet", "/payments?status=PENDING") }}
             {% else %}
             {{ metric("Active projects", projects, "projects", dueThisMonth + " due this month", "case", "/projects", "clock") }}
             {% if profile.roleKey == "OWNER" %}
-                {{ metric("Revenue · " + month, "—", "", "No revenue data", "chart") }}
+                {{ metric("Payments to approve", paymentApprovals, paymentUnit, "Open payments queue", "wallet", "/payments?status=PENDING") }}
                 {{ metric("Open approvals", approvals, "requests", "Leave requests to review", "check") }}
             {% else %}
                 {{ metric("Today’s events", todayEvents | length, "events", "Open calendar", "date", "/calendar") }}

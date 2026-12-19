@@ -2,6 +2,7 @@ import { userAccountService } from "#modules/user-accounts/user-account.service.
 import { eventService } from "#modules/events/event.service.js";
 import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import { leaveRequestService } from "#modules/leave-requests/leave-request.service.js";
+import { paymentService } from "#modules/payments/payment.service.js";
 import { timeTypeService } from "#modules/time-types/time-type.service.js";
 import { todayLocal } from "#utils/leave-accrual.util.js";
 
@@ -10,7 +11,10 @@ import { buildHomeLeave } from "./auth-ssr.home-leave.js";
 import { buildLeaveBank } from "./auth-ssr.leave-bank.js";
 import { homeRepository } from "./home.repository.js";
 
+import type { Role } from "@prisma/client";
 import type { JWT } from "#types/common.types.js";
+
+const PAYMENT_REVIEW_ROLES: Role[] = ["OWNER", "HR", "MANAGER"];
 
 export const authPageService = {
     async getLoginPageData({ next, reason }: { next?: string; reason?: "expired" } = {}) {
@@ -63,6 +67,11 @@ export const authPageService = {
             role: actor.role,
         });
 
+        // PENDING payments the viewer may see; only payroll roles get the card.
+        const paymentReviewCount = PAYMENT_REVIEW_ROLES.includes(actor.role)
+            ? ((await paymentService.countByStatus(actor, {})).PENDING ?? 0)
+            : 0;
+
         const today = now.toLocaleDateString("sv-SE", { timeZone });
         const hour = Number(now.toLocaleString("en-GB", { timeZone, hour: "2-digit" }));
         const counts = { All: 0, Overdue: 0, Urgent: 0, Current: 0 };
@@ -80,6 +89,7 @@ export const authPageService = {
             todayEvents,
             vacation,
             leaveReviewCount,
+            paymentReviewCount,
             firstName: profile.employee.fullName?.trim().split(/\s+/)[0] || "there",
             greeting: hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening",
             date: now.toLocaleDateString("en-GB", { timeZone, dateStyle: "full" }),

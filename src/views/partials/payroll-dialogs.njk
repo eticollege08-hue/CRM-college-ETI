@@ -1,0 +1,35 @@
+{# Shared by the payroll and payments pages; payroll.js fills the texts before opening. #}
+<dialog class="payroll-dialog" data-dialog="confirm" aria-labelledby="confirm-dialog-title">
+  <form method="dialog" data-form="confirm">
+    <div class="payroll-dialog-head">
+      <h2 id="confirm-dialog-title" data-confirm-title>Are you sure?</h2>
+      <button type="button" class="payroll-close" data-close-dialog aria-label="Close">×</button>
+    </div>
+    <p class="payroll-dialog-text" data-confirm-text></p>
+    <div class="payroll-dialog-actions">
+      <button type="button" class="payroll-btn payroll-btn-secondary" data-close-dialog>Cancel</button>
+      <button type="submit" class="payroll-btn" data-confirm-submit>Confirm</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="payroll-dialog" data-dialog="reason" aria-labelledby="reason-dialog-title">
+  <form method="dialog" data-form="reason" novalidate>
+    <div class="payroll-dialog-head">
+      <h2 id="reason-dialog-title" data-reason-title>Reason</h2>
+      <button type="button" class="payroll-close" data-close-dialog aria-label="Close">×</button>
+    </div>
+    <p class="payroll-dialog-text" data-reason-text></p>
+    <label class="payroll-field">
+      <span>Reason <b>*</b></span>
+      <textarea name="reason" rows="3" maxlength="1000" required></textarea>
+      <small class="payroll-field-error" data-field-error></small>
+    </label>
+    <div class="payroll-dialog-actions">
+      <button type="button" class="payroll-btn payroll-btn-secondary" data-close-dialog>Back</button>
+      <button type="submit" class="payroll-btn payroll-btn-danger" data-reason-submit>Confirm</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="payroll-toasts" data-toasts aria-live="polite"></div>

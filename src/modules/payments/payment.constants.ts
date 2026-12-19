@@ -19,6 +19,21 @@ export const PAYMENT_MESSAGES = {
     CANCELLED: "Payment cancelled",
 };
 
+// In-app texts of payment notifications; Telegram and email get only a generic phrase.
+export const PAYMENT_NOTIFICATIONS = {
+    TARGET_PATH: "/payments",
+    SUBMITTED_TITLE: "Payment waiting for approval",
+    SUBMITTED_BODY: (name: string, amount: string) =>
+        `A payment of ${amount} to ${name} was submitted for approval.`,
+    REJECTED_TITLE: "Payment rejected",
+    REJECTED_BODY: (name: string, amount: string, reason: string) =>
+        `The payment of ${amount} to ${name} was rejected: ${reason}`,
+    PAID_TITLE: "Salary payment sent",
+    PAID_BODY: (amount: string, period: string) =>
+        `A payment of ${amount} for ${period} was marked as paid.`,
+    UNNAMED_EMPLOYEE: "an employee",
+};
+
 export const PAYMENT_TRANSACTION_MAX_ATTEMPTS = 3;
 
 // Matches Decimal(12, 2) in the database.

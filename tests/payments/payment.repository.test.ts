@@ -19,12 +19,14 @@ function makeRepository() {
         employeePayment: {
             aggregate: vi.fn().mockResolvedValue({ _sum: { amount: null } }),
             findMany: vi.fn().mockResolvedValue([]),
+            groupBy: vi.fn().mockResolvedValue([]),
             create: vi.fn(),
             findFirst: vi.fn(),
             updateMany: vi.fn().mockResolvedValue({ count: 1 }),
             deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         employeePayroll: { updateMany: vi.fn() },
+        userAccount: { findMany: vi.fn().mockResolvedValue([{ id: "account-1" }]) },
         $transaction: vi.fn(),
     };
     const repository = new PaymentRepository(client as unknown as PrismaClient);
@@ -45,7 +47,12 @@ describe("PaymentRepository", () => {
 
         expect(client.employeePayrollEntry.findFirst).toHaveBeenCalledWith({
             where: { id: ENTRY_ID, companyId: COMPANY_ID },
-            select: { id: true, totalAmount: true, payroll: { select: { status: true } } },
+            select: {
+                id: true,
+                employeeId: true,
+                totalAmount: true,
+                payroll: { select: { status: true } },
+            },
         });
     });
 
@@ -118,6 +125,50 @@ describe("PaymentRepository", () => {
                 where: { companyId: COMPANY_ID, payrollEntry: { employee: employeeScope } },
             }),
         );
+    });
+
+    it("filters by payroll month and counts per status under the same filter", async () => {
+        const { client, repository } = makeRepository();
+        client.employeePayment.groupBy.mockResolvedValue([
+            { status: "PENDING", _count: { _all: 2 } },
+        ]);
+
+        await repository.list(COMPANY_ID, { payrollId: "payroll-1" }, 0, 26);
+        await expect(
+            repository.countByStatus(COMPANY_ID, { payrollId: "payroll-1" }),
+        ).resolves.toEqual([{ status: "PENDING", count: 2 }]);
+
+        const where = { companyId: COMPANY_ID, payrollEntry: { payrollId: "payroll-1" } };
+        expect(client.employeePayment.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({ where }),
+        );
+        expect(client.employeePayment.groupBy).toHaveBeenCalledWith({
+            by: ["status"],
+            where,
+            _count: { _all: true },
+        });
+    });
+
+    it("finds active OWNER/HR accounts and the employee's direct managers as reviewers", async () => {
+        const { client, tx, repository } = makeRepository();
+
+        await expect(repository.getReviewerAccountIds(COMPANY_ID, "emp", tx)).resolves.toEqual([
+            "account-1",
+        ]);
+        expect(client.userAccount.findMany).toHaveBeenCalledWith({
+            where: {
+                companyId: COMPANY_ID,
+                isActive: true,
+                OR: [
+                    { roleKey: { in: ["OWNER", "HR"] } },
+                    {
+                        roleKey: "MANAGER",
+                        employee: { subordinates: { some: { subordinateId: "emp" } } },
+                    },
+                ],
+            },
+            select: { id: true },
+        });
     });
 
     it("leaves out the edited payment when summing", async () => {

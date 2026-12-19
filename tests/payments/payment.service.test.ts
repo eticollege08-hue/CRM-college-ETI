@@ -7,6 +7,7 @@ import { PaymentService } from "../../src/modules/payments/payment.service.js";
 
 import type { PaymentStatus, Role } from "@prisma/client";
 import type { EmployeePersonalDataService } from "../../src/modules/employees/employee-personal-data.service.js";
+import type { NotificationsService } from "../../src/modules/notifications/notifications.service.js";
 import type { PayrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
 import type { PaymentRepository } from "../../src/modules/payments/payment.repository.js";
 import type { UserAccountService } from "../../src/modules/user-accounts/user-account.service.js";
@@ -32,7 +33,17 @@ function payment(status: PaymentStatus = "DRAFT", paidAt: Date | null = null) {
         status,
         paidAt,
         createdAt: NOW,
-        payrollEntry: { employeeId: EMPLOYEE_ID, payrollId: PAYROLL_ID, currency: "UAH" as const },
+        payrollEntry: {
+            employeeId: EMPLOYEE_ID,
+            payrollId: PAYROLL_ID,
+            currency: "UAH" as const,
+            totalAmount: D(1000),
+            employee: { fullName: "Olena Worker", position: "Engineer" },
+            payroll: {
+                periodStart: new Date("2026-10-01T00:00:00.000Z"),
+                status: "CLOSED" as const,
+            },
+        },
     };
 }
 
@@ -47,6 +58,11 @@ function serialized(status: PaymentStatus = "DRAFT", paidAt: Date | null = null)
         employeeId: EMPLOYEE_ID,
         payrollId: PAYROLL_ID,
         currency: "UAH",
+        entryTotalAmount: 1000,
+        employeeName: "Olena Worker",
+        employeePosition: "Engineer",
+        periodStart: "2026-10-01",
+        payrollStatus: "CLOSED",
     };
 }
 
@@ -61,6 +77,7 @@ function makeService() {
         ),
         getActivePayrollEntry: vi.fn().mockResolvedValue({
             id: ENTRY_ID,
+            employeeId: EMPLOYEE_ID,
             totalAmount: D(1000),
             payroll: { status: "CLOSED" },
         }),
@@ -72,6 +89,9 @@ function makeService() {
         updateDraftAmount: vi.fn().mockResolvedValue(true),
         deleteDraft: vi.fn().mockResolvedValue(true),
         markPayrollPaid: vi.fn(),
+        countByStatus: vi.fn().mockResolvedValue([]),
+        getReviewerAccountIds: vi.fn().mockResolvedValue(["user-1", "reviewer-2"]),
+        getEmployeeAccountIds: vi.fn().mockResolvedValue(["employee-account"]),
     };
     const personalData = {
         mayAccess: vi.fn().mockResolvedValue(true),
@@ -83,14 +103,16 @@ function makeService() {
             .fn()
             .mockResolvedValue({ id: MANAGER_ID, companyId: COMPANY_ID }),
     };
+    const notifications = { notify: vi.fn().mockResolvedValue({}) };
     const service = new PaymentService(
         repository as unknown as PaymentRepository,
         personalData as unknown as EmployeePersonalDataService,
         payrollEntries as unknown as PayrollEntryService,
         userAccounts as unknown as UserAccountService,
+        notifications as unknown as NotificationsService,
     );
 
-    return { repository, personalData, payrollEntries, userAccounts, service };
+    return { repository, personalData, payrollEntries, userAccounts, notifications, service };
 }
 
 describe("PaymentService", () => {
@@ -110,7 +132,7 @@ describe("PaymentService", () => {
         it("creates a DRAFT payment for an active payroll entry of the company", async () => {
             const { repository, service } = makeService();
 
-            await expect(service.create(COMPANY_ID, input)).resolves.toEqual(serialized());
+            await expect(service.create(actor(), input)).resolves.toEqual(serialized());
             expect(repository.getActivePayrollEntry).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, tx);
             expect(repository.sumOpenPayments).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, tx);
             expect(repository.create).toHaveBeenCalledWith(COMPANY_ID, input, tx);
@@ -122,11 +144,12 @@ describe("PaymentService", () => {
                 const { repository, service } = makeService();
                 repository.getActivePayrollEntry.mockResolvedValue({
                     id: ENTRY_ID,
+                    employeeId: EMPLOYEE_ID,
                     totalAmount: D(1000),
                     payroll: { status },
                 });
 
-                await expect(service.create(COMPANY_ID, input)).rejects.toMatchObject({
+                await expect(service.create(actor(), input)).rejects.toMatchObject({
                     status: HttpStatus.CONFLICT,
                     message: PAYMENT_MESSAGES.PAYROLL_NOT_CLOSED,
                 });
@@ -138,7 +161,7 @@ describe("PaymentService", () => {
             const { repository, service } = makeService();
             repository.sumOpenPayments.mockResolvedValue(D("499.50"));
 
-            await service.create(COMPANY_ID, input);
+            await service.create(actor(), input);
 
             expect(repository.create).toHaveBeenCalled();
         });
@@ -147,7 +170,7 @@ describe("PaymentService", () => {
             const { repository, service } = makeService();
             repository.sumOpenPayments.mockResolvedValue(D("499.51"));
 
-            await expect(service.create(COMPANY_ID, input)).rejects.toMatchObject({
+            await expect(service.create(actor(), input)).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
                 message: PAYMENT_MESSAGES.EXCEEDS_TOTAL,
             });
@@ -158,7 +181,7 @@ describe("PaymentService", () => {
             const { repository, service } = makeService();
             repository.getActivePayrollEntry.mockResolvedValue(null);
 
-            await expect(service.create(COMPANY_ID, input)).rejects.toMatchObject({
+            await expect(service.create(actor(), input)).rejects.toMatchObject({
                 status: HttpStatus.NOT_FOUND,
                 message: PAYMENT_MESSAGES.PAYROLL_ENTRY_NOT_FOUND,
             });
@@ -174,7 +197,7 @@ describe("PaymentService", () => {
                 .mockResolvedValueOnce(payment("PAID", NOW));
             payrollEntries.isFullyPaid.mockResolvedValue(true);
 
-            await service.pay(COMPANY_ID, ID);
+            await service.pay(actor(), ID);
 
             expect(payrollEntries.isFullyPaid).toHaveBeenCalledWith(COMPANY_ID, PAYROLL_ID, tx);
             expect(repository.markPayrollPaid).toHaveBeenCalledWith(COMPANY_ID, PAYROLL_ID, tx);
@@ -186,7 +209,7 @@ describe("PaymentService", () => {
                 .mockResolvedValueOnce(payment("APPROVED"))
                 .mockResolvedValueOnce(payment("PAID", NOW));
 
-            await service.pay(COMPANY_ID, ID);
+            await service.pay(actor(), ID);
 
             expect(repository.markPayrollPaid).not.toHaveBeenCalled();
         });
@@ -197,7 +220,7 @@ describe("PaymentService", () => {
                 .mockResolvedValueOnce(payment("PENDING"))
                 .mockResolvedValueOnce(payment("APPROVED"));
 
-            await service.approve(COMPANY_ID, ID);
+            await service.approve(actor(), ID);
 
             expect(payrollEntries.isFullyPaid).not.toHaveBeenCalled();
         });
@@ -209,7 +232,7 @@ describe("PaymentService", () => {
             repository.getById.mockResolvedValue(payment());
             repository.sumOpenPayments.mockResolvedValue(D(400));
 
-            await service.updateDraft(COMPANY_ID, ID, { amount: 600 });
+            await service.updateDraft(actor(), ID, { amount: 600 });
 
             expect(repository.sumOpenPayments).toHaveBeenCalledWith(COMPANY_ID, ENTRY_ID, tx, ID);
             expect(repository.updateDraftAmount).toHaveBeenCalledWith(COMPANY_ID, ID, 600, tx);
@@ -221,7 +244,7 @@ describe("PaymentService", () => {
             repository.sumOpenPayments.mockResolvedValue(D(400));
 
             await expect(
-                service.updateDraft(COMPANY_ID, ID, { amount: 600.01 }),
+                service.updateDraft(actor(), ID, { amount: 600.01 }),
             ).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
                 message: PAYMENT_MESSAGES.EXCEEDS_TOTAL,
@@ -235,12 +258,12 @@ describe("PaymentService", () => {
                 const { repository, service } = makeService();
                 repository.getById.mockResolvedValue(payment(status));
 
-                await expect(
-                    service.updateDraft(COMPANY_ID, ID, { amount: 1 }),
-                ).rejects.toMatchObject({
-                    status: HttpStatus.CONFLICT,
-                    message: PAYMENT_MESSAGES.NOT_EDITABLE,
-                });
+                await expect(service.updateDraft(actor(), ID, { amount: 1 })).rejects.toMatchObject(
+                    {
+                        status: HttpStatus.CONFLICT,
+                        message: PAYMENT_MESSAGES.NOT_EDITABLE,
+                    },
+                );
             },
         );
 
@@ -249,11 +272,12 @@ describe("PaymentService", () => {
             repository.getById.mockResolvedValue(payment());
             repository.getActivePayrollEntry.mockResolvedValue({
                 id: ENTRY_ID,
+                employeeId: EMPLOYEE_ID,
                 totalAmount: D(1000),
                 payroll: { status: "PAID" },
             });
 
-            await expect(service.updateDraft(COMPANY_ID, ID, { amount: 1 })).rejects.toMatchObject({
+            await expect(service.updateDraft(actor(), ID, { amount: 1 })).rejects.toMatchObject({
                 message: PAYMENT_MESSAGES.PAYROLL_NOT_CLOSED,
             });
         });
@@ -262,8 +286,8 @@ describe("PaymentService", () => {
             const { repository, service } = makeService();
             repository.getById.mockResolvedValueOnce(payment()).mockResolvedValueOnce(null);
 
-            await service.deleteDraft(COMPANY_ID, ID);
-            await expect(service.deleteDraft(COMPANY_ID, ID)).rejects.toMatchObject({
+            await service.deleteDraft(actor(), ID);
+            await expect(service.deleteDraft(actor(), ID)).rejects.toMatchObject({
                 status: HttpStatus.NOT_FOUND,
             });
             expect(repository.deleteDraft).toHaveBeenCalledTimes(1);
@@ -275,7 +299,7 @@ describe("PaymentService", () => {
             repository.getById.mockResolvedValue(payment("PENDING"));
             repository.deleteDraft.mockResolvedValue(false);
 
-            await expect(service.deleteDraft(COMPANY_ID, ID)).rejects.toMatchObject({
+            await expect(service.deleteDraft(actor(), ID)).rejects.toMatchObject({
                 message: PAYMENT_MESSAGES.NOT_EDITABLE,
             });
         });
@@ -285,7 +309,6 @@ describe("PaymentService", () => {
         it.each([
             ["submit", "DRAFT", { status: "PENDING" }],
             ["approve", "PENDING", { status: "APPROVED" }],
-            ["reject", "PENDING", { status: "REJECTED" }],
             ["pay", "APPROVED", { status: "PAID", paidAt: NOW }],
         ] as const)("%s moves from %s", async (method, from, data) => {
             const { repository, service } = makeService();
@@ -293,7 +316,7 @@ describe("PaymentService", () => {
                 .mockResolvedValueOnce(payment(from))
                 .mockResolvedValueOnce(payment(data.status, "paidAt" in data ? NOW : null));
 
-            const result = await service[method](COMPANY_ID, ID);
+            const result = await service[method](actor(), ID);
 
             expect(repository.transition).toHaveBeenCalledWith(COMPANY_ID, ID, from, data, tx);
             expect(result).toMatchObject({ status: data.status, amount: 500.5 });
@@ -302,14 +325,13 @@ describe("PaymentService", () => {
         it.each([
             ["submit", PAYMENT_MESSAGES.NOT_SUBMITTABLE],
             ["approve", PAYMENT_MESSAGES.NOT_REVIEWABLE],
-            ["reject", PAYMENT_MESSAGES.NOT_REVIEWABLE],
             ["pay", PAYMENT_MESSAGES.NOT_PAYABLE],
         ] as const)("%s rejects a payment in another status with 409", async (method, message) => {
             const { repository, service } = makeService();
             repository.getById.mockResolvedValue(payment("PAID", NOW));
             repository.transition.mockResolvedValue(false);
 
-            await expect(service[method](COMPANY_ID, ID)).rejects.toMatchObject({
+            await expect(service[method](actor(), ID)).rejects.toMatchObject({
                 status: HttpStatus.CONFLICT,
                 message,
             });
@@ -319,7 +341,7 @@ describe("PaymentService", () => {
             const { repository, service } = makeService();
             repository.getById.mockResolvedValue(null);
 
-            await expect(service.approve(COMPANY_ID, ID)).rejects.toMatchObject({
+            await expect(service.approve(actor(), ID)).rejects.toMatchObject({
                 status: HttpStatus.NOT_FOUND,
             });
             expect(repository.transition).not.toHaveBeenCalled();
@@ -497,6 +519,187 @@ describe("PaymentService", () => {
 
             expect(result).toMatchObject({ hasNext: true, page: 2, limit: 2 });
             expect(result.payments).toEqual([serialized(), serialized()]);
+        });
+    });
+    describe("reject", () => {
+        it("rejects a PENDING payment with the reason, who and when", async () => {
+            const { repository, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(payment("PENDING"))
+                .mockResolvedValueOnce(payment("REJECTED"));
+
+            const result = await service.reject(actor("HR"), ID, { rejectReason: "Wrong amount" });
+
+            expect(repository.transition).toHaveBeenCalledWith(
+                COMPANY_ID,
+                ID,
+                "PENDING",
+                {
+                    status: "REJECTED",
+                    rejectReason: "Wrong amount",
+                    rejectedById: MANAGER_ID,
+                    rejectedAt: NOW,
+                },
+                tx,
+            );
+            expect(result).toMatchObject({ status: "REJECTED" });
+        });
+
+        it("refuses any other status with 409", async () => {
+            const { repository, service } = makeService();
+            repository.getById.mockResolvedValue(payment("APPROVED"));
+            repository.transition.mockResolvedValue(false);
+
+            await expect(service.reject(actor(), ID, { rejectReason: "x" })).rejects.toMatchObject({
+                status: HttpStatus.CONFLICT,
+                message: PAYMENT_MESSAGES.NOT_REVIEWABLE,
+            });
+        });
+    });
+
+    describe("who may manage a payment", () => {
+        it("checks the salary edit rule for the payment's employee", async () => {
+            const { repository, personalData, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(payment("PENDING"))
+                .mockResolvedValueOnce(payment("APPROVED"));
+
+            await service.approve(actor("MANAGER"), ID);
+
+            expect(personalData.mayAccess).toHaveBeenCalledWith(
+                actor("MANAGER"),
+                { id: EMPLOYEE_ID, companyId: COMPANY_ID },
+                "salary",
+                "edit",
+            );
+        });
+
+        it("hides payments of employees the actor may not manage (own, not a subordinate)", async () => {
+            const { repository, personalData, service } = makeService();
+            repository.getById.mockResolvedValue(payment("PENDING"));
+            personalData.mayAccess.mockResolvedValue(false);
+
+            await expect(service.approve(actor("MANAGER"), ID)).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+                message: PAYMENT_MESSAGES.NOT_FOUND,
+            });
+            expect(repository.transition).not.toHaveBeenCalled();
+        });
+
+        it("refuses to create a payment for an entry the actor may not manage", async () => {
+            const { repository, personalData, service } = makeService();
+            personalData.mayAccess.mockResolvedValue(false);
+
+            await expect(
+                service.create(actor("MANAGER"), { payrollEntryId: ENTRY_ID, amount: 10 }),
+            ).rejects.toMatchObject({
+                status: HttpStatus.NOT_FOUND,
+                message: PAYMENT_MESSAGES.PAYROLL_ENTRY_NOT_FOUND,
+            });
+            expect(repository.create).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("notifications", () => {
+        it("tells the other reviewers about a submitted payment", async () => {
+            const { repository, notifications, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(payment("DRAFT"))
+                .mockResolvedValueOnce(payment("PENDING"));
+
+            await service.submit(actor(), ID);
+
+            expect(repository.getReviewerAccountIds).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                tx,
+            );
+            expect(notifications.notify).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    companyId: COMPANY_ID,
+                    type: "payment.submitted",
+                    recipientAccountIds: ["reviewer-2"],
+                    payload: { paymentId: ID },
+                    targetPath: "/payments",
+                    body: "A payment of UAH 500.50 to Olena Worker was submitted for approval.",
+                }),
+                tx,
+            );
+        });
+
+        it("sends the reject reason to the other reviewers", async () => {
+            const { repository, notifications, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(payment("PENDING"))
+                .mockResolvedValueOnce(payment("REJECTED"));
+
+            await service.reject(actor(), ID, { rejectReason: "Wrong amount" });
+
+            expect(notifications.notify).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    type: "payment.rejected",
+                    recipientAccountIds: ["reviewer-2"],
+                    body: expect.stringContaining("Wrong amount"),
+                }),
+                tx,
+            );
+        });
+
+        it("tells the employee their payment was paid", async () => {
+            const { repository, notifications, service } = makeService();
+            repository.getById
+                .mockResolvedValueOnce(payment("APPROVED"))
+                .mockResolvedValueOnce(payment("PAID", NOW));
+
+            await service.pay(actor(), ID);
+
+            expect(repository.getEmployeeAccountIds).toHaveBeenCalledWith(
+                COMPANY_ID,
+                EMPLOYEE_ID,
+                tx,
+            );
+            expect(notifications.notify).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    type: "payment.paid",
+                    recipientAccountIds: ["employee-account"],
+                    targetPath: "/salary",
+                    body: "A payment of UAH 500.50 for October 2026 was marked as paid.",
+                }),
+                tx,
+            );
+        });
+
+        it("notifies nobody when the actor is the only recipient, or on approve", async () => {
+            const { repository, notifications, service } = makeService();
+            repository.getReviewerAccountIds.mockResolvedValue(["user-1"]);
+            repository.getById
+                .mockResolvedValueOnce(payment("DRAFT"))
+                .mockResolvedValueOnce(payment("PENDING"))
+                .mockResolvedValueOnce(payment("PENDING"))
+                .mockResolvedValueOnce(payment("APPROVED"));
+
+            await service.submit(actor(), ID);
+            await service.approve(actor(), ID);
+
+            expect(notifications.notify).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("countByStatus", () => {
+        it("counts per status within the salary view scope", async () => {
+            const { repository, service } = makeService();
+            repository.countByStatus.mockResolvedValue([
+                { status: "PENDING", count: 3 },
+                { status: "PAID", count: 7 },
+            ]);
+
+            await expect(
+                service.countByStatus(actor("HR"), { payrollId: PAYROLL_ID }),
+            ).resolves.toEqual({ PENDING: 3, PAID: 7 });
+            expect(repository.countByStatus).toHaveBeenCalledWith(COMPANY_ID, {
+                payrollId: PAYROLL_ID,
+                employeeScope: {},
+            });
         });
     });
 });

@@ -50,6 +50,15 @@
     <a href="/salary"{% if activePage == "salary" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-salary" aria-hidden="true"></span><span>Salary</span>
     </a>
+    {# Payroll pages answer 404 to other roles; a MANAGER works with direct subordinates only. #}
+    {% if profile and profile.roleKey in ["OWNER", "HR", "MANAGER"] %}
+    <a href="/payroll"{% if activePage == "payroll" %} class="is-active" aria-current="page"{% endif %}>
+      <span class="nav-icon nav-icon-payroll" aria-hidden="true"></span><span>Payroll</span>
+    </a>
+    <a href="/payments"{% if activePage == "payments" %} class="is-active" aria-current="page"{% endif %}>
+      <span class="nav-icon nav-icon-payments" aria-hidden="true"></span><span>Payments</span>
+    </a>
+    {% endif %}
     <a href="/profile"{% if activePage == "profile" %} class="is-active" aria-current="page"{% endif %}>
       <span class="nav-icon nav-icon-profile" aria-hidden="true"></span><span>Profile</span>
     </a>

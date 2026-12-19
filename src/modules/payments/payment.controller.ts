@@ -38,7 +38,7 @@ export class PaymentController {
     }
 
     async create(req: Request, res: Response) {
-        const payment = await this.service.create(getAuthUser(req).companyId, req.body);
+        const payment = await this.service.create(getAuthUser(req), req.body);
 
         res.status(HttpStatus.CREATED).json({
             success: true,
@@ -48,10 +48,7 @@ export class PaymentController {
     }
 
     async submit(req: Request, res: Response) {
-        const payment = await this.service.submit(
-            getAuthUser(req).companyId,
-            String(req.params.id),
-        );
+        const payment = await this.service.submit(getAuthUser(req), String(req.params.id));
 
         res.status(HttpStatus.OK).json({
             success: true,
@@ -61,10 +58,7 @@ export class PaymentController {
     }
 
     async approve(req: Request, res: Response) {
-        const payment = await this.service.approve(
-            getAuthUser(req).companyId,
-            String(req.params.id),
-        );
+        const payment = await this.service.approve(getAuthUser(req), String(req.params.id));
 
         res.status(HttpStatus.OK).json({
             success: true,
@@ -75,8 +69,9 @@ export class PaymentController {
 
     async reject(req: Request, res: Response) {
         const payment = await this.service.reject(
-            getAuthUser(req).companyId,
+            getAuthUser(req),
             String(req.params.id),
+            req.body,
         );
 
         res.status(HttpStatus.OK).json({
@@ -88,7 +83,7 @@ export class PaymentController {
 
     async update(req: Request, res: Response) {
         const payment = await this.service.updateDraft(
-            getAuthUser(req).companyId,
+            getAuthUser(req),
             String(req.params.id),
             req.body,
         );
@@ -101,13 +96,13 @@ export class PaymentController {
     }
 
     async delete(req: Request, res: Response) {
-        await this.service.deleteDraft(getAuthUser(req).companyId, String(req.params.id));
+        await this.service.deleteDraft(getAuthUser(req), String(req.params.id));
 
         res.status(HttpStatus.OK).json({ success: true, message: PAYMENT_MESSAGES.DELETED });
     }
 
     async pay(req: Request, res: Response) {
-        const payment = await this.service.pay(getAuthUser(req).companyId, String(req.params.id));
+        const payment = await this.service.pay(getAuthUser(req), String(req.params.id));
 
         res.status(HttpStatus.OK).json({ success: true, message: PAYMENT_MESSAGES.PAID, payment });
     }
