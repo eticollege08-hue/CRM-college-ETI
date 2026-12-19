@@ -21,6 +21,7 @@ const account = {
     roleKey: "OWNER" as const,
     isActive: true,
     lastLoginAt: null,
+    emailNotificationsEnabled: false,
     company: { deletedAt: null },
 };
 

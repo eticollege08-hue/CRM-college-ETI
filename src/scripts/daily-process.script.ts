@@ -3,7 +3,9 @@ import "dotenv/config";
 import prisma from "#config/prisma.config.js";
 import { leaveBalanceService } from "#modules/leave-balances/leave-balance.service.js";
 import { payrollService } from "#modules/payrolls/payroll.service.js";
+import { emailNotificationsService } from "#modules/email-notifications/email-notifications.service.js";
 import { projectNotifications } from "#modules/projects/projects.notifications.js";
+import { telegramService } from "#modules/telegram/telegram.service.js";
 
 // Daily run (e.g. cron). Both jobs are also done lazily on first need; this keeps them current
 // when nobody touches a company:
@@ -32,6 +34,9 @@ async function run() {
     }
 
     try {
+        // Reminders are queued here and sent by the app's delivery workers.
+        telegramService.registerChannel();
+        emailNotificationsService.registerChannel();
         const sent = await projectNotifications.remindDeadlines();
         console.log(`Project deadline reminders sent: ${sent}.`);
     } catch {

@@ -678,6 +678,8 @@ model UserAccount {
   roleKey      Role      @map("role_key")
   isActive     Boolean   @default(true) @map("is_active")
   lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(6)
+  // Opt-in: notifications are also sent to the login email.
+  emailNotificationsEnabled Boolean @default(false) @map("email_notifications_enabled")
 
   employee Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -686,6 +688,7 @@ model UserAccount {
   ownedEvents   Event[]
   estimates     Estimate[]
   uploadedFiles File[]
+  telegramConnection TelegramConnection?
 
   @@unique([id, companyId])
   @@unique([employeeId, companyId])
@@ -715,6 +718,23 @@ model Notification {
   @@index([companyId, recipientAccountId, createdAt, id], map: "notifications_inbox_idx")
   @@index([companyId, recipientAccountId, readAt], map: "notifications_unread_idx")
   @@map("notifications")
+}
+
+// Link between an account and a private Telegram chat. A row without chatId is a pending link:
+// the one-time token from the deep link is stored only as a hash until the bot receives it.
+model TelegramConnection {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()"))
+  companyId          String    @map("company_id")
+  userAccountId      String    @map("user_account_id")
+  chatId             String?   @unique @map("chat_id") @db.VarChar(32)
+  linkTokenHash      String?   @unique @map("link_token_hash") @db.VarChar(64)
+  linkTokenExpiresAt DateTime? @map("link_token_expires_at") @db.Timestamptz(3)
+  connectedAt        DateTime? @map("connected_at") @db.Timestamptz(3)
+  userAccount        UserAccount @relation(fields: [userAccountId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([userAccountId, companyId])
+  @@index([companyId])
+  @@map("telegram_connections")
 }
 
 enum NotificationDeliveryStatus {

@@ -1,6 +1,6 @@
 {% extends "base/base.njk" %}
 {% block title %}Profile · Nexora{% endblock %}
-{% block head %}<link rel="stylesheet" href="/css/leave-bank.css"><script src="/js/leave-bank.js" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="/css/leave-bank.css"><script src="/js/leave-bank.js" defer></script><script src="/js/profile-telegram.js" defer></script><script src="/js/profile-email.js" defer></script>{% endblock %}
 {% block content %}
 {% include "partials/header.njk" %}
 <div class="app-shell profile-shell">
@@ -54,6 +54,22 @@
       <p id="profile-save-message" class="profile-toast" role="status" aria-live="polite" hidden></p>
     </form>
     {% if leaveBank %}{% include "partials/leave-bank.njk" %}{% endif %}
+    <section id="telegram-card" class="profile-card card telegram-card" hidden>
+      <header class="section-heading"><div><h2>Telegram notifications</h2></div></header>
+      <p class="telegram-card-status" data-telegram-status aria-live="polite"></p>
+      <div class="telegram-card-actions">
+        <button class="primary-button" type="button" data-telegram-connect>Connect Telegram</button>
+        <a class="secondary-button" data-telegram-open target="_blank" rel="noopener noreferrer" hidden>Open Telegram</a>
+        <button class="secondary-button" type="button" data-telegram-disconnect hidden>Disconnect</button>
+      </div>
+    </section>
+    <section id="email-card" class="profile-card card telegram-card" hidden>
+      <header class="section-heading"><div><h2>Email notifications</h2></div></header>
+      <p class="telegram-card-status" data-email-status aria-live="polite"></p>
+      <div class="telegram-card-actions">
+        <button class="primary-button" type="button" data-email-toggle></button>
+      </div>
+    </section>
   </main>
 </div>
 {% endblock %}

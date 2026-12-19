@@ -74,6 +74,7 @@ function makeAccount(
         roleKey,
         isActive: true,
         lastLoginAt: null,
+        emailNotificationsEnabled: false,
         company: { deletedAt: null },
     };
 }

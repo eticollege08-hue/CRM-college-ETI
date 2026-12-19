@@ -1,6 +1,8 @@
 import express from "express";
 import invoicesRouter from "#modules/invoices/invoice.router.js";
 
+import telegramRouter from "#modules/telegram/telegram.router.js";
+import emailNotificationsRouter from "#modules/email-notifications/email-notifications.router.js";
 import teamsRouter from "#modules/teams/teams.router.js";
 import notificationsRouter from "#modules/notifications/notifications.router.js";
 import authRoutes from "#modules/auth/auth.routes.js";
@@ -33,6 +35,8 @@ router.use("/invoices", isAuth, accessFor(["OWNER", "MANAGER"]), invoicesRouter)
 router.use("/notifications", isAuth, accessFor(ALL_ROLES), notificationsRouter);
 router.use("/docs", accessFor("PUBLIC"), docsRouter);
 router.use("/auth", authRoutes);
+router.use("/telegram", isAuth, accessFor(ALL_ROLES), telegramRouter);
+router.use("/email-notifications", isAuth, accessFor(ALL_ROLES), emailNotificationsRouter);
 router.use("/teams", isAuth, accessFor(ALL_ROLES), teamsRouter);
 router.use("/events", isAuth, accessFor(ALL_ROLES), eventRouter);
 router.use("/about-us", isAuth, accessFor(ALL_ROLES), aboutUsRouter);

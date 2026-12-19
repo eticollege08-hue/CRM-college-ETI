@@ -1,11 +1,75 @@
 {% extends "base/base.njk" %}
 
-{% block title %}{{ status }} — Nexora{% endblock %}
+{#- Copy depends only on the HTTP status, so no exception details can reach the page. -#}
+{% set copies = {
+  "400": { title: "We couldn’t process that request", text: "Something in the request wasn’t right. Go back, check it and try again." },
+  "401": { title: "Please sign in", text: "Your session may have expired. Sign in again to continue." },
+  "403": { title: "Page not found", text: "The page you’re looking for doesn’t exist or has been moved." },
+  "404": { title: "Page not found", text: "The page you’re looking for doesn’t exist or has been moved." },
+  "409": { title: "This has already changed", text: "The data was updated in the meantime. Go back, refresh the page and try again." },
+  "413": { title: "That’s too large", text: "The data you sent exceeds the allowed size. Make it smaller and try again." },
+  "415": { title: "Unsupported format", text: "We can’t read data in this format. Go back and try again." },
+  "422": { title: "Check the details", text: "Some of the values in the request aren’t valid. Go back, check them and try again." },
+  "429": { title: "Too many requests", text: "You’ve made a lot of requests in a short time. Wait a moment and try again." },
+  "502": { title: "Service is unavailable", text: "A service we depend on isn’t responding right now. Please try again in a few minutes." },
+  "503": { title: "Service is unavailable", text: "We can’t handle your request right now. Please try again in a few minutes." }
+} %}
+{% set isServerError = status >= 500 %}
+{% if isServerError %}
+  {% set fallback = { title: "Something went wrong", text: "An unexpected error occurred on our side. Please try again later." } %}
+{% else %}
+  {% set fallback = { title: "Something went wrong", text: "We couldn’t complete your request. Go back and try again." } %}
+{% endif %}
+{% set copy = copies[status + ""] or fallback %}
+
+{% block title %}{{ status }} · {{ copy.title }} · Nexora{% endblock %}
+
+{% block head %}
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="/css/error.css">
+  <script src="/js/error.js" defer></script>
+{% endblock %}
 
 {% block content %}
-  <main class="error-page" role="main">
-    <h1>Something went wrong</h1>
-    <p>{{ message }}</p>
-    <a href="/login">Return to sign in</a>
-  </main>
+  <div class="error-page{% if isServerError %} is-server-error{% endif %}">
+    <a class="error-brand" href="/home" aria-label="Nexora home">
+      <img src="/icons/logo.png" alt="" width="44" height="44">
+      <span>Nexora</span>
+    </a>
+
+    <main class="error-main">
+      <section class="error-card" aria-labelledby="error-title">
+        <div class="error-art" aria-hidden="true">
+          <span class="error-code">{{ status }}</span>
+          <span class="error-icon">
+            {% if status == 404 or status == 403 %}
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8M8.5 8.5l4 4m0-4-4 4"/></svg>
+            {% elif status == 401 %}
+              <svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2"/></svg>
+            {% elif status == 429 %}
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5.5l3.5 2"/></svg>
+            {% else %}
+              <svg viewBox="0 0 24 24"><path d="M10.3 4.2 2.9 17a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0ZM12 9.5v4m0 3.2v.1"/></svg>
+            {% endif %}
+          </span>
+        </div>
+
+        <p class="error-eyebrow">Error {{ status }}</p>
+        <h1 id="error-title">{{ copy.title }}</h1>
+        <p class="error-text">{{ copy.text }}</p>
+
+        <div class="error-actions">
+          {% if status == 401 %}
+            <a class="error-button is-primary" href="/login">Sign in</a>
+          {% else %}
+            {% if isServerError or status == 429 %}
+              <button class="error-button is-primary" type="button" data-error-retry hidden>Try again</button>
+            {% endif %}
+            <a class="error-button{% if not (isServerError or status == 429) %} is-primary{% endif %}" href="/home">Back to home</a>
+          {% endif %}
+          <button class="error-button" type="button" data-error-back hidden>Go back</button>
+        </div>
+      </section>
+    </main>
+  </div>
 {% endblock %}
