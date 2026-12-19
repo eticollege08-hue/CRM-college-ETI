@@ -1,0 +1,144 @@
+{% extends "base/base.njk" %}
+{% block title %}Payments · CRM{% endblock %}
+{% block head %}<link rel="stylesheet" href="/css/custom-select.css"><script src="/js/custom-select.js" defer></script>{% endblock %}
+
+{# One row action per step; the server repeats every check and answers 409 if the status moved. #}
+{% set BULK_ACTIONS = {
+  DRAFT: { action: "submit", label: "Submit for approval" },
+  PENDING: { action: "approve", label: "Approve" },
+  APPROVED: { action: "pay", label: "Mark as paid" }
+} %}
+
+{% block content %}
+{% include "partials/header.njk" %}
+<div class="app-shell">
+  {% include "partials/sidebar.njk" %}
+  <main class="workspace payroll-workspace" data-payroll-page data-payments-page>
+    <header class="payroll-head">
+      <div>
+        <h1>Payments</h1>
+        <p>Prepare, approve and pay out salaries of closed payroll months</p>
+      </div>
+      <a class="payroll-btn payroll-btn-secondary" href="/payroll">Payroll months</a>
+    </header>
+
+    <form class="payroll-filters" method="get" action="/payments" data-filters>
+      <input type="hidden" name="status" value="{{ status }}">
+      <label class="payroll-filter">
+        <span>Month</span>
+        <select name="payrollId" data-custom-select data-auto-submit>
+          <option value="">All months</option>
+          {% for month in filters.months %}<option value="{{ month.id }}"{% if month.id == filters.payrollId %} selected{% endif %}>{{ month.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="payroll-filter">
+        <span>Employee</span>
+        <select name="employeeId" data-custom-select data-auto-submit>
+          <option value="">All employees</option>
+          {% for employee in filters.employees %}<option value="{{ employee.id }}"{% if employee.id == filters.employeeId %} selected{% endif %}>{{ employee.fullName or "Unnamed employee" }}</option>{% endfor %}
+        </select>
+      </label>
+      <noscript><button type="submit" class="payroll-btn payroll-btn-small">Apply</button></noscript>
+      {% if filters.payrollId or filters.employeeId %}<a class="payroll-link payroll-reset" href="/payments?status={{ status }}">Reset filters</a>{% endif %}
+    </form>
+
+    <nav class="payroll-tabs" aria-label="Payment status">
+      {% for tab in tabs %}
+      <a class="payroll-tab{{ ' is-active' if tab.isActive }}" href="/payments?{{ tab.query }}"{% if tab.isActive %} aria-current="page"{% endif %}>
+        {{ tab.label }} <span class="payroll-tab-count{{ ' is-attention' if tab.status == 'PENDING' and tab.count > 0 }}">{{ tab.count }}</span>
+      </a>
+      {% endfor %}
+    </nav>
+
+    {% set bulk = BULK_ACTIONS[status] %}
+    {% if bulk %}
+    <div class="payroll-toolbar" data-bulk-toolbar hidden>
+      <span data-bulk-count>0 selected</span>
+      <button type="button" class="payroll-btn payroll-btn-small" data-bulk-action="{{ bulk.action }}">{{ bulk.label }}</button>
+    </div>
+    {% endif %}
+
+    {% if payments.length %}
+    <div class="payroll-table-wrap">
+      <table class="payroll-table">
+        <thead>
+          <tr>
+            {% if bulk %}<th scope="col" class="payroll-check"><input type="checkbox" data-select-all aria-label="Select all payments on this page"></th>{% endif %}
+            <th scope="col">Employee</th>
+            <th scope="col">Month</th>
+            <th scope="col" class="is-numeric">Amount</th>
+            <th scope="col" class="is-numeric">Month total</th>
+            <th scope="col">Status</th>
+            <th scope="col">{% if status == "PAID" %}Paid on{% elif status in ["REJECTED", "CANCELLED"] %}Reason{% else %}Created{% endif %}</th>
+            <th scope="col"><span class="payroll-sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for payment in payments %}
+          <tr data-payment-row="{{ payment.id }}">
+            {% if bulk %}<td class="payroll-check">{% if payment.canAct %}<input type="checkbox" data-select-payment value="{{ payment.id }}" aria-label="Select payment to {{ payment.employeeName or 'employee' }}">{% endif %}</td>{% endif %}
+            <th scope="row">
+              {{ payment.employeeName or "Unnamed employee" }}
+              {% if payment.employeePosition %}<small>{{ payment.employeePosition }}</small>{% endif %}
+            </th>
+            <td class="payroll-nowrap"><a class="payroll-link" href="/payroll/{{ payment.payrollId }}">{{ payment.periodLabel }}</a></td>
+            <td class="is-numeric is-strong">{{ money(payment.amount, payment.currency) }}</td>
+            <td class="is-numeric payroll-muted">{{ money(payment.entryTotalAmount, payment.currency) }}</td>
+            <td><span class="payroll-badge payroll-badge-{{ payment.status | lower }}">{{ payment.statusLabel }}</span></td>
+            <td class="payroll-meta">
+              {% if payment.status == "PAID" %}<span class="payroll-nowrap">{{ payment.paidOn }}</span>
+              {% elif payment.status == "REJECTED" %}{{ payment.rejectReason or "—" }}
+              {% elif payment.status == "CANCELLED" %}{{ payment.cancelReason }}
+              {% else %}<span class="payroll-nowrap">{{ payment.createdOn }}</span>{% endif %}
+            </td>
+            <td class="payroll-actions">
+              {% if payment.canAct %}
+                {% if payment.status == "DRAFT" %}
+                <button type="button" class="payroll-btn payroll-btn-small" data-payment-action="submit" data-id="{{ payment.id }}">Submit</button>
+                <button type="button" class="payroll-btn payroll-btn-small payroll-btn-ghost" data-payment-action="edit" data-id="{{ payment.id }}" data-amount="{{ payment.amount }}" data-currency="{{ payment.currency }}" data-name="{{ payment.employeeName or 'employee' }}">Edit</button>
+                <button type="button" class="payroll-btn payroll-btn-small payroll-btn-ghost is-danger" data-payment-action="delete" data-id="{{ payment.id }}" data-summary="{{ money(payment.amount, payment.currency) }} to {{ payment.employeeName or 'employee' }}">Delete</button>
+                {% elif payment.status == "PENDING" %}
+                <button type="button" class="payroll-btn payroll-btn-small" data-payment-action="approve" data-id="{{ payment.id }}">Approve</button>
+                <button type="button" class="payroll-btn payroll-btn-small payroll-btn-ghost is-danger" data-payment-action="reject" data-id="{{ payment.id }}" data-summary="{{ money(payment.amount, payment.currency) }} to {{ payment.employeeName or 'employee' }}">Reject</button>
+                {% elif payment.status == "APPROVED" %}
+                <button type="button" class="payroll-btn payroll-btn-small" data-payment-action="pay" data-id="{{ payment.id }}" data-summary="{{ money(payment.amount, payment.currency) }} to {{ payment.employeeName or 'employee' }}">Pay</button>
+                <button type="button" class="payroll-btn payroll-btn-small payroll-btn-ghost is-danger" data-payment-action="cancel" data-id="{{ payment.id }}" data-summary="{{ money(payment.amount, payment.currency) }} to {{ payment.employeeName or 'employee' }}">Cancel</button>
+                {% endif %}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <nav class="payroll-pagination" aria-label="Pages">
+      {% if pagination.hasPrevious %}<a class="payroll-btn payroll-btn-small payroll-btn-secondary" href="/payments?{{ pagination.query }}&amp;page={{ pagination.page - 1 }}">‹ Previous</a>{% endif %}
+      {% if pagination.hasPrevious or pagination.hasNext %}<span>Page {{ pagination.page }}</span>{% endif %}
+      {% if pagination.hasNext %}<a class="payroll-btn payroll-btn-small payroll-btn-secondary" href="/payments?{{ pagination.query }}&amp;page={{ pagination.page + 1 }}">Next ›</a>{% endif %}
+    </nav>
+    {% else %}
+    <p class="payroll-empty">No {{ statusLabel | lower }} payments{% if filters.payrollId or filters.employeeId %} for these filters{% endif %}.</p>
+    {% endif %}
+  </main>
+</div>
+
+<dialog class="payroll-dialog" data-dialog="edit" aria-labelledby="edit-dialog-title">
+  <form method="dialog" data-form="edit" novalidate>
+    <div class="payroll-dialog-head">
+      <h2 id="edit-dialog-title">Edit draft amount</h2>
+      <button type="button" class="payroll-close" data-close-dialog aria-label="Close">×</button>
+    </div>
+    <p class="payroll-dialog-text" data-edit-text></p>
+    <label class="payroll-field">
+      <span>Amount <b data-edit-currency></b></span>
+      <input name="amount" type="number" step="0.01" min="0.01" required inputmode="decimal">
+      <small class="payroll-field-error" data-field-error></small>
+    </label>
+    <div class="payroll-dialog-actions">
+      <button type="button" class="payroll-btn payroll-btn-secondary" data-close-dialog>Cancel</button>
+      <button type="submit" class="payroll-btn">Save</button>
+    </div>
+  </form>
+</dialog>
+{% include "partials/payroll-dialogs.njk" %}
+{% endblock %}

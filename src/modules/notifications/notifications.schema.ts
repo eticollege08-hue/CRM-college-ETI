@@ -52,4 +52,8 @@ export const notificationInputSchema = z.discriminatedUnion("type", [
             daysLeft: z.number().int().min(0),
         }),
     ),
+    // Payment types carry only ids: the amount stays in the CRM (see NOTIFICATION_EXTERNAL_CONTENT).
+    notificationType("payment.submitted", z.strictObject({ paymentId: z.uuid() })),
+    notificationType("payment.rejected", z.strictObject({ paymentId: z.uuid() })),
+    notificationType("payment.paid", z.strictObject({ paymentId: z.uuid() })),
 ]);

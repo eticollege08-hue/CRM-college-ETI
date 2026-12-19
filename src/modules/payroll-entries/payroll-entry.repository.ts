@@ -40,6 +40,13 @@ const entrySelect = {
     updatedAt: true,
 } satisfies Prisma.EmployeePayrollEntrySelect;
 
+// The payroll month page: who the entry is for and every payment made against it.
+const entryListSelect = {
+    ...entrySelect,
+    employee: { select: { fullName: true, position: true } },
+    payments: { select: { amount: true, status: true } },
+} satisfies Prisma.EmployeePayrollEntrySelect;
+
 const entryDetailsSelect = {
     ...entrySelect,
     times: { select: timeSelect, orderBy: [{ workDate: "asc" }, { timeEntryId: "asc" }] },
@@ -110,8 +117,21 @@ export class PayrollEntryRepository {
     ) {
         return await this.db.employeePayrollEntry.findMany({
             where: { companyId, payrollId, employee: employeeScope },
-            select: entrySelect,
-            orderBy: [{ employeeId: "asc" }],
+            select: entryListSelect,
+            orderBy: [{ employee: { fullName: "asc" } }, { employeeId: "asc" }],
+        });
+    }
+
+    // Every entry of the company with its paid payments, for per-month totals.
+    async listForSummary(companyId: string, employeeScope: Prisma.EmployeeWhereInput) {
+        return await this.db.employeePayrollEntry.findMany({
+            where: { companyId, employee: employeeScope },
+            select: {
+                payrollId: true,
+                currency: true,
+                totalAmount: true,
+                payments: { where: { status: "PAID" }, select: { amount: true } },
+            },
         });
     }
 

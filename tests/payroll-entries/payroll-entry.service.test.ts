@@ -11,6 +11,7 @@ import {
     monthCurrency,
     PayrollEntryService,
     salaryOn,
+    summarizePayments,
 } from "../../src/modules/payroll-entries/payroll-entry.service.js";
 
 import type { EmployeePersonalDataService } from "../../src/modules/employees/employee-personal-data.service.js";
@@ -369,6 +370,16 @@ describe("PayrollEntryService paid leave and adjustments", () => {
             service.linkAdjustment(COMPANY_ID, { ...adjustment, currency: "USD" }, tx),
         ).rejects.toMatchObject({ message: PAYROLL_ENTRY_MESSAGES.CURRENCY_MISMATCH });
     });
+
+    it("does not link twice an adjustment that opening its month already linked", async () => {
+        const { service, repository, tx } = makeService();
+        repository.findAdjustmentLink.mockResolvedValue({ id: "link-1", payrollEntryId: ENTRY_ID });
+
+        await expect(service.linkAdjustment(COMPANY_ID, adjustment, tx)).resolves.toBe(november.id);
+        expect(repository.findAdjustmentLink).toHaveBeenCalledWith(COMPANY_ID, adjustment.id, tx);
+        expect(repository.linkAdjustment).not.toHaveBeenCalled();
+        expect(repository.updateTotal).not.toHaveBeenCalled();
+    });
 });
 
 describe("PayrollEntryService.applySalaryVersion", () => {
@@ -438,5 +449,109 @@ describe("PayrollEntryService.applySalaryVersion", () => {
             status: HttpStatus.CONFLICT,
             message: PAYROLL_ENTRY_MESSAGES.CURRENCY_MISMATCH,
         });
+    });
+});
+
+describe("payment summaries", () => {
+    const viewer = { userId: "account", role: "HR" as const, companyId: "company-1" };
+
+    function makeSummaryService(rows: { listByPayroll?: unknown[]; listForSummary?: unknown[] }) {
+        const repository = {
+            listByPayroll: vi.fn().mockResolvedValue(rows.listByPayroll ?? []),
+            listForSummary: vi.fn().mockResolvedValue(rows.listForSummary ?? []),
+        };
+        const personalData = { getSalaryViewScope: vi.fn().mockResolvedValue({ all: true }) };
+        const service = new PayrollEntryService(
+            repository as unknown as PayrollEntryRepository,
+            personalData as unknown as EmployeePersonalDataService,
+        );
+        return { service, repository, personalData };
+    }
+
+    it("splits payments into paid, reserved and what is left", () => {
+        expect(
+            summarizePayments(D("1000.00"), [
+                { amount: D("400.00"), status: "PAID" },
+                { amount: D("100.10"), status: "APPROVED" },
+                { amount: D("50.00"), status: "DRAFT" },
+                { amount: D("300.00"), status: "REJECTED" },
+                { amount: D("200.00"), status: "CANCELLED" },
+            ]),
+        ).toEqual({ paidAmount: 400, reservedAmount: 150.1, remainingAmount: 449.9 });
+    });
+
+    it("owes nothing for a negative total", () => {
+        expect(summarizePayments(D("-20.00"), [])).toEqual({
+            paidAmount: 0,
+            reservedAmount: 0,
+            remainingAmount: 0,
+        });
+    });
+
+    it("lists a month's entries with the employee and payment sums", async () => {
+        const { service, repository } = makeSummaryService({
+            listByPayroll: [
+                {
+                    id: ENTRY_ID,
+                    employeeId: EMPLOYEE_ID,
+                    payrollId: "payroll-1",
+                    totalAmount: D("500.00"),
+                    currency: "UAH",
+                    employee: { fullName: "Olena", position: "QA" },
+                    payments: [{ amount: D("200.00"), status: "PAID" }],
+                },
+            ],
+        });
+
+        await expect(service.listByPayroll(viewer, "payroll-1")).resolves.toEqual([
+            {
+                id: ENTRY_ID,
+                employeeId: EMPLOYEE_ID,
+                payrollId: "payroll-1",
+                totalAmount: 500,
+                currency: "UAH",
+                employeeName: "Olena",
+                employeePosition: "QA",
+                paidAmount: 200,
+                reservedAmount: 0,
+                remainingAmount: 300,
+            },
+        ]);
+        expect(repository.listByPayroll).toHaveBeenCalledWith("company-1", "payroll-1", {});
+    });
+
+    it("sums every payroll month per currency, counting a negative total as 0", async () => {
+        const { service } = makeSummaryService({
+            listForSummary: [
+                {
+                    payrollId: "p1",
+                    currency: "USD",
+                    totalAmount: D("100.10"),
+                    payments: [{ amount: D("100.10") }],
+                },
+                { payrollId: "p1", currency: "USD", totalAmount: D("50.00"), payments: [] },
+                { payrollId: "p1", currency: "UAH", totalAmount: D("-5.00"), payments: [] },
+                { payrollId: "p2", currency: "UAH", totalAmount: D("10.00"), payments: [] },
+            ],
+        });
+
+        const summaries = await service.summarizeByPayroll(viewer);
+
+        expect(summaries.get("p1")).toEqual({
+            entries: 3,
+            // UAH owes nothing (a negative total counts as 0), so it is left out.
+            totals: [{ currency: "USD", totalAmount: 150.1, paidAmount: 100.1 }],
+        });
+        expect(summaries.get("p2")?.entries).toBe(1);
+    });
+
+    it("responds 404 to a viewer without an employee", async () => {
+        const { service, personalData, repository } = makeSummaryService({});
+        personalData.getSalaryViewScope.mockResolvedValue(null);
+
+        await expect(service.summarizeByPayroll(viewer)).rejects.toMatchObject({
+            status: HttpStatus.NOT_FOUND,
+        });
+        expect(repository.listForSummary).not.toHaveBeenCalled();
     });
 });

@@ -234,14 +234,14 @@ async function run() {
     );
 
     phase = "pay against cancel";
-    const payment = await paymentService.create(companyId, {
+    const payment = await paymentService.create(hr.actor, {
         payrollEntryId: entry.id,
         amount: 50,
     });
-    await paymentService.submit(companyId, payment.id);
-    await paymentService.approve(companyId, payment.id);
+    await paymentService.submit(hr.actor, payment.id);
+    await paymentService.approve(hr.actor, payment.id);
     const [paid, cancelled] = await Promise.allSettled([
-        paymentService.pay(companyId, payment.id),
+        paymentService.pay(hr.actor, payment.id),
         paymentService.cancel(hr.actor, payment.id, { cancelReason: "Wrong account" }),
     ]);
     assert.deepEqual(

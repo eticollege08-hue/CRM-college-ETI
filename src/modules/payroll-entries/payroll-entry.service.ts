@@ -31,7 +31,7 @@ import {
 } from "./payroll-entry.constants.js";
 import { payrollEntryRepository } from "./payroll-entry.repository.js";
 
-import type { Currency, PayrollStatus } from "@prisma/client";
+import type { Currency, PaymentStatus, PayrollStatus } from "@prisma/client";
 import type { EmployeePersonalDataService } from "#modules/employees/employee-personal-data.service.js";
 import type { UserAccountService } from "#modules/user-accounts/user-account.service.js";
 import type { JWT } from "#types/common.types.js";
@@ -259,6 +259,33 @@ function serializeEntry<T extends { totalAmount: DecimalLike }>(entry: T) {
 
 type EntryRef = { id: string; currency: Currency };
 
+// Payments that still count against the entry total (DRAFT, PENDING, APPROVED) are reserved.
+const RESERVING_PAYMENT_STATUSES: ReadonlySet<PaymentStatus> = new Set([
+    "DRAFT",
+    "PENDING",
+    "APPROVED",
+]);
+
+// What is paid, what is on its way and what is left of one entry; a negative total owes 0.
+export function summarizePayments(
+    totalAmount: DecimalLike,
+    payments: { amount: DecimalLike; status: PaymentStatus }[],
+) {
+    let paid = ZERO;
+    let reserved = ZERO;
+    for (const { amount, status } of payments) {
+        if (status === "PAID") paid = paid.add(amount.toString());
+        else if (RESERVING_PAYMENT_STATUSES.has(status)) reserved = reserved.add(amount.toString());
+    }
+    const owed = Prisma.Decimal.max(new Prisma.Decimal(totalAmount.toString()), ZERO);
+
+    return {
+        paidAmount: paid.toNumber(),
+        reservedAmount: reserved.toNumber(),
+        remainingAmount: Prisma.Decimal.max(owed.sub(paid).sub(reserved), ZERO).toNumber(),
+    };
+}
+
 export class PayrollEntryService {
     constructor(
         private readonly repository: PayrollEntryRepository = payrollEntryRepository,
@@ -319,7 +346,56 @@ export class PayrollEntryService {
             salaryScopeWhere(scope),
         );
 
-        return rows.map(serializeEntry);
+        return rows.map(({ employee, payments, ...entry }) => ({
+            ...serializeEntry(entry),
+            employeeName: employee.fullName,
+            employeePosition: employee.position,
+            ...summarizePayments(entry.totalAmount, payments),
+        }));
+    }
+
+    // Per payroll month: how many visible entries it has and, per currency, the total owed and
+    // paid. Months without visible entries are absent.
+    async summarizeByPayroll(actor: Actor) {
+        const scope = await this.personalData.getSalaryViewScope(actor);
+        if (!scope) notFound();
+
+        const rows = await this.repository.listForSummary(actor.companyId, salaryScopeWhere(scope));
+        const summaries = new Map<
+            string,
+            {
+                entries: number;
+                totals: Map<Currency, { total: Prisma.Decimal; paid: Prisma.Decimal }>;
+            }
+        >();
+        for (const { payrollId, currency, totalAmount, payments } of rows) {
+            const summary = summaries.get(payrollId) ?? { entries: 0, totals: new Map() };
+            const totals = summary.totals.get(currency) ?? { total: ZERO, paid: ZERO };
+            summary.entries += 1;
+            summary.totals.set(currency, {
+                total: totals.total.add(Prisma.Decimal.max(totalAmount, ZERO)),
+                paid: payments.reduce((sum, { amount }) => sum.add(amount), totals.paid),
+            });
+            summaries.set(payrollId, summary);
+        }
+
+        return new Map(
+            [...summaries].map(([payrollId, { entries, totals }]) => [
+                payrollId,
+                {
+                    entries,
+                    // A currency with nothing owed or paid only adds noise.
+                    totals: [...totals]
+                        .filter(([, { total, paid }]) => !total.isZero() || !paid.isZero())
+                        .map(([currency, { total, paid }]) => ({
+                            currency,
+                            totalAmount: total.toNumber(),
+                            paidAmount: paid.toNumber(),
+                        }))
+                        .sort((a, b) => a.currency.localeCompare(b.currency)),
+                },
+            ]),
+        );
     }
 
     async getById(actor: Actor, id: string) {
@@ -472,6 +548,11 @@ export class PayrollEntryService {
         const payroll = await this.repository.lockMonthShared(companyId, month.periodStart, tx);
         if (!payroll) return null;
         assertOpen(payroll.status);
+        // Opening the month in the same transaction already linked every adjustment effective in
+        // it, this one included; linking it again would break the unique adjustment link.
+        if (await this.repository.findAdjustmentLink(companyId, adjustment.id, tx)) {
+            return payroll.id;
+        }
 
         const entry = await this.ensureEntry(companyId, adjustment.employeeId, payroll, tx);
         if (entry.currency !== adjustment.currency) {

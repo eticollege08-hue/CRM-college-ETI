@@ -1,0 +1,56 @@
+{% extends "base/base.njk" %}
+{% block title %}Payroll · CRM{% endblock %}
+{% block content %}
+{% include "partials/header.njk" %}
+<div class="app-shell">
+  {% include "partials/sidebar.njk" %}
+  <main class="workspace payroll-workspace" data-payroll-page>
+    <header class="payroll-head">
+      <div>
+        <h1>Payroll</h1>
+        <p>Monthly payrolls: close a finished month, then pay everyone what it owes</p>
+      </div>
+      <a class="payroll-btn payroll-btn-secondary" href="/payments">Payments queue</a>
+    </header>
+
+    {% if months.length %}
+    <div class="payroll-table-wrap">
+      <table class="payroll-table">
+        <thead>
+          <tr>
+            <th scope="col">Month</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="is-numeric">People</th>
+            <th scope="col" class="is-numeric">Accrued</th>
+            <th scope="col" class="is-numeric">Paid</th>
+            <th scope="col" class="is-numeric">Left to pay</th>
+            {% if canManageMonths %}<th scope="col"><span class="payroll-sr-only">Actions</span></th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for month in months %}
+          <tr>
+            <th scope="row"><a class="payroll-link" href="/payroll/{{ month.id }}">{{ month.label }}</a></th>
+            <td><span class="payroll-badge payroll-badge-{{ month.status | lower }}">{{ month.statusLabel }}</span></td>
+            <td class="is-numeric">{{ month.entries }}</td>
+            <td class="is-numeric">{% for total in month.totals %}<div>{{ money(total.totalAmount, total.currency) }}</div>{% else %}—{% endfor %}</td>
+            <td class="is-numeric">{% for total in month.totals %}<div>{{ money(total.paidAmount, total.currency) }}</div>{% else %}—{% endfor %}</td>
+            <td class="is-numeric">{% for total in month.totals %}<div>{{ money(total.totalAmount - total.paidAmount, total.currency) }}</div>{% else %}—{% endfor %}</td>
+            {% if canManageMonths %}
+            <td class="payroll-actions">
+              {% if month.canClose %}<button type="button" class="payroll-btn payroll-btn-small" data-payroll-action="close" data-id="{{ month.id }}" data-label="{{ month.label }}">Close month</button>{% endif %}
+              {% if month.canReopen %}<button type="button" class="payroll-btn payroll-btn-small payroll-btn-secondary" data-payroll-action="reopen" data-id="{{ month.id }}" data-label="{{ month.label }}">Reopen</button>{% endif %}
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="payroll-empty">No payroll months yet. A month opens when the first work day in it is approved.</p>
+    {% endif %}
+  </main>
+</div>
+{% include "partials/payroll-dialogs.njk" %}
+{% endblock %}

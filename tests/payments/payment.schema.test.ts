@@ -4,6 +4,7 @@ import {
     paymentCancelSchema,
     paymentCreateSchema,
     paymentListSchema,
+    paymentRejectSchema,
     paymentUpdateSchema,
 } from "../../src/modules/payments/payment.schema.js";
 
@@ -57,5 +58,27 @@ describe("paymentCancelSchema", () => {
         expect(
             paymentCancelSchema.safeParse({ cancelReason: "x", status: "CANCELLED" }).success,
         ).toBe(false);
+    });
+});
+
+describe("paymentRejectSchema", () => {
+    it("requires a trimmed reason of up to 1000 characters", () => {
+        expect(paymentRejectSchema.parse({ rejectReason: "  Wrong amount " })).toEqual({
+            rejectReason: "Wrong amount",
+        });
+        expect(paymentRejectSchema.safeParse({}).success).toBe(false);
+        expect(paymentRejectSchema.safeParse({ rejectReason: "   " }).success).toBe(false);
+        expect(paymentRejectSchema.safeParse({ rejectReason: "x".repeat(1001) }).success).toBe(
+            false,
+        );
+        expect(
+            paymentRejectSchema.safeParse({ rejectReason: "x", status: "REJECTED" }).success,
+        ).toBe(false);
+    });
+
+    it("accepts a payroll filter in the list query", () => {
+        const payrollId = "44444444-4444-4444-8444-444444444444";
+        expect(paymentListSchema.parse({ payrollId })).toMatchObject({ payrollId });
+        expect(paymentListSchema.safeParse({ payrollId: "x" }).success).toBe(false);
     });
 });

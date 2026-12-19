@@ -107,6 +107,7 @@ model Employee {
   EmployeeFinancialAdjustment EmployeeFinancialAdjustment[]
   EmployeePayrollEntry        EmployeePayrollEntry[]
   cancelledPayments           EmployeePayment[]             @relation("PaymentCanceller")
+  rejectedPayments            EmployeePayment[]             @relation("PaymentRejecter")
   leaveBalances               EmployeeLeaveBalance[]
   reviewedLeaveRequests       EmployeeLeaveRequest[]        @relation("LeaveRequestReviewer")
 
@@ -658,10 +659,17 @@ model EmployeePayment {
   cancelledById String?   @map("cancelled_by_id")
   cancelledAt   DateTime? @map("cancelled_at") @db.Timestamptz(3)
 
+  // Set together when a PENDING payment is rejected (CHECK in the migration); older rejections
+  // have none.
+  rejectReason String?   @map("reject_reason")
+  rejectedById String?   @map("rejected_by_id")
+  rejectedAt   DateTime? @map("rejected_at") @db.Timestamptz(3)
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   payrollEntry EmployeePayrollEntry @relation(fields: [payrollEntryId, companyId], references: [id, companyId], onDelete: Restrict)
   cancelledBy  Employee?            @relation("PaymentCanceller", fields: [cancelledById, companyId], references: [id, companyId], onDelete: Restrict)
+  rejectedBy   Employee?            @relation("PaymentRejecter", fields: [rejectedById, companyId], references: [id, companyId], onDelete: Restrict)
   company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
   @@index([payrollEntryId])

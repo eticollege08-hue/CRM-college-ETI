@@ -7,10 +7,16 @@ import { validateBody, validateParams } from "#middlewares/validate.middleware.j
 import { uuidSchema } from "#schemas/id.schema.js";
 
 import { paymentController } from "./payment.controller.js";
-import { paymentCancelSchema, paymentCreateSchema, paymentUpdateSchema } from "./payment.schema.js";
+import {
+    paymentCancelSchema,
+    paymentCreateSchema,
+    paymentRejectSchema,
+    paymentUpdateSchema,
+} from "./payment.schema.js";
 
 const router = Router();
-const write = [accessFor(["OWNER", "HR"]), checkAuthOrigin];
+// A MANAGER manages only payments of direct subordinates; the service answers 404 for others.
+const write = [accessFor(["OWNER", "HR", "MANAGER"]), checkAuthOrigin];
 // Every role may read; which payments it sees follows the salary view rule.
 const read = accessFor(ALL_ROLES);
 
@@ -34,6 +40,7 @@ router.patch(
     "/:id/reject",
     ...write,
     validateParams(uuidSchema),
+    validateBody(paymentRejectSchema),
     asyncCatch(paymentController.reject),
 );
 router.patch("/:id/pay", ...write, validateParams(uuidSchema), asyncCatch(paymentController.pay));

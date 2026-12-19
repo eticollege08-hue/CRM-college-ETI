@@ -29,8 +29,14 @@ export const paymentCancelSchema = z.strictObject({
     cancelReason: z.string().trim().min(1).max(1000),
 });
 
+// A PENDING payment that will not be approved; the reason is kept with it like a cancel reason.
+export const paymentRejectSchema = z.strictObject({
+    rejectReason: z.string().trim().min(1).max(1000),
+});
+
 export const paymentListSchema = z.strictObject({
     payrollEntryId: z.uuid().optional(),
+    payrollId: z.uuid().optional(),
     employeeId: z.uuid().optional(),
     status: z.enum(PaymentStatus).optional(),
     page: z.coerce.number().int().min(1).max(1000000).default(1),
