@@ -667,11 +667,12 @@ async function createAdjustments(
     if (removed) await financialAdjustmentService.delete(companyId, removed.id);
 }
 
-// Two oldest months are closed and fully paid, the third is closed with payments in every
-// status; the previous month stays OPEN and ready to close.
+// The four previous months are closed and fully paid (an advance and the salary on the 5th of
+// the next month for every fifth employee, one payment for the rest); the current month stays
+// OPEN.
 async function closeAndPay(owner: Person, month: Temporal.PlainDate) {
     const { companyId } = owner.actor;
-    for (const offset of [4, 3, 2]) {
+    for (const offset of [4, 3, 2, 1]) {
         const periodStart = month.subtract({ months: offset }).toString();
         const payroll = (await payrollService.getAll(companyId)).find(
             (item) => item.periodStart === periodStart,
@@ -682,50 +683,33 @@ async function closeAndPay(owner: Person, month: Temporal.PlainDate) {
 
         const entries = await payrollEntryService.listByPayroll(owner.actor, payroll.id);
         const payable = entries.filter((entry) => entry.totalAmount > 0);
+        // The service stamps paidAt with "now"; move it to a realistic payday so the history
+        // does not show every demo payment on the day the seed ran.
+        const salaryDay = month.subtract({ months: offset - 1 }).with({ day: 5 });
+        const advanceDay = month.subtract({ months: offset }).with({ day: 20 });
         for (const [index, entry] of payable.entries()) {
-            const add = async (amount: number) => {
-                const payment = await paymentService.create(companyId, {
+            const pay = async (amount: number, paidOn: Temporal.PlainDate) => {
+                const { id } = await paymentService.create(companyId, {
                     payrollEntryId: entry.id,
                     amount: money(amount),
                 });
                 count("payments");
-
-                return payment.id;
-            };
-            const pay = async (id: string) => {
                 await paymentService.submit(companyId, id);
                 await paymentService.approve(companyId, id);
                 await paymentService.pay(companyId, id);
+                await prisma.employeePayment.update({
+                    where: { id },
+                    data: { paidAt: new Date(`${paidOn.toString()}T12:00:00.000Z`) },
+                });
             };
 
-            if (offset > 2) {
-                if (index % 5 === 0) {
-                    const advance = money(entry.totalAmount * 0.4);
-                    await pay(await add(advance));
-                    await pay(await add(entry.totalAmount - advance));
-                } else {
-                    await pay(await add(entry.totalAmount));
-                }
-                continue;
+            if (index % 5 === 0) {
+                const advance = money(entry.totalAmount * 0.4);
+                await pay(advance, advanceDay);
+                await pay(entry.totalAmount - advance, salaryDay);
+            } else {
+                await pay(entry.totalAmount, salaryDay);
             }
-
-            const state = index % 7;
-            if (state === 6) continue;
-            const id = await add(state === 5 ? entry.totalAmount / 2 : entry.totalAmount);
-            if (state === 0) continue;
-            await paymentService.submit(companyId, id);
-            if (state === 1) continue;
-            if (state === 2) {
-                await paymentService.reject(companyId, id);
-                continue;
-            }
-            await paymentService.approve(companyId, id);
-            if (state === 3) {
-                await paymentService.cancel(owner.actor, id, {
-                    cancelReason: "Bank details have to be updated.",
-                });
-            }
-            if (state === 5) await paymentService.pay(companyId, id);
         }
     }
 }

@@ -1,15 +1,151 @@
 {% extends "base/base.njk" %}
-{% block title %}Salary · Nexora{% endblock %}
+{% macro pager(pagination) %}
+{% if pagination.pagesQuantity > 1 %}
+<nav class="salary-pagination" aria-label="Pages">
+  {% if pagination.prevQuery %}<a class="salary-page" href="/salary{{ pagination.prevQuery }}" aria-label="Previous page">‹</a>{% else %}<span class="salary-page is-disabled" aria-hidden="true">‹</span>{% endif %}
+  {% for page in pagination.pages %}
+    {% if not page.number %}<span class="salary-page-gap" aria-hidden="true">…</span>
+    {% elif page.isCurrent %}<span class="salary-page is-current" aria-current="page">{{ page.number }}</span>
+    {% else %}<a class="salary-page" href="/salary{{ page.query }}">{{ page.number }}</a>{% endif %}
+  {% endfor %}
+  {% if pagination.nextQuery %}<a class="salary-page" href="/salary{{ pagination.nextQuery }}" aria-label="Next page">›</a>{% else %}<span class="salary-page is-disabled" aria-hidden="true">›</span>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+{% block title %}Salary · CRM{% endblock %}
 {% block content %}
 {% include "partials/header.njk" %}
 <div class="app-shell">
   {% include "partials/sidebar.njk" %}
   <main class="workspace salary-workspace">
     <header class="salary-head">
-      <h1>Salary</h1>
-      <p>History of your accruals and deductions</p>
+      <div>
+        <h1>Salary</h1>
+        <p>{% if view == "yearly" %}Month-by-month summary for the year{% elif view == "history" %}Monthly payouts and their breakdown{% else %}History of your accruals and deductions{% endif %}</p>
+      </div>
+      <details class="salary-settings" data-salary-settings>
+        <summary class="salary-settings-toggle" aria-label="Salary display settings" title="Display settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </summary>
+        <div class="salary-settings-menu">
+          <p class="salary-settings-title">Display salary as</p>
+          <ul>
+            {% for option in viewOptions %}
+            <li>
+              <a class="salary-settings-option{{ ' is-active' if option.key == view }}" href="/salary?view={{ option.key }}"{% if option.key == view %} aria-current="true"{% endif %}>
+                <span class="salary-radio" aria-hidden="true"></span>{{ option.label }}
+              </a>
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+      </details>
     </header>
 
+    {% if view == "yearly" %}
+    <section class="salary-yearly" aria-labelledby="salary-year-title">
+      <nav class="salary-year-nav" aria-label="Year">
+        {% if prevYearQuery %}<a class="salary-page" href="/salary{{ prevYearQuery }}" aria-label="Previous year">‹</a>{% else %}<span class="salary-page is-disabled" aria-hidden="true">‹</span>{% endif %}
+        <h2 id="salary-year-title">{{ year }}</h2>
+        {% if nextYearQuery %}<a class="salary-page" href="/salary{{ nextYearQuery }}" aria-label="Next year">›</a>{% else %}<span class="salary-page is-disabled" aria-hidden="true">›</span>{% endif %}
+      </nav>
+      <div class="salary-table-wrap">
+        <table class="salary-table">
+          <thead>
+            <tr>
+              <th scope="col">Month</th>
+              <th scope="col">Hours / norm</th>
+              <th scope="col">Rate</th>
+              <th scope="col">Base</th>
+              <th scope="col">Overtime</th>
+              <th scope="col">Bonuses</th>
+              <th scope="col">Fines</th>
+              <th scope="col">Total</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+            <tr class="{{ 'is-upcoming' if row.status.key == 'upcoming' }}">
+              <th scope="row">{{ row.monthLabel }}{% if row.isOngoing %}<span class="salary-table-mark" title="Accrued to date">*</span>{% endif %}</th>
+              <td>{{ row.hoursWorked }} <span class="salary-muted">/ {{ row.normHours }} h</span></td>
+              <td>{{ row.hourlyRate }}</td>
+              <td>{{ row.base }}</td>
+              <td>{{ row.overtime }}{% if row.overtimeHours %} <span class="salary-muted">({{ row.overtimeHours }} h)</span>{% endif %}</td>
+              <td class="{{ 'salary-positive' if row.hasBonuses else 'salary-muted' }}">{{ row.bonuses }}</td>
+              <td class="{{ 'is-negative' if row.hasFines else 'salary-muted' }}">{{ row.fines }}</td>
+              <td class="salary-table-total{{ ' is-negative' if row.isNegative }}">{{ row.total }}</td>
+              <td><span class="salary-status salary-status-{{ row.status.key }}">{{ row.status.label }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row">Total {{ year }}</th>
+              <td>{{ totals.hoursWorked }} <span class="salary-muted">/ {{ totals.normHours }} h</span></td>
+              <td></td>
+              <td>{{ totals.base }}</td>
+              <td>{{ totals.overtime }}{% if totals.overtimeHours %} <span class="salary-muted">({{ totals.overtimeHours }} h)</span>{% endif %}</td>
+              <td class="salary-positive">{{ totals.bonuses }}</td>
+              <td class="is-negative">{{ totals.fines }}</td>
+              <td class="salary-table-total">{{ totals.total }}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {% if totals.hasUnpaid %}
+      <p class="salary-table-note">Paid so far: <strong>{{ totals.paid }}</strong>. Upcoming months are not paid yet{% if rows | selectattr("isOngoing") | length %}; * the current month is accrued to date{% endif %}.</p>
+      {% endif %}
+    </section>
+    {% elif view == "history" %}
+    {% if payouts.length %}
+    <ol class="salary-list" aria-label="Salary payouts">
+      {% for payout in payouts %}
+      <li>
+        <details class="salary-payout salary-payout-{{ payout.status.key }}">
+          <summary class="salary-item">
+            <time class="salary-date" datetime="{{ payout.payDate or "" }}">{{ payout.payDateLabel }}</time>
+            <div class="salary-type">
+              <span class="salary-period">for {{ payout.periodLabel }}</span>
+              <span class="salary-status salary-status-{{ payout.status.key }}">
+                {{ payout.status.label }}
+              </span>
+            </div>
+            <strong class="salary-amount{{ ' is-negative' if payout.isNegative }}">{{ payout.amount }}</strong>
+            <span class="salary-chevron" aria-hidden="true"></span>
+            <span class="salary-sr-only">Details</span>
+          </summary>
+          <div class="salary-breakdown">
+            {% if payout.isOngoing %}<p class="salary-breakdown-note">The month is not over yet: figures are accrued to date.</p>{% endif %}
+            {% set d = payout.details %}
+            <dl>
+              <div><dt>Hourly rate</dt><dd>{{ d.hourlyRate }}</dd></div>
+              <div><dt>Hours worked</dt><dd>{{ d.hoursWorked }} h <span class="salary-muted">of {{ d.normHours }} h norm</span></dd></div>
+              <div><dt>Base salary</dt><dd><span class="salary-muted">{{ d.baseHours }} h × {{ d.hourlyRate }}</span> {{ d.base }}</dd></div>
+              <div><dt>Overtime</dt><dd><span class="salary-muted">{{ d.overtimeHours }} h × {{ d.overtimeRate }}</span> {{ d.overtime }}</dd></div>
+              <div>
+                <dt>Bonuses</dt>
+                <dd class="salary-positive">{{ d.bonusesTotal }}</dd>
+                {% for item in d.bonuses %}<dd class="salary-sub"><span>{{ item.dateLabel }}</span><span>{{ item.amount }}</span></dd>{% endfor %}
+              </div>
+              <div>
+                <dt>Fines</dt>
+                <dd class="{{ 'is-negative' if d.fines.length }}">{{ d.finesTotal }}</dd>
+                {% for item in d.fines %}<dd class="salary-sub"><span>{{ item.dateLabel }}</span><span>{{ item.amount }}</span></dd>{% endfor %}
+              </div>
+              <div class="salary-breakdown-total"><dt>{% if payout.isOngoing %}Accrued so far{% elif payout.status.key == "paid" %}Total paid{% else %}To be paid{% endif %}</dt><dd>{{ d.total }}</dd></div>
+            </dl>
+          </div>
+        </details>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="salary-empty">No payouts yet</p>
+    {% endif %}
+    {{ pager(pagination) }}
+    {% else %}
     <section class="salary-summary" aria-label="Selected period">
       <form class="salary-range" method="get" action="/salary" data-salary-range>
         <label class="salary-field">
@@ -46,17 +182,7 @@
     {% else %}
     <p class="salary-empty">No transactions for this period</p>
     {% endif %}
-
-    {% if pagination.pagesQuantity > 1 %}
-    <nav class="salary-pagination" aria-label="Pages">
-      {% if pagination.prevQuery %}<a class="salary-page" href="/salary{{ pagination.prevQuery }}" aria-label="Previous page">‹</a>{% else %}<span class="salary-page is-disabled" aria-hidden="true">‹</span>{% endif %}
-      {% for page in pagination.pages %}
-        {% if not page.number %}<span class="salary-page-gap" aria-hidden="true">…</span>
-        {% elif page.isCurrent %}<span class="salary-page is-current" aria-current="page">{{ page.number }}</span>
-        {% else %}<a class="salary-page" href="/salary{{ page.query }}">{{ page.number }}</a>{% endif %}
-      {% endfor %}
-      {% if pagination.nextQuery %}<a class="salary-page" href="/salary{{ pagination.nextQuery }}" aria-label="Next page">›</a>{% else %}<span class="salary-page is-disabled" aria-hidden="true">›</span>{% endif %}
-    </nav>
+    {{ pager(pagination) }}
     {% endif %}
   </main>
 </div>

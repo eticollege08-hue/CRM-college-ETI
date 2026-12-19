@@ -1,93 +1,147 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { payrollEntryService } from "../../src/modules/payroll-entries/payroll-entry.service.js";
 import { salaryPageService } from "../../src/modules/salary-ssr/salary-ssr.service.js";
 
-const NOW = new Date(2026, 11, 10, 12);
-const parseAmount = (amount: string) =>
-    Number(amount.replace("−", "-").replace(/[+,]|\sUSD$/g, ""));
+vi.mock("../../src/modules/payroll-entries/payroll-entry.service.js", () => ({
+    payrollEntryService: { getOwnHistory: vi.fn() },
+}));
 
-describe("salaryPageService.getPageData", () => {
-    it("defaults to the current month and never shows entries after today", () => {
-        const data = salaryPageService.getPageData("account", { page: 1 }, NOW);
+const NOW = new Date(2026, 11, 15, 12);
+const ACTOR = { userId: "account", role: "WORKER", companyId: "company" } as const;
 
-        expect(data.range).toEqual({ from: "2026-12-01", to: "2026-12-31", isCurrentMonth: true });
-        expect(data.transactions.length).toBeGreaterThan(0);
-        for (const transaction of data.transactions) {
-            expect(transaction.date >= "2026-12-01" && transaction.date <= "2026-12-10").toBe(true);
-        }
+type History = Awaited<ReturnType<typeof payrollEntryService.getOwnHistory>>;
+
+const month = (overrides: Partial<History[number]> = {}): History[number] => ({
+    periodStart: "2026-11-01",
+    workingHours: 160,
+    payrollStatus: "PAID",
+    currency: "USD",
+    totalAmount: 3_450,
+    rows: [
+        { minutes: 9_600, multiplier: 1, hourlyRate: 20, amount: 3_200 },
+        { minutes: 300, multiplier: 1.5, hourlyRate: 20, amount: 150 },
+    ],
+    adjustments: [
+        { type: "BONUS", amount: 200, date: "2026-11-10" },
+        { type: "DEDUCTION", amount: 100, date: "2026-11-20" },
+    ],
+    payments: [{ amount: 3_450, date: "2026-12-05" }],
+    ...overrides,
+});
+
+const december = month({
+    periodStart: "2026-12-01",
+    payrollStatus: "OPEN",
+    totalAmount: 400,
+    rows: [{ minutes: 1_200, multiplier: 1, hourlyRate: 20, amount: 400 }],
+    adjustments: [],
+    payments: [],
+});
+
+const load = (history: History) =>
+    vi.mocked(payrollEntryService.getOwnHistory).mockResolvedValue(history);
+
+describe("salaryPageService with stored payroll", () => {
+    afterEach(() => {
+        vi.clearAllMocks();
     });
 
-    it("sorts newest first, shows hours only for salary and signs deductions", () => {
-        const data = salaryPageService.getPageData(
-            "account",
-            { from: "2025-01-01", to: "2026-12-31", page: 1 },
-            NOW,
-        );
-        const dates = data.transactions.map((transaction) => transaction.date);
+    it("reads the history of the signed-in actor", async () => {
+        load([]);
 
-        expect(dates).toEqual([...dates].sort().reverse());
-        for (const transaction of data.transactions) {
-            expect(transaction.hoursWorked !== null).toBe(transaction.typeKey === "salary");
-            expect(transaction.amount.startsWith("−")).toBe(transaction.isWithdrawal);
-            expect(transaction.amount.endsWith(" USD")).toBe(true);
-        }
+        await salaryPageService.getHistory(ACTOR, 1, NOW);
+
+        expect(payrollEntryService.getOwnHistory).toHaveBeenCalledExactlyOnceWith(ACTOR);
     });
 
-    it("puts the 16th transaction on page 2 and totals the whole range", () => {
-        const query = { from: "2025-01-01", to: "2026-12-31" };
-        const first = salaryPageService.getPageData("account", { ...query, page: 1 }, NOW);
-        const second = salaryPageService.getPageData("account", { ...query, page: 2 }, NOW);
+    it("lists a paid salary on its payment date with the worked hours, plus bonuses and fines", async () => {
+        load([month(), december]);
 
-        expect(first.transactionsCount).toBeGreaterThan(15);
-        expect(first.transactions).toHaveLength(15);
-        expect(second.transactions[0].id).not.toBe(first.transactions[14].id);
-        expect(first.pagination.pagesQuantity).toBe(Math.ceil(first.transactionsCount / 15));
-        expect(first.pagination.prevQuery).toBeNull();
-        expect(first.pagination.nextQuery).toBe("?from=2025-01-01&to=2026-12-31&page=2");
-        expect(first.total).toEqual(second.total);
-    });
-
-    it("sums accruals minus deductions for the selected range", () => {
-        const data = salaryPageService.getPageData(
-            "account",
-            { from: "2026-11-01", to: "2026-11-30", page: 1 },
-            NOW,
-        );
-        const sum = data.transactions.reduce((total, item) => total + parseAmount(item.amount), 0);
-
-        expect(data.transactionsCount).toBeLessThanOrEqual(15);
-        expect(data.pagination.pagesQuantity).toBe(1);
-        expect(parseAmount(data.total.amount)).toBeCloseTo(sum, 2);
-    });
-
-    it("swaps a reversed range and clamps a page past the end to the last page", () => {
-        const data = salaryPageService.getPageData(
-            "account",
-            { from: "2026-11-30", to: "2026-11-01", page: 99 },
+        const data = await salaryPageService.getChangesList(
+            ACTOR,
+            { from: "2026-11-01", to: "2026-12-31", page: 1 },
             NOW,
         );
 
-        expect(data.range).toEqual({ from: "2026-11-01", to: "2026-11-30", isCurrentMonth: false });
-        expect(data.pagination.currentPage).toBe(data.pagination.pagesQuantity);
+        expect(data.transactions.map(({ typeKey, date }) => [typeKey, date])).toEqual([
+            ["salary", "2026-12-05"],
+            ["fine", "2026-11-20"],
+            ["bonus", "2026-11-10"],
+        ]);
+        expect(data.transactions[0]).toMatchObject({
+            hoursWorked: 165,
+            amount: "+3,350.00 USD",
+        });
+        expect(data.transactions[1].amount).toBe("−100.00 USD");
+        expect(data.total.amount).toBe("+3,450.00 USD");
     });
 
-    it("returns an empty first page for a range without transactions", () => {
-        const data = salaryPageService.getPageData(
-            "account",
-            { from: "2010-01-01", to: "2010-01-31", page: 1 },
-            NOW,
-        );
+    it("does not list a salary that has not been paid yet", async () => {
+        load([december]);
+
+        const data = await salaryPageService.getChangesList(ACTOR, { page: 1 }, NOW);
 
         expect(data.transactions).toEqual([]);
-        expect(data.total).toEqual({ amount: "+0.00 USD", isNegative: false });
-        expect(data.pagination.pagesQuantity).toBe(1);
+        expect(data.total.amount).toBe("+0.00 USD");
     });
 
-    it("returns the same history for the same account on every call", () => {
-        const query = { from: "2025-01-01", to: "2026-12-31", page: 1 };
+    it("splits a payout into base pay and overtime by the row multiplier", async () => {
+        load([month(), december]);
 
-        expect(salaryPageService.getPageData("account", query, NOW)).toEqual(
-            salaryPageService.getPageData("account", query, NOW),
-        );
+        const [current, previous] = (await salaryPageService.getHistory(ACTOR, 1, NOW)).payouts;
+
+        expect(current).toMatchObject({
+            id: "2026-12-01",
+            payDate: null,
+            payDateLabel: "Not paid yet",
+            isOngoing: true,
+            amount: "400.00 USD",
+        });
+        expect(current.status.key).toBe("upcoming");
+        expect(previous.status.key).toBe("paid");
+        expect(previous.payDate).toBe("2026-12-05");
+        expect(previous.details).toMatchObject({
+            hoursWorked: 165,
+            normHours: 160,
+            baseHours: 160,
+            overtimeHours: 5,
+            base: "3,200.00 USD",
+            overtime: "150.00 USD",
+            overtimeRate: "30.00 USD / h",
+            total: "3,450.00 USD",
+        });
+    });
+
+    it("treats a partly paid month as upcoming", async () => {
+        load([month({ payments: [{ amount: 1_000, date: "2026-12-05" }] })]);
+
+        const [payout] = (await salaryPageService.getHistory(ACTOR, 1, NOW)).payouts;
+
+        expect(payout.status.key).toBe("upcoming");
+    });
+
+    it("builds the yearly table from the same months and sums the paid ones", async () => {
+        load([month(), december]);
+
+        const table = await salaryPageService.getYearlyTable(ACTOR, undefined, NOW);
+
+        expect(table.year).toBe(2026);
+        expect(table.rows.map((row) => row.id)).toEqual(["2026-11-01", "2026-12-01"]);
+        expect(table.totals).toMatchObject({
+            total: "3,850.00 USD",
+            paid: "3,450.00 USD",
+            hasUnpaid: true,
+        });
+    });
+
+    it("returns empty pages when the employee has no payroll months", async () => {
+        load([]);
+
+        const history = await salaryPageService.getHistory(ACTOR, 1, NOW);
+        const table = await salaryPageService.getYearlyTable(ACTOR, undefined, NOW);
+
+        expect(history.payouts).toEqual([]);
+        expect(table.rows).toEqual([]);
     });
 });
