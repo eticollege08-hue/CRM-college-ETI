@@ -31,13 +31,34 @@
           {% for month in filters.months %}<option value="{{ month.id }}"{% if month.id == filters.payrollId %} selected{% endif %}>{{ month.label }}</option>{% endfor %}
         </select>
       </label>
-      <label class="payroll-filter">
-        <span>Employee</span>
-        <select name="employeeId" data-custom-select data-auto-submit>
-          <option value="">All employees</option>
-          {% for employee in filters.employees %}<option value="{{ employee.id }}"{% if employee.id == filters.employeeId %} selected{% endif %}>{{ employee.fullName or "Unnamed employee" }}</option>{% endfor %}
-        </select>
-      </label>
+      {% set selected = filters.selectedEmployee %}
+      <div class="payroll-filter person-filter" data-person-picker>
+        <span id="person-filter-label">Employee</span>
+        <input type="hidden" name="employeeId" value="{{ selected.id if selected else '' }}">
+        <button type="button" class="custom-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="person-picker" aria-labelledby="person-filter-label person-picker-value" data-person-trigger>
+          <span class="custom-select-label" id="person-picker-value">{{ (selected.fullName or "Unnamed employee") if selected else "All employees" }}</span>
+          <svg class="custom-select-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        </button>
+        <div class="person-picker" id="person-picker" hidden>
+          <label class="person-search">
+            <span class="payroll-sr-only">Search employees</span>
+            <input type="search" placeholder="Search by name or position..." autocomplete="off" role="combobox" aria-controls="person-options" aria-expanded="true" aria-autocomplete="list" data-person-search>
+          </label>
+          <ul class="person-options" id="person-options" role="listbox" aria-label="Employees">
+            <li class="person-option" role="option" id="person-option-all" data-value="" data-search="all employees" aria-selected="{{ 'false' if selected else 'true' }}">
+              <span class="person-avatar person-avatar-all" aria-hidden="true"></span>
+              <span><strong>All employees</strong><small>{{ filters.employees | length }} people</small></span>
+            </li>
+            {% for employee in filters.employees %}
+            <li class="person-option" role="option" id="person-option-{{ employee.id }}" data-value="{{ employee.id }}" data-search="{{ (employee.fullName or 'Unnamed employee') | lower }} {{ (employee.position or '') | lower }}" aria-selected="{{ 'true' if selected and selected.id == employee.id else 'false' }}">
+              <img class="person-avatar" src="{{ '/api/employees/' + employee.id + '/photo' if employee.imageId else '/icons/calendar/avatar.svg' }}" width="32" height="32" alt="" loading="lazy">
+              <span><strong>{{ employee.fullName or "Unnamed employee" }}</strong><small>{{ employee.position or "Position not set" }}</small></span>
+            </li>
+            {% endfor %}
+          </ul>
+          <p class="person-empty" hidden>No employees match your search.</p>
+        </div>
+      </div>
       <noscript><button type="submit" class="payroll-btn payroll-btn-small">Apply</button></noscript>
       {% if filters.payrollId or filters.employeeId %}<a class="payroll-link payroll-reset" href="/payments?status={{ status }}">Reset filters</a>{% endif %}
     </form>

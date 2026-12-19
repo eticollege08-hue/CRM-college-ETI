@@ -411,6 +411,9 @@ if (page) {
         select.addEventListener("change", () => select.form.submit());
     }
 
+    const picker = page.querySelector("[data-person-picker]");
+    if (picker) setUpPersonPicker(picker);
+
     const transition = (id, action, body) =>
         request(`/api/payments/${id}/${action}`, "PATCH", body);
 
@@ -497,5 +500,94 @@ if (page) {
         }
         button.disabled = true;
         await runBulk(ids, (id) => transition(id, action), ACTION_LABELS[action]);
+    });
+}
+
+// Employee filter of the payments queue: search by name or position, pick with mouse or keys.
+function setUpPersonPicker(picker) {
+    const trigger = picker.querySelector("[data-person-trigger]");
+    const panel = picker.querySelector(".person-picker");
+    const search = picker.querySelector("[data-person-search]");
+    const input = picker.querySelector('input[name="employeeId"]');
+    const empty = picker.querySelector(".person-empty");
+    const options = [...picker.querySelectorAll(".person-option")];
+    let active = null;
+
+    const visible = () => options.filter((option) => !option.hidden);
+
+    const setActive = (option) => {
+        active?.classList.remove("is-active");
+        active = option ?? null;
+        if (!active) {
+            search.removeAttribute("aria-activedescendant");
+            return;
+        }
+        active.classList.add("is-active");
+        search.setAttribute("aria-activedescendant", active.id);
+        active.scrollIntoView({ block: "nearest" });
+    };
+
+    const filter = () => {
+        const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        for (const option of options) {
+            option.hidden = !words.every((word) => option.dataset.search.includes(word));
+        }
+        const shown = visible();
+        empty.hidden = shown.length > 0;
+        setActive(shown[0]);
+    };
+
+    const open = () => {
+        panel.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+        search.value = "";
+        filter();
+        setActive(options.find((option) => option.getAttribute("aria-selected") === "true"));
+        search.focus();
+    };
+
+    const close = (restoreFocus) => {
+        panel.hidden = true;
+        trigger.setAttribute("aria-expanded", "false");
+        if (restoreFocus) trigger.focus();
+    };
+
+    const choose = (option) => {
+        close(true);
+        if (option.dataset.value === input.value) return;
+        input.value = option.dataset.value;
+        // A new filter starts from the first page.
+        input.form.submit();
+    };
+
+    trigger.addEventListener("click", () => (panel.hidden ? open() : close(true)));
+    search.addEventListener("input", filter);
+    search.addEventListener("keydown", (event) => {
+        const shown = visible();
+        const index = shown.indexOf(active);
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (!shown.length) return;
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            setActive(shown[(index + step + shown.length) % shown.length]);
+        } else if (event.key === "Enter") {
+            event.preventDefault();
+            if (active) choose(active);
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            close(true);
+        }
+    });
+    for (const option of options) {
+        option.addEventListener("mousemove", () => active !== option && setActive(option));
+        option.addEventListener("click", () => choose(option));
+    }
+    document.addEventListener("pointerdown", (event) => {
+        if (!panel.hidden && !picker.contains(event.target)) close(false);
+    });
+    picker.addEventListener("focusout", (event) => {
+        if (!panel.hidden && event.relatedTarget && !picker.contains(event.relatedTarget)) {
+            close(false);
+        }
     });
 }

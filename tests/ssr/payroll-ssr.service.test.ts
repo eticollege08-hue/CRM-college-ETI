@@ -226,5 +226,33 @@ describe("payrollPageService", () => {
             query: "payrollId=p-oct&status=PAID",
         });
         expect(page.filters.months).toEqual([{ id: "p-oct", label: "October 2026" }]);
+        expect(page.filters.selectedEmployee).toBeNull();
+    });
+
+    it("names the filtered employee only when they are visible to the viewer", async () => {
+        const anna = { id: "e-anna", fullName: "Anna", position: "Designer", imageId: null };
+        vi.mocked(paymentService.list).mockResolvedValue({
+            payments: [],
+            hasNext: false,
+            page: 1,
+            limit: 20,
+        } as never);
+        vi.mocked(paymentService.countByStatus).mockResolvedValue({});
+        vi.mocked(payrollService.getAll).mockResolvedValue([] as never);
+        vi.mocked(workDayService.listViewableEmployees).mockResolvedValue([anna] as never);
+
+        const visible = await payrollPageService.payments(actor(), {
+            status: "PENDING",
+            employeeId: "e-anna",
+            page: 1,
+        });
+        const hidden = await payrollPageService.payments(actor(), {
+            status: "PENDING",
+            employeeId: "e-other",
+            page: 1,
+        });
+
+        expect(visible.filters.selectedEmployee).toEqual(anna);
+        expect(hidden.filters.selectedEmployee).toBeNull();
     });
 });

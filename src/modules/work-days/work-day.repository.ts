@@ -270,7 +270,7 @@ export class WorkDayRepository {
     async listEmployees(where: Prisma.EmployeeWhereInput) {
         return await this.db.employee.findMany({
             where,
-            select: { id: true, fullName: true, position: true },
+            select: { id: true, fullName: true, position: true, imageId: true },
             orderBy: [{ fullName: "asc" }, { id: "asc" }],
         });
     }

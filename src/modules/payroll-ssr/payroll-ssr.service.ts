@@ -232,6 +232,7 @@ export const payrollPageService = {
                     label: monthLabel(payroll.periodStart),
                 })),
                 employees,
+                selectedEmployee: employees.find((employee) => employee.id === employeeId) ?? null,
             },
             pagination: {
                 page,

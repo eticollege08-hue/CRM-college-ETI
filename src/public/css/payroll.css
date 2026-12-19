@@ -425,6 +425,147 @@
     font: inherit;
 }
 
+/* Employee filter: a searchable people list, like the calendar members picker. */
+.person-filter {
+    position: relative;
+}
+
+.person-picker {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 80;
+    display: grid;
+    gap: 8px;
+    width: max(100%, 300px);
+    box-sizing: border-box;
+    padding: 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 12px 32px rgb(15 23 42 / 14%);
+}
+
+.person-picker[hidden] {
+    display: none;
+}
+
+.person-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 34px;
+    padding: 0 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 100px;
+}
+
+.person-search::before {
+    flex: 0 0 13px;
+    width: 13px;
+    height: 13px;
+    background: url("/icons/calendar/search.svg") no-repeat center / 13px 13px;
+    content: "";
+}
+
+.person-search:focus-within {
+    border-color: #3b82f6;
+}
+
+.person-search input {
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--color-ink);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-regular, 400);
+}
+
+.person-options {
+    display: grid;
+    gap: 2px;
+    max-height: 280px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.person-option {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.person-option[hidden] {
+    display: none;
+}
+
+.person-option:hover,
+.person-option.is-active {
+    background: var(--color-surface-soft, #f1f5f9);
+}
+
+.person-option[aria-selected="true"] {
+    background: #e8f0fe;
+}
+
+.person-option span {
+    display: grid;
+    min-width: 0;
+}
+
+.person-option strong,
+.person-option small {
+    overflow: hidden;
+    font-size: var(--font-size-sm);
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.person-option strong {
+    color: #0a4275;
+    font-weight: var(--font-weight-semibold);
+}
+
+.person-option small {
+    color: #898989;
+    font-weight: var(--font-weight-regular, 400);
+    font-size: var(--font-size-xs);
+}
+
+.person-avatar {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.person-avatar-all {
+    background:
+        url("/icons/calendar/avatar.svg") no-repeat 4px 50% / 20px 20px,
+        url("/icons/calendar/avatar.svg") no-repeat 12px 50% / 20px 20px,
+        #eef4fb;
+}
+
+.person-empty {
+    margin: 0;
+    padding: 6px 8px;
+    color: #898989;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-regular, 400);
+}
+
 .payroll-reset {
     padding-bottom: 8px;
     font-size: var(--font-size-sm);
